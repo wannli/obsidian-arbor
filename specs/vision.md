@@ -42,7 +42,7 @@ Concrete module interfaces and composition remain to be designed around these re
 - Default creation type: `clipping`, lowercase. Person/entity and other configured types use the same creation capability.
 - Support richer schemas. Use valid defaults and request missing required fields rather than rejecting the type merely for requiring them.
 - Quotations and personal writing remain ordinary Markdown; classification and structured note metadata use YAML.
-- Automatic Note Mover owns placement rules. Initial creation uses Obsidian's configured new-note location.
+- Automatic Note Mover owns placement rules, managed by Wannes; Arbor neither installs nor changes those rules. Initial creation uses Obsidian's configured new-note location.
 - Creation locations do not define membership. Follow the created file if another plugin moves it.
 - Reader preferences and workflow defaults use native Obsidian settings, not a configuration note.
 - Fileclass's actual binding property must be respected; no new universal `fileClass` key is chosen here. Initial behavior mappings use `article` for default reading, `feed` for subscriptions, and `clipping` for Keep; these are configurable roles, not a second type system.
@@ -55,6 +55,11 @@ Offer existing-note lookup and explicit creation; choosing an existing note pres
 Source linking is explicit, with a configurable default. No standalone highlight entity or highlight-only action is included.
 Knowledge work belongs in destination notes, not article-owned annotation collections.
 Native paragraph references and explicitly requested source links were accepted; their supported selection and safety details still need specification.
+
+## Reading state
+
+The agreed YAML field is `reading`; its values and schema scope are defined in the [state-management spec](features/state-management.md).
+This is a new Arbor contract, not approval to rewrite existing Reader data.
 
 ## Extraction status
 

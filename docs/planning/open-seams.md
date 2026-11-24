@@ -21,13 +21,13 @@ Only unanswered questions belong here.
 - Decided: Fileclass is the sole type authority, including articles and subscriptions. Arbor uses recognised membership and its actual binding alias, with configurable behavior mappings; it does not require a parallel `type` declaration.
 - Decided: Arbor installs the schemas it needs. Exact schema contents, supported installation capability, collisions with existing definitions, and later updates remain open.
 - Reader currently discovers `type: article` and `type: feed`; compatibility with those existing files and any migration remain separate decisions.
-- Stream and Done are agreed user-facing names. Persisting `stream`/`done` versus retaining `feed`/`archive`, and any migration, have not been selected.
+- Decided: the new YAML field is `reading`, with `stream`, `inbox`, `later`, and `done`, defined through Fileclass on `article`. Requiredness and defaults remain open; compatibility with old `status` values and migration are separate questions.
 - `extraction: pending | complete | failed` is selected. Its Fileclass definition and how Arbor installs it remain to be specified.
 - Queue eligibility and missing/unknown state handling need a clear contract.
 - Native/offline capture must be reconciled with richer required fields and the chosen initial-location behavior.
-- Multiple simultaneous state sets and their property representations are deferred, not adopted.
+- The dedicated reading field leaves room for later state sets; research state names, properties, and interaction rules remain deferred.
 
-**Next artifact:** Proposed installable Fileclass definitions, existing-schema conflict choices, and compatibility examples based on supported capabilities. Clarify whether Arbor also sets up Automatic Note Mover rules; placement ownership alone does not authorize changing that plugin's configuration.
+**Next artifact:** Proposed installable Fileclass definitions, existing-schema conflict choices, and compatibility examples based on supported capabilities. Automatic Note Mover rule setup is settled: Wannes manages the rules; Arbor neither installs nor changes them.
 **Candidate ticket:** Human-led decision, preceded by narrowly scoped factual investigation where necessary.
 
 ## Shared marking and write outcomes

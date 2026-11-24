@@ -18,8 +18,11 @@ Reading is the first state set; research and other state sets are later work, no
 | Done | No longer active in the reading flow; not deletion or proof that all content was read. |
 
 These labels do not require every note to pass through every state.
-Classification and structured state metadata belong in YAML, with Fileclass owning the relevant schemas.
-Automatic Note Mover owns physical placement; state management does not add folder-routing rules.
+The agreed YAML field is `reading`, with allowed values `stream`, `inbox`, `later`, and `done`.
+Fileclass defines and validates this field on `article`; it is independent of the `extraction` field.
+For example, `reading: inbox` and `extraction: complete` can coexist.
+Requiredness and schema defaults remain unresolved.
+Automatic Note Mover owns physical placement. Wannes manages its rules; Arbor does not install or change them.
 
 ## Separation from feeds and reading
 
@@ -40,12 +43,12 @@ Test the public state operation against real serialized note contents:
 - Missing or unsupported values remain explainable and do not authorize destructive behavior.
 - Feed-triggered state changes use the same rules without depending on a mounted reading interface.
 
-The persisted reading-state property and values are not selected here.
-Reader's `status: feed` and `status: archive` are baseline evidence, not an approved Arbor migration format.
+The new Arbor field is selected; conversion of Reader's `status: feed` and `status: archive` is not.
+Existing Reader data is not rewritten automatically.
 
 ## Open details
 
 See [typed schemas and persisted state](../../docs/planning/open-seams.md#typed-schemas-and-persisted-state) and
 [feed retention and marking](../../docs/planning/open-seams.md#feed-retention-and-marking).
-Type eligibility, the state interface layout, simultaneous future state sets, and transition defaults remain unresolved.
-The user did not adopt the proposed independent reading/research property model.
+Eligibility beyond `article`, the state interface layout, requiredness, and transition defaults remain unresolved.
+Research state names and properties remain deferred; the reading field does not choose their representation.
