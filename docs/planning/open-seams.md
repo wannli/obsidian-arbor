@@ -18,15 +18,16 @@ Only unanswered questions belong here.
 
 **Question:** How do Fileclass-backed article/subscription schemas express the existing capture/state contracts without inventing a competing type system?
 
-- Reader currently discovers `type: article` and `type: feed`; typed destination notes use Fileclass bindings.
-- Arbor requires Fileclass and respects its binding alias. Whether article recognition is exactly Fileclass membership, an existing `type` property, or an agreed compatibility mapping remains unresolved.
+- Decided: Fileclass is the sole type authority, including articles and subscriptions. Arbor uses recognised membership and its actual binding alias, with configurable behavior mappings; it does not require a parallel `type` declaration.
+- Decided: Arbor installs the schemas it needs. Exact schema contents, supported installation capability, collisions with existing definitions, and later updates remain open.
+- Reader currently discovers `type: article` and `type: feed`; compatibility with those existing files and any migration remain separate decisions.
 - Stream and Done are agreed user-facing names. Persisting `stream`/`done` versus retaining `feed`/`archive`, and any migration, have not been selected.
-- `extraction: pending | complete | failed` is selected; actual schema setup remains undefined.
+- `extraction: pending | complete | failed` is selected. Its Fileclass definition and how Arbor installs it remain to be specified.
 - Queue eligibility and missing/unknown state handling need a clear contract.
 - Native/offline capture must be reconciled with richer required fields and the chosen initial-location behavior.
 - Multiple simultaneous state sets and their property representations are deferred, not adopted.
 
-**Next artifact:** Concrete file/schema examples and compatibility choices based on Fileclass's supported capabilities.
+**Next artifact:** Proposed installable Fileclass definitions, existing-schema conflict choices, and compatibility examples based on supported capabilities. Clarify whether Arbor also sets up Automatic Note Mover rules; placement ownership alone does not authorize changing that plugin's configuration.
 **Candidate ticket:** Human-led decision, preceded by narrowly scoped factual investigation where necessary.
 
 ## Shared marking and write outcomes

@@ -33,7 +33,9 @@ Clipping capture leaves selected words intact; a native paragraph reference may 
 4. Validate through Fileclass, create without overwriting another note, and verify the saved result.
 5. If requested, link the source text as a separate operation and report its outcome.
 
-Reader does not invent values, weaken schemas, or create untyped fallback notes.
+Arbor installs its needed Fileclass schemas and uses Fileclass as the sole type authority.
+Installation does not imply permission to overwrite existing definitions or silently change them during upgrades; those policies remain open.
+Arbor does not invent field values, weaken validation, or create untyped fallback notes.
 Use Fileclass's actual binding property, not a hard-coded assumption.
 Use Obsidian's configured new-note location; Automatic Note Mover owns subsequent placement.
 Follow the created file through moves during creation and verification.
