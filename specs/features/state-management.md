@@ -21,7 +21,8 @@ These labels do not require every note to pass through every state.
 The agreed YAML field is `reading`, with allowed values `stream`, `inbox`, `later`, and `done`.
 Fileclass defines and validates this field on `article`; it is independent of the `extraction` field.
 For example, `reading: inbox` and `extraction: complete` can coexist.
-Requiredness and schema defaults remain unresolved.
+The field is optional with no schema-level default. Manual URL capture sets Inbox; feed import sets Stream.
+An article without reading state remains readable and unqueued.
 Automatic Note Mover owns physical placement. Wannes manages its rules; Arbor does not install or change them.
 
 ## Separation from feeds and reading
@@ -50,5 +51,5 @@ Existing Reader data is not rewritten automatically.
 
 See [typed schemas and persisted state](../../docs/planning/open-seams.md#typed-schemas-and-persisted-state) and
 [feed retention and marking](../../docs/planning/open-seams.md#feed-retention-and-marking).
-Eligibility beyond `article`, the state interface layout, requiredness, and transition defaults remain unresolved.
+Eligibility beyond `article`, the state interface layout, and any additional transition defaults remain unresolved.
 Research state names and properties remain deferred; the reading field does not choose their representation.

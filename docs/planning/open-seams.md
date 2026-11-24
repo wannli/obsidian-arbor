@@ -21,8 +21,8 @@ Only unanswered questions belong here.
 - Decided: Fileclass is the sole type authority, including articles and subscriptions. Arbor uses recognised membership and its actual binding alias, with configurable behavior mappings; it does not require a parallel `type` declaration.
 - Decided: Arbor installs the schemas it needs. Exact schema contents, supported installation capability, collisions with existing definitions, and later updates remain open.
 - Reader currently discovers `type: article` and `type: feed`; compatibility with those existing files and any migration remain separate decisions.
-- Decided: the new YAML field is `reading`, with `stream`, `inbox`, `later`, and `done`, defined through Fileclass on `article`. Requiredness and defaults remain open; compatibility with old `status` values and migration are separate questions.
-- `extraction: pending | complete | failed` is selected. Its Fileclass definition and how Arbor installs it remain to be specified.
+- Decided: `reading` on `article` allows `stream`, `inbox`, `later`, and `done`; it is optional with no schema default. Manual capture sets Inbox and feed import sets Stream. Compatibility with old `status` values and migration are separate questions.
+- Decided: `extraction` on `article` allows `pending`, `complete`, and `failed`; it is optional with no schema default. Capture requests set pending when extraction is needed. How Arbor installs the definition remains to be specified.
 - Queue eligibility and missing/unknown state handling need a clear contract.
 - Native/offline capture must be reconciled with richer required fields and the chosen initial-location behavior.
 - The dedicated reading field leaves room for later state sets; research state names, properties, and interaction rules remain deferred.

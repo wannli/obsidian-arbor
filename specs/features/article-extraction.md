@@ -22,6 +22,8 @@ Do not add remote extractors, AI fallbacks, authenticated scraping, or access-co
 | Missing | Unspecified; not a failure or permission to overwrite. |
 
 This property is independent of the reading state and validated through Fileclass.
+It is optional on `article`, with no schema-level default. Capture requests set `pending` when extraction is needed.
+An existing or locally written article does not request extraction merely by having its type or lacking this property.
 Do not persist a transient `extracting` state that falsely implies a live worker after restart.
 The property does not itself define a scheduler, retry trigger, or write permission.
 
