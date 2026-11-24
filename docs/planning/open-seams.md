@@ -19,7 +19,7 @@ Only unanswered questions belong here.
 **Question:** How do Fileclass-backed article/subscription schemas express the existing capture/state contracts without inventing a competing type system?
 
 - Decided: Fileclass is the sole type authority, including articles and subscriptions. Arbor uses recognised membership and its actual binding alias, with configurable behavior mappings; it does not require a parallel `type` declaration.
-- Decided: Arbor installs the schemas it needs. Exact schema contents, supported installation capability, collisions with existing definitions, and later updates remain open.
+- Decided: Arbor loads its supplied schemas. The user explicitly rejected reconciliation, compatibility wizards, merge previews, and upgrade-management machinery. Specify only the supported loading mechanism, file effects, and supplied definitions.
 - Reader currently discovers `type: article` and `type: feed`; compatibility with those existing files and any migration remain separate decisions.
 - Decided: `reading` on `article` allows `stream`, `inbox`, `later`, and `done`; it is optional with no schema default. Manual capture sets Inbox and feed import sets Stream. Compatibility with old `status` values and migration are separate questions.
 - Decided: `extraction` on `article` allows `pending`, `complete`, and `failed`; it is optional with no schema default. Capture requests set pending when extraction is needed. How Arbor installs the definition remains to be specified.
@@ -27,7 +27,9 @@ Only unanswered questions belong here.
 - Native/offline capture must be reconciled with richer required fields and the chosen initial-location behavior.
 - The dedicated reading field leaves room for later state sets; research state names, properties, and interaction rules remain deferred.
 
-**Next artifact:** Proposed installable Fileclass definitions, existing-schema conflict choices, and compatibility examples based on supported capabilities. Automatic Note Mover rule setup is settled: Wannes manages the rules; Arbor neither installs nor changes them.
+**Evidence:** [Fileclass schema-loading research](../research/261124-fileclass-schema-loading.md) establishes ordinary schema-file creation plus normal indexing; no installation registry or restart is needed. The [loading spec](../../specs/features/schema-loading.md) proposes the minimal operation and states the read-only settings-access limitation.
+
+**Next artifact:** Compact supplied-schema definitions and a synthetic recognition proof once implementation scope is agreed. Automatic Note Mover rule setup is settled: Wannes manages the rules; Arbor neither installs nor changes them. Do not reopen the rejected schema-management framework.
 **Candidate ticket:** Human-led decision, preceded by narrowly scoped factual investigation where necessary.
 
 ## Shared marking and write outcomes
@@ -36,7 +38,7 @@ Only unanswered questions belong here.
 
 - Select supported source/selection inputs and entry points; do not assume the reader's paragraph-only constraints fit all consumers.
 - Establish rich schema defaults, type selection, filename behavior, and initial content for non-clipping types.
-- Reconcile pre-creation cancellation with possible source anchoring and provider-created files.
+- Reconcile pre-creation cancellation with possible source anchoring and provider-created files. Source inspection confirms Fileclass choices and validated writes are note-path-based; Reader's existing integration creates a note before required-field completion. The Arbor draft's pre-creation form guarantee cannot be assumed supported for all schema-backed choices. A change to cancellation semantics requires an explicit human decision, not a second validator.
 - Define outcomes for creation, relocation by Automatic Note Mover, verification, and optional source linking.
 - Preserve uncertainty without overwriting or blindly repeating writes.
 - Decide which duplicate/matching protections are necessary; Reader's 200-note/1 MB bounded scan can block capture and is not automatically the right Arbor policy.

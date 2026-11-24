@@ -33,8 +33,9 @@ Clipping capture leaves selected words intact; a native paragraph reference may 
 4. Validate through Fileclass, create without overwriting another note, and verify the saved result.
 5. If requested, link the source text as a separate operation and report its outcome.
 
-Arbor installs its needed Fileclass schemas and uses Fileclass as the sole type authority.
-Installation does not imply permission to overwrite existing definitions or silently change them during upgrades; those policies remain open.
+Arbor loads its supplied Fileclass schemas and uses Fileclass as the sole type authority.
+Schema loading is deliberately simple; no reconciliation wizard, merge previews, compatibility framework, or upgrade-management system is included.
+The concrete load operation must state its file effects without turning ordinary filesystem errors into a schema-management product.
 Arbor does not invent field values, weaken validation, or create untyped fallback notes.
 Use Fileclass's actual binding property, not a hard-coded assumption.
 Use Obsidian's configured new-note location; Automatic Note Mover owns subsequent placement.
