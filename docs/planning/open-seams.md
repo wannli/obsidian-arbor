@@ -1,0 +1,123 @@
+---
+created: 2026-11-24
+status: planning-draft
+---
+
+# Open seams and proposed Wayfinder frontier
+
+## Destination proposal
+
+Agree separate Arbor module specs and their integration/proof contracts, sufficient to plan a first useful implementation without reopening preserved Reader behavior.
+This is a suggested destination for later confirmation, not a published Wayfinder map or approval to build.
+
+The [vision](../../specs/vision.md) owns agreed direction.
+The [spec index](../../specs/README.md) links feature details; the [audit](../research/261124-reader-preservation-audit.md) owns inspected Reader facts.
+Only unanswered questions belong here.
+
+## Typed schemas and persisted state
+
+**Question:** How do Fileclass-backed article/subscription schemas express the existing capture/state contracts without inventing a competing type system?
+
+- Reader currently discovers `type: article` and `type: feed`; typed destination notes use Fileclass bindings.
+- Arbor requires Fileclass and respects its binding alias. Whether article recognition is exactly Fileclass membership, an existing `type` property, or an agreed compatibility mapping remains unresolved.
+- Stream and Done are agreed user-facing names. Persisting `stream`/`done` versus retaining `feed`/`archive`, and any migration, have not been selected.
+- `extraction: pending | complete | failed` is selected; actual schema setup remains undefined.
+- Queue eligibility and missing/unknown state handling need a clear contract.
+- Native/offline capture must be reconciled with richer required fields and the chosen initial-location behavior.
+- Multiple simultaneous state sets and their property representations are deferred, not adopted.
+
+**Next artifact:** Concrete file/schema examples and compatibility choices based on Fileclass's supported capabilities.
+**Candidate ticket:** Human-led decision, preceded by narrowly scoped factual investigation where necessary.
+
+## Shared marking and write outcomes
+
+**Question:** What is the smallest shared operation that reader and native-editor entry points can use for clipping and linking safely?
+
+- Select supported source/selection inputs and entry points; do not assume the reader's paragraph-only constraints fit all consumers.
+- Establish rich schema defaults, type selection, filename behavior, and initial content for non-clipping types.
+- Reconcile pre-creation cancellation with possible source anchoring and provider-created files.
+- Define outcomes for creation, relocation by Automatic Note Mover, verification, and optional source linking.
+- Preserve uncertainty without overwriting or blindly repeating writes.
+- Decide which duplicate/matching protections are necessary; Reader's 200-note/1 MB bounded scan can block capture and is not automatically the right Arbor policy.
+- Existing Markdown remains readable when Fileclass is unavailable; exact degraded interface behavior is not specified.
+
+**Next artifact:** Source-to-destination operation examples, partial-failure outcomes, and a proposed public test seam.
+**Candidate ticket:** Human-led contract decision after supported integration facts are inspected.
+
+## Feed retention and marking
+
+**Question:** How is existing retention safety preserved across Arbor's separated marking, state, and feed modules?
+
+- Reader promotes Feed sources to Later before saving annotations. Preserving feeds means this effect cannot be silently removed by a generic “marking never changes state” rule.
+- Wannes has not separately selected the exact promotion behavior for every new Arbor Mark action.
+- Reader protects sources using topics, hosted highlights, incoming clipping references, in-use state, and conservative incomplete coverage.
+- Arbor has no new standalone highlights. Retain existing content and references without reintroducing the old annotation feature as a requirement.
+- The exact old “protected expiry becomes Archive” behavior needs an explicit mapping to Done and the chosen persisted values.
+- Existing unsubscribe preserves provenance; later deletion can fail because the subscription needed for suppression is missing. Preserve this baseline unless a deliberate change is chosen.
+- Expiry can depend on publication data or a date-prefixed filename. Initial creation and mover behavior must not silently change age authority or weaken unknown-age protection.
+
+**Next artifact:** Minimal cross-module retention contract and negative deletion scenarios, using the audited behavior as baseline.
+**Candidate ticket:** Human-led integration decision; depends on relevant state and marking contracts.
+
+## Opening and navigation integration
+
+**Question:** How do article-default Reader routing, explicit Markdown escape, and the separate state interface compose in real Obsidian navigation?
+
+- Define what counts as a normal open and how long an explicit view choice persists.
+- Cover links, tabs, back/forward, moved files, and source-citation entry.
+- Preserve reading position, dog-ear behavior, and filtered article navigation without moving state ownership into rendering.
+- Reconcile existing queue/selection shortcuts and toolbar controls with separate interfaces and the removal of standalone highlights.
+
+**Next artifact:** Small opening/navigation contract plus real-host acceptance scenarios, not a redesign of all reading screens.
+**Candidate ticket:** Focused investigation and human-led decision where host constraints require tradeoffs.
+
+## Extraction lifecycle
+
+**Question:** How does the agreed `extraction` property describe saved outcomes across every existing acquisition path?
+
+- Distinguish feed-provided text, native full-text captures, local authored articles, and successfully extracted text.
+- Define retry after an earlier complete result, interrupted extraction, and partial content/status saves.
+- No `pending` value should imply a guaranteed live worker or authorize replacement.
+- Keep ordinary retry separate from explicit body replacement and preserve actual baseline eligibility checks.
+
+**Next artifact:** Outcome table and persisted-note fixtures covering these cases.
+**Candidate ticket:** Human-led status-semantics decision; current extraction approach itself is not reopened.
+
+## Feedback and automation
+
+**Question:** What minimum in-app feedback and investigation infrastructure fulfills the accepted autonomy level?
+
+- Decide feedback storage and any GitHub bridge; a Markdown development inbox was only a recommendation.
+- Select worker host, access, lifecycle, triggering, spending/time limits, concurrency, stop control, and recovery.
+- Define diagnostic payload minimization, redaction limits, and explicit sharing review.
+- Bind verification and human activation approval to the same candidate artifact.
+- Separate code fixes from real-vault, schema, or ontology mutation authority.
+
+**Next artifact:** One bounded feedback-to-tested-fix journey and explicit operational permission requirements.
+**Candidate ticket:** Human-led scope/authority decision; no worker installation is implied.
+
+## Verification and first useful slice
+
+**Question:** Which smallest complete implementation demonstrates the agreed module seams and can be verified before use in the real vault?
+
+- Choose the high-level test seams and proof criteria; current specs propose them but Wannes has not reviewed concrete interfaces.
+- Reuse valuable Reader fixtures without claiming old tests certify Arbor.
+- Establish synthetic-vault ownership, real-host checks, and truthful unavailable-device reporting.
+- Confirm first-release scope, supported versions/platforms, and transition/migration exclusions.
+- Select runtime/build tooling only after the requirements that constrain it are clear.
+
+**Next artifact:** Reviewed acceptance matrix and implementation-ready slice, not a blanket backlog for every future feature.
+**Candidate ticket:** Human-led release/proof decision after the prerequisite contracts are sufficiently clear.
+
+## Not yet specified
+
+Details of later research, ontology/schema evolution, graph projection, and MCP belong outside the initial implementation scope.
+Their future relationship to Arbor can be revisited when a concrete workflow justifies it.
+Do not turn their absence into a requirement for generic frameworks now.
+
+## Tracker setup still pending
+
+The private GitHub repository exists and the default triage vocabulary is accepted.
+Agent-file choice and the repository-specific setup draft still require review.
+No local draft here substitutes for GitHub's native child/dependency relationships once a Wayfinder map is authorized and charted.
+Charting must confirm the destination, distinguish live decisions from fog, and avoid treating incomplete specs as ready-for-agent implementation tickets.
