@@ -1,0 +1,66 @@
+---
+created: 2026-11-24
+status: proposal
+---
+
+# Small initial supplied-schema bundle
+
+This proposes the remaining declarations for the three agreed behavior-role schemas.
+It is not an installed bundle or approval of new field kinds/requiredness.
+The [loading spec](../../specs/features/schema-loading.md) owns loading; the [vision](../../specs/vision.md) owns agreed direction.
+
+## Already agreed
+
+- Fileclass is the single type authority; content notes use its actual binding alias.
+- Initial role mappings are `article`, `feed`, and `clipping`, with lowercase filenames/names.
+- On `article`, `reading` and `extraction` are optional, with no schema defaults.
+- Their allowed values are defined in the [state](../../specs/features/state-management.md) and [extraction](../../specs/features/article-extraction.md) specs.
+- Creation is note-first. Required completion uses Fileclass and closing it retains the note and saved values.
+- Wannes manages Automatic Note Mover rules; Arbor does not add destinations or templates to the supplied schemas.
+
+## Proposed smallest useful declarations
+
+| Schema | Field | Proposed Fileclass kind | Required | Reason |
+| --- | --- | --- | --- | --- |
+| `article` | `reading` | Select, fixed agreed values | No | Reading state; no default. |
+| `article` | `extraction` | Select, fixed agreed values | No | Extraction outcome; no default. |
+| `article` | `url` | Input | No | Local articles remain valid without a URL. |
+| `article` | `title` | Input | No | Preserve the existing explicit title/filename fallback contract. |
+| `article` | `published` | Input | No | Preserve existing publication strings and exact expiry parsing; a date-widget change is not implied. |
+| `article` | `feed` | Input | No | Preserve ordinary subscription-provenance links without introducing query-backed candidates. |
+| `article` | `topics` | MultiInput | No | Preserve the existing list of topic-link strings without an invented target catalogue. |
+| `article` | `bookmark` | Input | No | Preserve the text-anchor reading-position contract. |
+| `article` | `dog_ear` | Boolean | No | Preserve the current-reading pointer independently of position. |
+| `article` | `error` | Input | No | Preserve existing extraction error detail until deliberate replacement is specified. |
+| `feed` | `url` | Input | Yes | Subscription operations require a URL; runtime HTTP(S) validation still applies. |
+| `feed` | `title` | Input | No | Existing title fallback remains available. |
+| `feed` | `prefix` | Input | No | Preserve existing imported-title/filename behavior. |
+| `feed` | `enabled` | Boolean | No | Existing feed behavior treats an absent value as enabled; no schema write is required. |
+| `feed` | `deleted_urls` | MultiInput | No | Preserve per-subscription explicit-deletion suppression. |
+| `feed` | `error` | Input | No | Preserve existing subscription error detail. |
+| `clipping` | `origin` | Input | Yes | Captured provenance is an ordinary paragraph-link string supplied by Keep. |
+
+The proposed basic text/list kinds are deliberate: they expose the existing values without adding Bases, link-candidate queries, an author/person taxonomy, or hidden conversions.
+A Fileclass Input declaration does not replace URL validation or source-link correctness in the relevant operation.
+Changing a kind later is possible through Fileclass, but this proposal does not automate schema updates.
+No default is proposed for any supplied field; existing operational defaults remain operation behavior, not startup YAML rewrites.
+
+## What stays outside the schema
+
+Quotation snapshots and personal writing stay in the clipping body.
+Article text stays in the article body; no body template is required to identify an article.
+Filename, placement, creation time, and normal metadata indexing do not become new persisted fields.
+The binding alias itself is not declared again as a competing type field.
+No `status`, workflow journal, clipping ID, timestamp, or synthetic incomplete property is added.
+Unknown existing YAML remains preserved by operations; this is not an allowlist for deleting other fields.
+
+## Scope limits
+
+No initial Person/Entity catalogue is proposed: shared creation can use such Fileclasses when present without defining their meaning here.
+No inheritance hierarchy, icons, automatic class bindings, destination rules, templates, computed fields, or generated Bases are needed for this bundle.
+Existing Reader data is not migrated by loading these definitions.
+
+## Review question
+
+Adopt this small three-schema bundle as the initial declared fields, or change the substantive field choices before generating the actual files.
+The new choice is the concrete Fileclass declaration surface, not a redesign of the preserved capture/feed/navigation behavior.

@@ -29,9 +29,12 @@ Clipping capture leaves selected words intact; a native paragraph reference may 
 
 1. Obtain the selected type and its schema from required Fileclass.
 2. Prepare the initial note content and provenance for the chosen action.
-3. Apply valid configured defaults; ask for missing or invalid required values in a compact form.
-4. Validate through Fileclass, create without overwriting another note, and verify the saved result.
-5. If requested, link the source text as a separate operation and report its outcome.
+3. Apply available valid defaults and create the note without overwriting another file.
+4. Verify that the saved note exists and Fileclass recognises its binding.
+5. Ask for missing required values in a compact form, using Fileclass's note-specific choices and validated writes.
+6. Verify saved field results and report complete or incomplete creation truthfully.
+
+Optional source linking is a separate operation with its own outcome; its placement relative to required-field completion still needs a precise interaction contract.
 
 Arbor loads its supplied Fileclass schemas and uses Fileclass as the sole type authority.
 Schema loading is deliberately simple; no reconciliation wizard, merge previews, compatibility framework, or upgrade-management system is included.
@@ -42,8 +45,11 @@ Use Obsidian's configured new-note location; Automatic Note Mover owns subsequen
 Follow the created file through moves during creation and verification.
 Native settings hold Reader preferences; no competing configuration note is introduced.
 
-Cancellation before creation leaves the vault unchanged; write ordering must support that outcome.
-If creation already occurred before cancellation or failure, preserve the note and explain the partial result.
+Cancelling type/name selection before creation saves no destination note.
+Required-field completion happens after creation. Closing that form retains the note and any saved values; it is not rollback.
+Do not invent an `incomplete` property or delete the note to simulate cancellation.
+If cancellation or failure occurs after a source or destination write, preserve the successful writes and explain the partial result.
+Source anchoring and retention ordering still need to be specified; no cross-file atomicity is promised.
 A source-link failure must not delete the saved destination or cause a blind duplicate on retry.
 No cross-device uniqueness guarantee is assumed.
 
@@ -57,7 +63,8 @@ Acceptance examples:
 
 - Keep a rich Markdown selection with provenance; preserve personal writing and unrelated source bytes.
 - Create a default clipping without unnecessary prompts; request genuinely missing schema fields for richer types.
-- Cancel the required-field form before any source or destination write.
+- Cancel type/name selection before destination creation; no destination note is saved.
+- Close required-field completion after creation; retain the quotation, provenance, note, and values already saved without a synthetic status field.
 - Create a person note, optionally link the selected words, and preserve their display wording.
 - Choose an existing note without rewriting its origin or adding an unwanted quotation.
 - Handle filename collisions without overwriting; distinguish duplicate evidence from matching names.

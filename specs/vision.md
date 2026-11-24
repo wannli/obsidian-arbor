@@ -40,7 +40,7 @@ Concrete module interfaces and composition remain to be designed around these re
 - Fileclass is required and is the single type authority for articles, subscriptions, clippings, and other typed notes. Arbor configures behavior against Fileclass membership rather than adding a parallel type declaration.
 - Fileclass owns schemas, required fields, and validation. Arbor loads its supplied schemas into Fileclass. Keep loading simple: schema reconciliation, compatibility wizards, merge previews, and upgrade-management machinery are explicitly out of scope. Exact definitions and the supported loading mechanism remain to be specified.
 - Default creation type: `clipping`, lowercase. Person/entity and other configured types use the same creation capability.
-- Support richer schemas. Use valid defaults and request missing required fields rather than rejecting the type merely for requiring them.
+- Support richer schemas. Create the note first, verify its Fileclass binding, then request missing required fields using Fileclass. Closing completion retains the note and saved values; no rollback machinery or synthetic incomplete-state property is added.
 - Quotations and personal writing remain ordinary Markdown; classification and structured note metadata use YAML.
 - Automatic Note Mover owns placement rules, managed by Wannes; Arbor neither installs nor changes those rules. Initial creation uses Obsidian's configured new-note location.
 - Creation locations do not define membership. Follow the created file if another plugin moves it.

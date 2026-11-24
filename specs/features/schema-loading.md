@@ -30,7 +30,8 @@ See the [state](state-management.md) and [extraction](article-extraction.md) spe
 Capture and feed operations supply workflow values explicitly; type membership alone does not request work.
 
 Reader's existing article/subscription metadata and clipping origin contract are preservation inputs.
-Exact additional field declarations and their Fileclass kinds remain to be finalized against the audited behaviors.
+The [small supplied-schema proposal](../../docs/planning/supplied-schemas-draft.md) lists the remaining declarations and their proposed Fileclass kinds for one bounded review.
+Those additional choices are not installed or approved merely by appearing in that proposal.
 No Person/Entity catalogue, inheritance hierarchy, templates, computed fields, or automatic bindings are selected here.
 
 ## Source-backed smallest loading interface
