@@ -5,6 +5,9 @@ status: verification-record
 
 # Schema bundle checks
 
+This records the schema-only milestone on 2026-11-24. The following dependency/tooling descriptions describe that milestone, not the later plugin scaffold.
+For current setup and native-host evidence, see the [sandbox guide](sandbox.md).
+
 ## What exists
 
 The approved bundle is `schemas/article.md`, `schemas/feed.md`, and `schemas/clipping.md`.

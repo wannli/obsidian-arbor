@@ -6,18 +6,34 @@ Project and repository name: `obsidian-arbor`. Arbor is a fresh design informed 
 
 ## Project status
 
-Agreed design, behavior audits, and a tested initial Fileclass schema bundle. There is no Arbor plugin, installable build, or live-host test suite yet.
-The repository is private. Existing Reader and ω installations and data remain untouched.
+The first development plugin slice is implemented: a native shell and explicit supplied-schema loading, verified in desktop Obsidian using a repository-owned synthetic vault.
+Reading, feeds, capture, extraction, and marking are not implemented yet. This is not a production-ready Reader replacement.
+The repository is private. Existing Reader and ω installations and personal-vault data remain untouched.
 
 ## Start here
 
 - [Product direction and agreed constraints](specs/vision.md).
 - [Shared vocabulary](GLOSSARY.md).
 - [Separate module specs](specs/README.md).
-- [Approved supplied schemas](docs/planning/supplied-schemas.md) and [schema checks](docs/development/schema-checks.md).
+- [Approved supplied schemas](docs/planning/supplied-schemas.md) and [original schema checks](docs/development/schema-checks.md).
+- [Build, isolated sandbox, and native-host evidence](docs/development/sandbox.md).
+- [Reader view options for desktop, iPad, iPhone, and Boox](docs/research/261125-reader-view-options.md) — recommendation awaiting approval.
 - [Open design seams and proposed Wayfinder frontier](docs/planning/open-seams.md).
 - [Reader preservation audit](docs/research/261124-reader-preservation-audit.md).
 - [Mega course synthesis](docs/research/261124-mega-practices-draft.md).
+
+## Development quick start
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run sandbox:setup
+npm run sandbox:open
+```
+
+Requires Node 22.18+ and Obsidian. The test vault, separate app profile, vendor artifacts, and evidence stay under `.sandbox/` inside this repository.
+Only trust the authored synthetic fixture; no personal-vault installation or migration is part of this setup.
+See the [sandbox guide](docs/development/sandbox.md) before native-host checks or plugin updates.
 
 ## How to read the specs
 

@@ -1,0 +1,19 @@
+import { mkdir, copyFile } from 'node:fs/promises';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+
+const root = new URL('../', import.meta.url);
+await mkdir(new URL('dist/', root), { recursive: true });
+await build({
+  absWorkingDir: fileURLToPath(root),
+  entryPoints: ['src/main.ts'],
+  outfile: 'dist/main.js',
+  bundle: true,
+  platform: 'browser',
+  format: 'cjs',
+  target: 'es2020',
+  external: ['obsidian'],
+  loader: { '.md': 'text' },
+  logLevel: 'info',
+});
+await copyFile(new URL('manifest.json', root), new URL('dist/manifest.json', root));

@@ -16,8 +16,9 @@ These are separate behavioral specs, not a predetermined package structure.
 
 ## Status and evidence
 
-Each feature spec is a **consolidated draft**: agreed outcomes are captured, but implementation details and some interactions remain unresolved.
-Acceptance examples and proposed test seams are review material, not claims that tests exist or that a test interface has been approved.
+The [initial schema-loading slice](features/schema-loading.md) is implemented with automated and native desktop-host evidence in the [sandbox guide](../docs/development/sandbox.md).
+Other feature specs remain **consolidated drafts**: agreed outcomes are captured, but implementation details and some interactions remain unresolved.
+Their acceptance examples and proposed test seams are review material, not claims that those features are implemented or tested.
 Do not mark these specs ready for unattended implementation until the relevant open questions and proof criteria are settled.
 
 [Reader's preservation audit](../docs/research/261124-reader-preservation-audit.md) pins source behavior and test references.

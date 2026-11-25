@@ -8,7 +8,8 @@ status: planning-draft
 ## Destination proposal
 
 Agree separate Arbor module specs and their integration/proof contracts, sufficient to plan a first useful implementation without reopening preserved Reader behavior.
-This is a suggested destination for later confirmation, not a published Wayfinder map or approval to build.
+This is a suggested destination for later confirmation, not a published Wayfinder map or blanket approval to build the remaining modules.
+The minimal shell/schema-loading slice was separately authorised and is [implemented and checked](../development/sandbox.md).
 
 The [vision](../../specs/vision.md) owns agreed direction.
 The [spec index](../../specs/README.md) links feature details; the [audit](../research/261124-reader-preservation-audit.md) owns inspected Reader facts.
@@ -22,14 +23,15 @@ Only unanswered questions belong here.
 - Decided: Arbor loads its supplied schemas. The [initial declarations are approved](supplied-schemas.md) and generated as tested assets. The user explicitly rejected reconciliation, compatibility wizards, merge previews, and upgrade-management machinery. Specify only the supported loading operation and file effects.
 - Reader currently discovers `type: article` and `type: feed`; compatibility with those existing files and any migration remain separate decisions.
 - Decided: `reading` on `article` allows `stream`, `inbox`, `later`, and `done`; it is optional with no schema default. Manual capture sets Inbox and feed import sets Stream. Compatibility with old `status` values and migration are separate questions.
-- Decided: `extraction` on `article` allows `pending`, `complete`, and `failed`; it is optional with no schema default. Capture requests set pending when extraction is needed. How Arbor installs the definition remains to be specified.
+- Decided: `extraction` on `article` allows `pending`, `complete`, and `failed`; it is optional with no schema default. Capture requests set pending when extraction is needed. Its bundled definition is loaded by the explicit setup action, not a worker or startup rewrite.
 - Queue eligibility and missing/unknown state handling need a clear contract.
 - Native/offline capture must be reconciled with richer required fields and the chosen initial-location behavior.
 - The dedicated reading field leaves room for later state sets; research state names, properties, and interaction rules remain deferred.
 
-**Evidence:** [Fileclass schema-loading research](../research/261124-fileclass-schema-loading.md) establishes ordinary schema-file creation plus normal indexing; no installation registry or restart is needed. The [loading spec](../../specs/features/schema-loading.md) proposes the minimal operation and states the read-only settings-access limitation.
+**Evidence:** [Fileclass schema-loading research](../research/261124-fileclass-schema-loading.md) establishes ordinary schema-file creation plus normal indexing; no installation registry or restart is needed. The [loading spec](../../specs/features/schema-loading.md) now describes the implemented initial slice and its read-only settings-access limitation.
 
-**Next proof:** Implement the minimal loading operation and prove live recognition in a synthetic environment once runtime implementation scope is agreed. The bundle already passes nine static contract tests and 68 assertions against Fileclass's pinned parser/validators; those do not prove live indexing. Automatic Note Mover rule setup is settled: Wannes manages the rules; Arbor neither installs nor changes them. Do not reopen the rejected schema-management framework.
+**Completed proof:** The authorised native shell/loading action passed [isolated desktop Obsidian checks](../development/sandbox.md), including recognition without restarting Fileclass and bindings through the nondefault `kind` alias. This does not certify mobile devices, Automatic Note Mover, or personal-vault use.
+**Next contract:** Queue eligibility, richer acquisition requirements, and legacy compatibility remain open. Automatic Note Mover rule setup is settled: Wannes manages the rules; Arbor neither installs nor changes them. Do not reopen the rejected schema-management framework.
 **Candidate ticket:** Human-led decision, preceded by narrowly scoped factual investigation where necessary.
 
 ## Shared marking and write outcomes
@@ -66,6 +68,7 @@ Only unanswered questions belong here.
 
 **Question:** How do article-default Reader routing, explicit Markdown escape, and the separate state interface compose in real Obsidian navigation?
 
+- Review the [view architecture recommendation](../research/261125-reader-view-options.md): a dedicated file-view type in the existing leaf, with native Markdown rendering and an explicit Markdown escape. Wannes asked to compare approaches across desktop, iPad, iPhone, and Boox; the recommendation is not yet approved or implemented.
 - Define what counts as a normal open and how long an explicit view choice persists.
 - Cover links, tabs, back/forward, moved files, and source-citation entry.
 - Preserve reading position, dog-ear behavior, and filtered article navigation without moving state ownership into rendering.
@@ -105,9 +108,10 @@ Only unanswered questions belong here.
 
 - Choose the high-level test seams and proof criteria; current specs propose them but Wannes has not reviewed concrete interfaces.
 - Reuse valuable Reader fixtures without claiming old tests certify Arbor.
-- Establish synthetic-vault ownership, real-host checks, and truthful unavailable-device reporting.
+- Completed for the first loading slice: repository-owned sandbox, guarded fixture setup/update, automated tests, and real desktop-host checks. See [evidence and device limits](../development/sandbox.md).
+- Extend those proofs to the next agreed reading slice; do not infer iOS/Boox success from desktop/narrow screenshots.
 - Confirm first-release scope, supported versions/platforms, and transition/migration exclusions.
-- Select runtime/build tooling only after the requirements that constrain it are clear.
+- The authorised minimal shell now uses native Obsidian TypeScript and a browser-targeted esbuild bundle, with no custom UI framework or Node imports in the runtime. This does not settle a complete package/module architecture.
 
 **Next artifact:** Reviewed acceptance matrix and implementation-ready slice, not a blanket backlog for every future feature.
 **Candidate ticket:** Human-led release/proof decision after the prerequisite contracts are sufficiently clear.

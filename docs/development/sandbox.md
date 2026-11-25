@@ -1,0 +1,136 @@
+---
+created: 2026-11-25
+status: initial-runtime-verification
+---
+
+# Repository-owned Obsidian sandbox
+
+## Scope
+
+The first runtime slice is a native Obsidian plugin shell with one explicit schema-loading action.
+It has no Reader view, feed worker, extraction worker, marking flow, or automatic schema installation.
+The [Reader architecture investigation](../research/261125-reader-view-options.md) is a recommendation awaiting approval, not implemented view architecture.
+
+The plugin ID is `arbor`; its command is **Arbor: Load supplied Fileclass schemas**.
+The same action is available in native **Settings → Arbor → Load Fileclass schemas → Load**.
+The build embeds the approved Markdown assets; it does not ship a second YAML engine or import Node filesystem/Electron modules into the mobile-capable plugin.
+
+## Layout and isolation
+
+All sandbox state stays inside the repository's ignored `.sandbox/` directory:
+
+| Path | Purpose |
+| --- | --- |
+| `.sandbox/vault/` | Synthetic vault with four sample notes and only Fileclass/Arbor installed. |
+| `.sandbox/profile/` | Separate Obsidian app identity and vault registry. |
+| `.sandbox/home/`, `config/`, `cache/`, `data/` | Isolated application environment. |
+| `.sandbox/vendor/` | Pinned Fileclass artifacts and license. |
+| `.sandbox/fileclass-source.json` | Immutable source revision and downloaded artifact SHA-256 values. |
+| `.sandbox/backups/` | Previous Arbor build files retained before explicit sandbox updates. |
+| `.sandbox/evidence/` | Native-host reports and screenshots; local, not committed. |
+| `.sandbox/tests/` | Disposable filesystem test fixtures, removed by their tests. |
+
+The fixed-path tooling refuses caller-selected vault paths, nonempty unowned vaults, pre-existing symlinks in sandbox paths, and an app registry that points outside the one owned vault.
+A repository-specific ownership marker protects the fixture vault.
+Setup preserves existing files; it neither adopts a personal vault nor resets fixture content.
+These guards reject existing links; they are not a claim of resistance to a hostile process racing filesystem replacement.
+
+Fileclass is pinned to release **0.2.15**, revision `9a1d7a981bdf409f31724476c65413703a5ad13e`.
+The synthetic configuration uses folder `Classes/` and the deliberately nondefault binding alias **`kind`**.
+Canvas automation and schema logging are disabled only in this initial test fixture.
+Runtime Arbor never changes those settings, installs mover rules, or enables unrelated automation.
+No Automatic Note Mover is installed in this sandbox, so its behavior is not verified here.
+
+## Build and prepare
+
+Use Node **22.18+** for the development tools and built-in TypeScript stripping used by the loader tests.
+From the repository root:
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm run sandbox:setup
+```
+
+`check` runs strict runtime typechecking, all automated tests, and a browser-targeted CommonJS plugin build.
+Artifacts are `dist/main.js` and `dist/manifest.json`.
+Initial setup downloads the pinned Fileclass artifacts from its primary repository and copies the Arbor build only into the synthetic vault.
+It does not load the schema notes: that remains an explicit in-app action.
+
+## Open and exercise
+
+```sh
+npm run sandbox:open
+```
+
+The launch command creates a separate application environment and supplies only the sandbox profile.
+The tested launcher environment is Linux; use `OBSIDIAN_BIN` for a different executable path if needed.
+Do not substitute the default profile or a personal-vault URI.
+On first open, trust **this authored synthetic vault only** and enable its two fixture plugins.
+Then use the command palette or native Arbor settings to load the schemas.
+
+The separate profile can still receive Obsidian's own normal update downloads; isolation is not a promise to suppress the application's updater.
+Fresh schema creation was verified in **Obsidian 1.14.4**.
+A later cold start through `sandbox:open` loaded the profile-local signed update **1.15.1**, and the occupied-only native check passed there too.
+That is not a fresh-creation proof on 1.15.1 and did not upgrade the system package or personal profile.
+
+For an explicit update after changing Arbor:
+
+```sh
+npm run sandbox:update
+```
+
+Only Arbor's two build artifacts are replaced, with backups under `.sandbox/backups/`.
+Reload/toggle Arbor in the synthetic app to activate that development build; the updater does not silently reload it.
+No sample note, schema, Fileclass artifact, or Fileclass setting is rewritten by this update action.
+
+## Native-host smoke checks
+
+Open the isolated app with an opt-in, **loopback-only** debugger:
+
+```sh
+npm run sandbox:open -- --debug
+```
+
+Then, after trusting the fixture and enabling its plugins:
+
+```sh
+npm run test:host
+```
+
+The full fresh-creation proof requires an empty class index and never deletes occupied definitions to manufacture that precondition.
+After the initial schemas exist, repeat nondestructively:
+
+```sh
+npm run test:host -- --occupied
+```
+
+The checker verifies the actual app's vault path and ownership marker before UI actions, refuses linked file/evidence destinations, and focuses only the verified sandbox target.
+It exercises the registered command, queries Fileclass's public inspection methods, checks sample-note bindings, reloads only Arbor to test modal cleanup, repeats against occupied files, clicks the native settings action, compares protected-file hashes, and records screenshots/errors.
+It waits for native focus and handles Settings popouts instead of assuming every dialog belongs to the main vault document.
+A temporary identity marker binds a Settings target to the verified sandbox app before its UI is inspected; window titles alone are not trusted.
+The reports distinguish fresh creation from occupied-only repeats. Occupied checks also retain and compare the exact tested Arbor artifact hashes.
+Do not expose the debugger over the tailnet or leave it running as a service: it grants control over the test app.
+
+## Recorded evidence and limits
+
+- Clean dependency installation, strict typecheck, and browser bundle passed. Automated suite: **23 passed**, including bundle declarations, create-only loading, occupied files/directories, missing configuration, cancellation, interrupted/uncertain writes, delayed metadata, plugin identity changes, and sandbox containment/update safety.
+- Native **Obsidian 1.14.4**, Fileclass **0.2.15 / public API 1.1**: fresh command loading passed; all three lowercase schemas were recognised without restarting Fileclass; sample notes bound through `kind`. Native settings and occupied-path checks passed too.
+- Cold launch through the committed launcher and an occupied-only repeat passed on profile-local **Obsidian 1.15.1**. Local reports distinguish these runs: `host-check.json` and `host-check-occupied.json`.
+- Repeated loading preserved schema bytes. Sample-note bodies, Fileclass settings, and the enabled-plugin list remained unchanged through the exercised operations.
+- Result-dialog cleanup passed on Arbor unload/reload. Desktop and 390px-wide desktop screenshots were inspected; native settings can occupy a separate window.
+- No uncaught app exceptions or `console.error` events were observed during the successful checked actions. This is not a claim about all startup history.
+- The loader relies on Obsidian's documented `Vault.create` existing-file rejection. The filesystem test adapter uses exclusive `wx`; neither that nor sequential native repetition proves exclusion against external writer/cache races.
+- No iPad, iPhone, Android/Boox, physical touch, e-ink refresh, Sync, other-plugin compatibility, or personal-vault behavior is certified.
+
+During harness development, early checks exposed an unfocused `activeDocument`, stale result-dialog matching, a changed native close-control class, and Settings popout/serialization assumptions.
+The final checker addresses these rather than counting file creation alone as an end-to-end success.
+When the sandbox is already open, use its existing window rather than launching a duplicate: Obsidian may route duplicate invocations through its optional CLI and report that the CLI is disabled. No global CLI setting was changed.
+Known generated diagnostic schemas were byte-verified and backed up before explicit fixture resets; the production loading operation has no delete or rollback path.
+
+## Independent review
+
+**Standards:** two actionable issues were found and fixed: filesystem containment for host-check evidence and lifecycle cleanup for result dialogs. The scoped source recheck reported no outstanding findings; the main-agent tests exercised both fixes.
+
+**Spec:** no confirmed violations or unrequested runtime scope were found. The reviewer explicitly retained the external-writer/atomicity limitation described above.
+These reviews are distinct from execution evidence and do not certify untested devices.

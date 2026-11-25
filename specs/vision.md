@@ -1,6 +1,6 @@
 ---
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-11-25
 status: agreed-direction
 ---
 
@@ -16,9 +16,12 @@ Wannes wants to understand the code, configure behavior clearly, and trust teste
 Build Arbor from the ground up as a modular, file-first Obsidian tool.
 Preserve Reader behavior that already works, while separating responsibilities and simplifying the interfaces deliberately changed here.
 Keep ordinary Markdown, YAML properties, native links, and Obsidian interactions central.
+Target desktop, iPad, iPhone, and Android Boox; physical-device behavior needs device evidence, not desktop emulation alone.
 
 This is agreed direction, not approval of a complete architecture or an implementation-ready release scope.
-The source of these choices is the Arbor conversation on 2026-11-24; source-derived behavior is recorded separately in the preservation audit.
+The source of these choices is the Arbor conversation begun on 2026-11-24; source-derived behavior is recorded separately in the preservation audit.
+On 2026-11-25 Wannes authorised the minimal plugin shell/schema-loading slice and required its sandbox to stay inside Arbor's folder.
+That slice is [implemented and checked](../docs/development/sandbox.md), without authorising personal-vault installation or a complete reading architecture.
 
 ## Agreed responsibilities
 
@@ -38,7 +41,7 @@ Concrete module interfaces and composition remain to be designed around these re
 ## Files, schemas, and configuration
 
 - Fileclass is required and is the single type authority for articles, subscriptions, clippings, and other typed notes. Arbor configures behavior against Fileclass membership rather than adding a parallel type declaration.
-- Fileclass owns schemas, required fields, and validation. Arbor loads its [approved supplied schemas](../docs/planning/supplied-schemas.md) into Fileclass. Keep loading simple: schema reconciliation, compatibility wizards, merge previews, and upgrade-management machinery are explicitly out of scope. The supported file-loading route is documented; its live-host implementation remains to be built.
+- Fileclass owns schemas, required fields, and validation. Arbor loads its [approved supplied schemas](../docs/planning/supplied-schemas.md) into Fileclass. Keep loading simple: schema reconciliation, compatibility wizards, merge previews, and upgrade-management machinery are explicitly out of scope. The minimal explicit loading action is implemented and verified in the repository-owned desktop sandbox; startup installation is not selected.
 - Default creation type: `clipping`, lowercase. Person/entity and other configured types use the same creation capability.
 - Support richer schemas. Create the note first, verify its Fileclass binding, then request missing required fields using Fileclass. Closing completion retains the note and saved values; no rollback machinery or synthetic incomplete-state property is added.
 - Quotations and personal writing remain ordinary Markdown; classification and structured note metadata use YAML.
@@ -86,7 +89,7 @@ Feature feedback may become a proposal automatically, not an approved feature.
 - Ontology development, schema-evolution assistance, research/exploration workflows, knowledge graph integration, and MCP implementation.
 - Automatic classification, a graph database, or importing ω's historical identity/synchronization machinery.
 - Standalone highlights and a new competing schema editor.
-- Migration, personal-vault access, plugin installation, service deployment, and automatic fix activation.
+- Migration, personal-vault access/installation, service deployment, and automatic production fix activation. The explicitly authorised synthetic-vault development installation is separate.
 - Choosing a stack, production plugin ID, package layout, or complete release scope through documentation alone.
 
 Future ontology work may borrow ω's principles: retain context, let structure develop through use, and avoid turning organisation into an obligation.

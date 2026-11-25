@@ -6,7 +6,7 @@ status: agreed-schema-bundle
 # Small initial supplied-schema bundle
 
 Wannes approved these declarations for the three initial behavior-role schemas.
-The supplied files are generated in `schemas/`; they have not been installed into a vault.
+The supplied files are generated in `schemas/` and installed only into the authorised repository-owned synthetic vault for [native-host checks](../development/sandbox.md), not a personal vault.
 The [loading spec](../../specs/features/schema-loading.md) owns loading; the [vision](../../specs/vision.md) owns agreed direction.
 
 ## Already agreed
@@ -66,6 +66,6 @@ Existing Reader data is not migrated by loading these definitions.
 - [feed](../../schemas/feed.md)
 - [clipping](../../schemas/clipping.md)
 
-The bundle has nine executable contract tests and was checked against pinned Fileclass source with 68 assertions.
-See [schema verification](../development/schema-checks.md) for reproduction and limits.
+The bundle has nine executable declaration tests and was checked against pinned Fileclass source with 68 assertions.
+See [schema verification](../development/schema-checks.md) for the original source-format checks and the [sandbox guide](../development/sandbox.md) for later loader/runtime evidence and limits.
 This does not change preserved capture/feed/navigation behavior or approve migration of existing notes.
