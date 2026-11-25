@@ -7,6 +7,8 @@ status: consolidated-draft
 
 ## Outcome and agreed behavior
 
+Targets are desktop, iPad, iPhone, and Android Boox. One architecture must account for different pane sizes, touch/keyboard input, and e-ink constraints; device success requires actual device evidence.
+
 A quiet, Obsidian-native reading view of the same Markdown file, not a second document.
 Notes typed as `article` open in Reader by default. Other notes use normal Markdown opening unless Reader is explicitly requested.
 Open as Markdown switches the current note to Obsidian's normal Markdown view without immediately forcing it back into Reader.
@@ -43,6 +45,9 @@ Use deterministic position/navigation fixtures and real Obsidian view-lifecycle 
 Actual mobile, e-ink, and cross-device claims require relevant device evidence; mocks and screenshots alone do not establish them.
 
 ## Open details
+
+The [view architecture investigation](../../docs/research/261125-reader-view-options.md) recommends a dedicated file-view type in the existing workspace leaf with native Markdown rendering, rather than reshaping MarkdownView.
+This is not yet approved or implemented. Native embeds, backlinks, routing/escape, selection mapping, and pagination/reflow need an isolated-host proof before committing to the approach.
 
 See [opening/navigation integration](../../docs/planning/open-seams.md#opening-and-navigation-integration).
 Default-view routing, explicit view override lifetime, and changes to controls need a bounded implementation contract.
