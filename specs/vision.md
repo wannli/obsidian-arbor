@@ -38,7 +38,7 @@ Concrete module interfaces and composition remain to be designed around these re
 ## Files, schemas, and configuration
 
 - Fileclass is required and is the single type authority for articles, subscriptions, clippings, and other typed notes. Arbor configures behavior against Fileclass membership rather than adding a parallel type declaration.
-- Fileclass owns schemas, required fields, and validation. Arbor loads its supplied schemas into Fileclass. Keep loading simple: schema reconciliation, compatibility wizards, merge previews, and upgrade-management machinery are explicitly out of scope. Exact definitions and the supported loading mechanism remain to be specified.
+- Fileclass owns schemas, required fields, and validation. Arbor loads its [approved supplied schemas](../docs/planning/supplied-schemas.md) into Fileclass. Keep loading simple: schema reconciliation, compatibility wizards, merge previews, and upgrade-management machinery are explicitly out of scope. The supported file-loading route is documented; its live-host implementation remains to be built.
 - Default creation type: `clipping`, lowercase. Person/entity and other configured types use the same creation capability.
 - Support richer schemas. Create the note first, verify its Fileclass binding, then request missing required fields using Fileclass. Closing completion retains the note and saved values; no rollback machinery or synthetic incomplete-state property is added.
 - Quotations and personal writing remain ordinary Markdown; classification and structured note metadata use YAML.

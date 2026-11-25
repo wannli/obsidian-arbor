@@ -19,7 +19,7 @@ Only unanswered questions belong here.
 **Question:** How do Fileclass-backed article/subscription schemas express the existing capture/state contracts without inventing a competing type system?
 
 - Decided: Fileclass is the sole type authority, including articles and subscriptions. Arbor uses recognised membership and its actual binding alias, with configurable behavior mappings; it does not require a parallel `type` declaration.
-- Decided: Arbor loads its supplied schemas. The user explicitly rejected reconciliation, compatibility wizards, merge previews, and upgrade-management machinery. Specify only the supported loading mechanism, file effects, and supplied definitions.
+- Decided: Arbor loads its supplied schemas. The [initial declarations are approved](supplied-schemas.md) and generated as tested assets. The user explicitly rejected reconciliation, compatibility wizards, merge previews, and upgrade-management machinery. Specify only the supported loading operation and file effects.
 - Reader currently discovers `type: article` and `type: feed`; compatibility with those existing files and any migration remain separate decisions.
 - Decided: `reading` on `article` allows `stream`, `inbox`, `later`, and `done`; it is optional with no schema default. Manual capture sets Inbox and feed import sets Stream. Compatibility with old `status` values and migration are separate questions.
 - Decided: `extraction` on `article` allows `pending`, `complete`, and `failed`; it is optional with no schema default. Capture requests set pending when extraction is needed. How Arbor installs the definition remains to be specified.
@@ -29,7 +29,7 @@ Only unanswered questions belong here.
 
 **Evidence:** [Fileclass schema-loading research](../research/261124-fileclass-schema-loading.md) establishes ordinary schema-file creation plus normal indexing; no installation registry or restart is needed. The [loading spec](../../specs/features/schema-loading.md) proposes the minimal operation and states the read-only settings-access limitation.
 
-**Next decision:** Review the [compact supplied-schema proposal](supplied-schemas-draft.md); then generate the agreed files and prove recognition in a synthetic environment once implementation scope is agreed. Automatic Note Mover rule setup is settled: Wannes manages the rules; Arbor neither installs nor changes them. Do not reopen the rejected schema-management framework.
+**Next proof:** Implement the minimal loading operation and prove live recognition in a synthetic environment once runtime implementation scope is agreed. The bundle already passes nine static contract tests and 68 assertions against Fileclass's pinned parser/validators; those do not prove live indexing. Automatic Note Mover rule setup is settled: Wannes manages the rules; Arbor neither installs nor changes them. Do not reopen the rejected schema-management framework.
 **Candidate ticket:** Human-led decision, preceded by narrowly scoped factual investigation where necessary.
 
 ## Shared marking and write outcomes

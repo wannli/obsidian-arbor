@@ -6,7 +6,7 @@ Project and repository name: `obsidian-arbor`. Arbor is a fresh design informed 
 
 ## Project status
 
-Planning and behavior audit only. There is no Arbor plugin, installable build, or runtime test suite yet.
+Agreed design, behavior audits, and a tested initial Fileclass schema bundle. There is no Arbor plugin, installable build, or live-host test suite yet.
 The repository is private. Existing Reader and ω installations and data remain untouched.
 
 ## Start here
@@ -14,6 +14,7 @@ The repository is private. Existing Reader and ω installations and data remain 
 - [Product direction and agreed constraints](specs/vision.md).
 - [Shared vocabulary](GLOSSARY.md).
 - [Separate module specs](specs/README.md).
+- [Approved supplied schemas](docs/planning/supplied-schemas.md) and [schema checks](docs/development/schema-checks.md).
 - [Open design seams and proposed Wayfinder frontier](docs/planning/open-seams.md).
 - [Reader preservation audit](docs/research/261124-reader-preservation-audit.md).
 - [Mega course synthesis](docs/research/261124-mega-practices-draft.md).

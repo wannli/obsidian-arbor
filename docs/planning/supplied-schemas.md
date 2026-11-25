@@ -1,12 +1,12 @@
 ---
 created: 2026-11-24
-status: proposal
+status: agreed-schema-bundle
 ---
 
 # Small initial supplied-schema bundle
 
-This proposes the remaining declarations for the three agreed behavior-role schemas.
-It is not an installed bundle or approval of new field kinds/requiredness.
+Wannes approved these declarations for the three initial behavior-role schemas.
+The supplied files are generated in `schemas/`; they have not been installed into a vault.
 The [loading spec](../../specs/features/schema-loading.md) owns loading; the [vision](../../specs/vision.md) owns agreed direction.
 
 ## Already agreed
@@ -18,9 +18,9 @@ The [loading spec](../../specs/features/schema-loading.md) owns loading; the [vi
 - Creation is note-first. Required completion uses Fileclass and closing it retains the note and saved values.
 - Wannes manages Automatic Note Mover rules; Arbor does not add destinations or templates to the supplied schemas.
 
-## Proposed smallest useful declarations
+## Approved initial declarations
 
-| Schema | Field | Proposed Fileclass kind | Required | Reason |
+| Schema | Field | Fileclass kind | Required | Reason |
 | --- | --- | --- | --- | --- |
 | `article` | `reading` | Select, fixed agreed values | No | Reading state; no default. |
 | `article` | `extraction` | Select, fixed agreed values | No | Extraction outcome; no default. |
@@ -40,10 +40,10 @@ The [loading spec](../../specs/features/schema-loading.md) owns loading; the [vi
 | `feed` | `error` | Input | No | Preserve existing subscription error detail. |
 | `clipping` | `origin` | Input | Yes | Captured provenance is an ordinary paragraph-link string supplied by Keep. |
 
-The proposed basic text/list kinds are deliberate: they expose the existing values without adding Bases, link-candidate queries, an author/person taxonomy, or hidden conversions.
+The basic text/list kinds are deliberate: they expose the existing values without adding Bases, link-candidate queries, an author/person taxonomy, or hidden conversions.
 A Fileclass Input declaration does not replace URL validation or source-link correctness in the relevant operation.
 Changing a kind later is possible through Fileclass, but this proposal does not automate schema updates.
-No default is proposed for any supplied field; existing operational defaults remain operation behavior, not startup YAML rewrites.
+No supplied field has a schema default; existing operational defaults remain operation behavior, not startup YAML rewrites.
 
 ## What stays outside the schema
 
@@ -56,11 +56,16 @@ Unknown existing YAML remains preserved by operations; this is not an allowlist 
 
 ## Scope limits
 
-No initial Person/Entity catalogue is proposed: shared creation can use such Fileclasses when present without defining their meaning here.
+No initial Person/Entity catalogue is included: shared creation can use such Fileclasses when present without defining their meaning here.
 No inheritance hierarchy, icons, automatic class bindings, destination rules, templates, computed fields, or generated Bases are needed for this bundle.
 Existing Reader data is not migrated by loading these definitions.
 
-## Review question
+## Generated assets and verification
 
-Adopt this small three-schema bundle as the initial declared fields, or change the substantive field choices before generating the actual files.
-The new choice is the concrete Fileclass declaration surface, not a redesign of the preserved capture/feed/navigation behavior.
+- [article](../../schemas/article.md)
+- [feed](../../schemas/feed.md)
+- [clipping](../../schemas/clipping.md)
+
+The bundle has nine executable contract tests and was checked against pinned Fileclass source with 68 assertions.
+See [schema verification](../development/schema-checks.md) for reproduction and limits.
+This does not change preserved capture/feed/navigation behavior or approve migration of existing notes.

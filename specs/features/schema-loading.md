@@ -30,8 +30,9 @@ See the [state](state-management.md) and [extraction](article-extraction.md) spe
 Capture and feed operations supply workflow values explicitly; type membership alone does not request work.
 
 Reader's existing article/subscription metadata and clipping origin contract are preservation inputs.
-The [small supplied-schema proposal](../../docs/planning/supplied-schemas-draft.md) lists the remaining declarations and their proposed Fileclass kinds for one bounded review.
-Those additional choices are not installed or approved merely by appearing in that proposal.
+The [approved supplied-schema bundle](../../docs/planning/supplied-schemas.md) records all initial declarations and Fileclass kinds.
+The generated assets are [article](../../schemas/article.md), [feed](../../schemas/feed.md), and [clipping](../../schemas/clipping.md).
+They are tested schema files, not an implemented loading command or a live-vault installation.
 No Person/Entity catalogue, inheritance hierarchy, templates, computed fields, or automatic bindings are selected here.
 
 ## Source-backed smallest loading interface
