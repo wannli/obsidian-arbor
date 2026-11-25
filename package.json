@@ -15,6 +15,7 @@
     "sandbox:update": "npm run build && node scripts/setup-sandbox.mjs --update-plugin",
     "sandbox:open": "node scripts/launch-sandbox.mjs",
     "test:host": "node scripts/check-sandbox-host.mjs",
+    "proof:native-reading": "node experiments/native-reading/run.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
