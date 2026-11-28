@@ -17,6 +17,7 @@ These are separate behavioral specs, not a predetermined package structure.
 ## Status and evidence
 
 The [initial schema-loading slice](features/schema-loading.md) is implemented with automated and native desktop-host evidence in the [sandbox guide](../docs/development/sandbox.md).
+The [initial state-management slice](features/state-management.md) adds a queue-selector pane and shared state-changing operation on this branch, covered by automated module, adapter, and simulated-interface tests. Native-host proof is still pending.
 Other feature specs remain **consolidated drafts**: agreed outcomes are captured, but implementation details and some interactions remain unresolved.
 Their acceptance examples and proposed test seams are review material, not claims that those features are implemented or tested.
 Do not mark these specs ready for unattended implementation until the relevant open questions and proof criteria are settled.

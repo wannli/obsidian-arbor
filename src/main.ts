@@ -1,4 +1,7 @@
 import { Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder } from 'obsidian';
+import { createReadingQueues } from './state-host.ts';
+import { QueueView, queueViewType } from './queue-view.ts';
+import { queueLabels, readingStates } from './reading-state.ts';
 import type { App } from 'obsidian';
 import { suppliedSchemas } from './schema-bundle.ts';
 import { loadSuppliedSchemas, readFileclassConfiguration } from './schema-loading.ts';
@@ -11,7 +14,30 @@ export default class ArborPlugin extends Plugin {
   private loading = false;
   private resultModal?: SchemaResults;
 
-  onload(): void {
+  articleClass = 'article';
+  readonly queues = createReadingQueues(this.app, () => this.getFileclass(), () => this.articleClass);
+
+  async onload(): Promise<void> {
+    const saved: unknown = await this.loadData();
+    if (saved && typeof saved === 'object' && 'articleClass' in saved
+      && typeof saved.articleClass === 'string' && saved.articleClass.trim()) this.articleClass = saved.articleClass.trim();
+    this.registerView(queueViewType, (leaf) => new QueueView(leaf, this.queues));
+    this.addCommand({ id: 'open-reading-queues', name: 'Open reading queues', callback: async () => {
+      const leaf = this.app.workspace.getLeavesOfType(queueViewType)[0] ?? this.app.workspace.getLeaf(true);
+      if (leaf.view.getViewType() !== queueViewType) await leaf.setViewState({ type: queueViewType, active: true });
+      await this.app.workspace.revealLeaf(leaf);
+    } });
+    for (const state of readingStates) this.addCommand({
+      id: `move-to-${state}`, name: `Move article to ${queueLabels[state]}`,
+      callback: async () => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file) { new Notice('Open an article first.'); return; }
+        try {
+          const result = await this.queues.move(file.path, state);
+          new Notice(result.outcome === 'saved' ? `Moved to ${queueLabels[state]}.` : `Move not confirmed: ${result.message}`);
+        } catch (error) { new Notice(error instanceof Error ? error.message : String(error)); }
+      },
+    });
     this.addCommand({ id: 'load-supplied-schemas', name: 'Load supplied Fileclass schemas',
       callback: () => this.loadSchemas() });
     this.addSettingTab(new ArborSettings(this.app, this));
@@ -73,6 +99,17 @@ class ArborSettings extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
+    new Setting(containerEl).setName('Reading queues').setHeading();
+    new Setting(containerEl).setName('Article class').setDesc('Fileclass membership used for reading queues. This does not reclassify notes.')
+      .addText((text) => text.setValue(this.arbor.articleClass).onChange(async (value) => {
+        if (!value.trim()) return;
+        this.arbor.articleClass = value.trim();
+        const saved = await this.arbor.loadData() ?? {};
+        await this.arbor.saveData({ ...saved, articleClass: this.arbor.articleClass });
+        for (const leaf of this.app.workspace.getLeavesOfType(queueViewType)) {
+          if (leaf.view instanceof QueueView) leaf.view.scheduleRefresh();
+        }
+      }));
     new Setting(containerEl).setName('Supplied schemas').setHeading();
     let description: string;
     try {
