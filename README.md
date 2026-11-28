@@ -7,7 +7,7 @@ Project and repository name: `obsidian-arbor`. Arbor is a fresh design informed 
 ## Project status
 
 The first development plugin slice is implemented: a native shell and explicit supplied-schema loading, verified in desktop Obsidian using a repository-owned synthetic vault.
-An isolated, tested article-extraction core is available but is not wired to a plugin action or note persistence. Reading, feeds, capture, extraction status/retry, and marking are not implemented yet. This is not a production-ready Reader replacement.
+An isolated, tested article-extraction core and new-empty-placeholder save coordinator are available, but neither is wired to a plugin action or native vault adapter. Reading, feeds, capture, retries for existing articles, and marking are not implemented yet. This is not a production-ready Reader replacement.
 The repository is private. Existing Reader and ω installations and personal-vault data remain untouched.
 
 ## Start here

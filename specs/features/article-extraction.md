@@ -1,6 +1,6 @@
 ---
 created: 2026-11-24
-status: extraction-core-implemented
+status: extraction-and-placeholder-seam-implemented
 ---
 
 # Article extraction
@@ -42,7 +42,9 @@ The current extraction return value is title plus Markdown; broader metadata ext
 
 `src/article-extraction.ts` exports `extractArticle(url, get)`: the caller supplies an HTTP getter and receives `{ title, markdown }`, or an explicit failure. The core does not fetch through a global network API, write vault notes, mutate YAML, register a command, or schedule retries. It validates HTTP(S), 2xx HTML/XHTML, bounded inert DOM input, conservatively restores supported streamed boundaries, sanitizes before and after Defuddle, rejects title-only/short/restricted outcomes, and fails closed on selected active Obsidian Markdown syntax. It uses Defuddle 0.19.7 as the initial baseline; no live-site reliability is claimed.
 
-Automated synthetic HTML tests cover extraction, streamed content, inert publisher scripts, unsafe/hidden markup, invalid responses and input limits. This is a reusable engine, **not a complete acquisition or persistence workflow**. In particular, do not infer that returned Markdown has been saved or that `extraction: complete` is warranted. The core is not yet wired into the plugin shell, capture, or feeds. Device and installed-host behavior remain unverified.
+Automated synthetic HTML tests cover extraction, streamed content, inert publisher scripts, unsafe/hidden markup, invalid responses and input limits. A separate `extractIntoNewArticle` coordinator in `src/article-extraction-save.ts` supports **only an explicitly just-created, empty `article` placeholder** with the configured Fileclass alias, matching URL and `extraction: pending`. Its caller must supply the exact creation snapshot and a store bound to that note's identity with atomic compare-and-replace semantics. It refuses stale or populated notes, checks the body read-back before changing status to `complete`, and reports conflicts or uncertain writes without retrying them. On an extraction failure it writes `failed` only if the unchanged placeholder and resulting status can be verified. Partial body/status failures retain the saved content; no rollback or automatic retry occurs.
+
+The coordinator has synthetic store tests, but **no native vault adapter, capture entry point, or installed-host verification yet**. It does not prove editor-buffer safety or certify that a third-party mover follows the created file. Do not infer from a returned Markdown string that the content has been persisted. The core and coordinator are not yet wired into the plugin shell, capture, or feeds. Device behavior remains unverified.
 
 ## Save and recovery behavior
 
