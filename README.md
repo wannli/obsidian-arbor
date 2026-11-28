@@ -7,8 +7,21 @@ Project and repository name: `obsidian-arbor`. Arbor is a fresh design informed 
 ## Project status
 
 The first development plugin slice is implemented: a native shell and explicit supplied-schema loading, verified in desktop Obsidian using a repository-owned synthetic vault.
-Reading, feeds, capture, extraction, and marking are not implemented yet. This is not a production-ready Reader replacement.
+An initial reading-queue pane and shared state-changing operation are implemented on this branch, with automated tests; native-host proof is pending.
+Reading, feeds, capture, extraction, and marking are not implemented here yet. This is not a production-ready Reader replacement.
 The repository is private. Existing Reader and ω installations and personal-vault data remain untouched.
+
+## Reading queues
+
+Use **Arbor: Open reading queues**, then select Stream, Inbox, Later, or Done.
+Open an article by its title or use its move menu to change queues.
+The command palette also offers **Move article to Stream/Inbox/Later/Done** for the active article.
+
+Fileclass supplies membership and validates writes to `reading`.
+Configure the article class in Arbor settings; the default is `article`.
+Missing or unsupported states stay unqueued until explicitly changed.
+Moves do not change extraction, move files, delete notes, or advance the reading view.
+See the [state-management contract and verification limits](specs/features/state-management.md).
 
 ## Start here
 

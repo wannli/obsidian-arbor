@@ -2,6 +2,9 @@ import { MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder
 import type { App, TFile, WorkspaceLeaf } from 'obsidian';
 import { isArticle } from './reading/article.ts';
 import { NativeReadingView } from './reading/native-view.ts';
+import { createReadingQueues } from './state-host.ts';
+import { QueueView, queueViewType } from './queue-view.ts';
+import { queueLabels, readingStates } from './reading-state.ts';
 import { suppliedSchemas } from './schema-bundle.ts';
 import { loadSuppliedSchemas, readFileclassConfiguration } from './schema-loading.ts';
 import type { SchemaEnvironment, SchemaLoadReport } from './schema-loading.ts';
@@ -16,10 +19,36 @@ export default class ArborPlugin extends Plugin {
   private readonly seen = new Map<WorkspaceLeaf, TFile>();
   private readingTurn = 0;
 
+  articleClass = 'article';
+  readonly queues = createReadingQueues(this.app, () => this.getFileclass(), () => this.articleClass);
+  private saving = Promise.resolve();
+
   async onload(): Promise<void> {
-    const saved = await this.loadData() as { pageButtons?: unknown } | null;
+    const saved: unknown = await this.loadData();
     if (this.lifetime.signal.aborted) return;
-    if (saved?.pageButtons === true) this.reading.togglePages();
+    if (saved && typeof saved === 'object') {
+      if ('articleClass' in saved && typeof saved.articleClass === 'string' && saved.articleClass.trim()) {
+        this.articleClass = saved.articleClass.trim();
+      }
+      if ('pageButtons' in saved && saved.pageButtons === true) this.reading.togglePages();
+    }
+    this.registerView(queueViewType, (leaf) => new QueueView(leaf, this.queues));
+    this.addCommand({ id: 'open-reading-queues', name: 'Open reading queues', callback: async () => {
+      const leaf = this.app.workspace.getLeavesOfType(queueViewType)[0] ?? this.app.workspace.getLeaf(true);
+      if (leaf.view.getViewType() !== queueViewType) await leaf.setViewState({ type: queueViewType, active: true });
+      await this.app.workspace.revealLeaf(leaf);
+    } });
+    for (const state of readingStates) this.addCommand({
+      id: `move-to-${state}`, name: `Move article to ${queueLabels[state]}`,
+      callback: async () => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file) { new Notice('Open an article first.'); return; }
+        try {
+          const result = await this.queues.move(file.path, state);
+          new Notice(result.outcome === 'saved' ? `Moved to ${queueLabels[state]}.` : `Move not confirmed: ${result.message}`);
+        } catch (error) { new Notice(error instanceof Error ? error.message : String(error)); }
+      },
+    });
     this.addCommand({ id: 'load-supplied-schemas', name: 'Load supplied Fileclass schemas',
       callback: () => this.loadSchemas() });
     this.addCommand({ id: 'toggle-page-buttons', name: 'Toggle reading page buttons',
@@ -51,9 +80,29 @@ export default class ArborPlugin extends Plugin {
     this.resultModal?.close();
   }
 
+  private saveSettings(patch: Record<string, unknown>): Promise<void> {
+    this.saving = this.saving.then(async () => {
+      const saved: unknown = await this.loadData();
+      await this.saveData({ ...(saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}), ...patch });
+    });
+    return this.saving;
+  }
+
   private async togglePageButtons(): Promise<void> {
     this.reading.togglePages();
-    await this.saveData({ pageButtons: this.reading.pagesEnabled });
+    await this.saveSettings({ pageButtons: this.reading.pagesEnabled });
+  }
+
+  async setArticleClass(name: string): Promise<void> {
+    if (!name.trim()) return;
+    this.articleClass = name.trim();
+    await this.saveSettings({ articleClass: this.articleClass });
+    for (const leaf of this.app.workspace.getLeavesOfType(queueViewType)) {
+      if (leaf.view instanceof QueueView) leaf.view.scheduleRefresh();
+    }
+    const leaf = this.app.workspace.activeLeaf;
+    if (leaf) this.seen.delete(leaf);
+    void this.route(this.app.workspace.getActiveFile());
   }
 
   private async openAsMarkdown(view: MarkdownView): Promise<void> {
@@ -73,7 +122,7 @@ export default class ArborPlugin extends Plugin {
     if (previous === file && view.getMode() === 'source') { this.reading.remove(leaf); return; }
     if (previous === file && view.getMode() === 'preview') { this.reading.show(leaf, view, file); return; }
     this.reading.remove(leaf);
-    const article = await isArticle(this.getFileclass, file.path);
+    const article = await isArticle(this.getFileclass, file.path, this.articleClass);
     if (this.lifetime.signal.aborted || turn !== this.readingTurn
       || this.app.workspace.activeLeaf !== leaf || leaf.view !== view || view.file !== file) return;
     if (!article) {
@@ -151,6 +200,11 @@ class ArborSettings extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
+    new Setting(containerEl).setName('Reading queues').setHeading();
+    new Setting(containerEl).setName('Article class').setDesc('Fileclass membership used for reading queues. This does not reclassify notes.')
+      .addText((text) => text.setValue(this.arbor.articleClass).onChange(async (value) => {
+        await this.arbor.setArticleClass(value);
+      }));
     new Setting(containerEl).setName('Supplied schemas').setHeading();
     let description: string;
     try {
