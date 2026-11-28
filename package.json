@@ -20,8 +20,13 @@
   "devDependencies": {
     "@types/node": "26.6.6",
     "esbuild": "0.28.2",
+    "jsdom": "31.0.1",
     "obsidian": "1.14.4",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
+  },
+  "dependencies": {
+    "defuddle": "0.19.7",
+    "dompurify": "3.4.18"
   }
 }
