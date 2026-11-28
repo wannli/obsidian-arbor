@@ -1,5 +1,7 @@
-import { Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder } from 'obsidian';
-import type { App } from 'obsidian';
+import { MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder } from 'obsidian';
+import type { App, TFile, WorkspaceLeaf } from 'obsidian';
+import { isArticle } from './reading/article.ts';
+import { NativeReadingView } from './reading/native-view.ts';
 import { suppliedSchemas } from './schema-bundle.ts';
 import { loadSuppliedSchemas, readFileclassConfiguration } from './schema-loading.ts';
 import type { SchemaEnvironment, SchemaLoadReport } from './schema-loading.ts';
@@ -10,16 +12,77 @@ export default class ArborPlugin extends Plugin {
   private readonly lifetime = new AbortController();
   private loading = false;
   private resultModal?: SchemaResults;
+  private readonly reading = new NativeReadingView(() => { void this.togglePageButtons(); });
+  private readonly seen = new Map<WorkspaceLeaf, TFile>();
+  private readingTurn = 0;
 
-  onload(): void {
+  async onload(): Promise<void> {
+    const saved = await this.loadData() as { pageButtons?: unknown } | null;
+    if (this.lifetime.signal.aborted) return;
+    if (saved?.pageButtons === true) this.reading.togglePages();
     this.addCommand({ id: 'load-supplied-schemas', name: 'Load supplied Fileclass schemas',
       callback: () => this.loadSchemas() });
+    this.addCommand({ id: 'toggle-page-buttons', name: 'Toggle reading page buttons',
+      callback: () => this.togglePageButtons() });
+    this.addCommand({ id: 'open-as-markdown', name: 'Open article as Markdown source',
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view?.file || view.getMode() !== 'preview' || this.seen.get(view.leaf) !== view.file) return false;
+        if (!checking) void this.openAsMarkdown(view);
+        return true;
+      } });
+    this.registerEvent(this.app.workspace.on('file-open', (file) => { void this.route(file); }));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', () => { void this.route(this.app.workspace.getActiveFile()); }));
+    this.app.workspace.onLayoutReady(() => { if (!this.lifetime.signal.aborted) void this.route(this.app.workspace.getActiveFile()); });
     this.addSettingTab(new ArborSettings(this.app, this));
   }
 
   onunload(): void {
     this.lifetime.abort();
+    this.readingTurn++;
+    this.reading.dispose();
+    this.seen.clear();
     this.resultModal?.close();
+  }
+
+  private async togglePageButtons(): Promise<void> {
+    this.reading.togglePages();
+    await this.saveData({ pageButtons: this.reading.pagesEnabled });
+  }
+
+  private async openAsMarkdown(view: MarkdownView): Promise<void> {
+    if (!view.file || this.seen.get(view.leaf) !== view.file) return;
+    const state = view.leaf.getViewState();
+    await view.leaf.setViewState({ ...state, state: { ...state.state, file: view.file.path, mode: 'source' } });
+    this.reading.remove(view.leaf);
+  }
+
+  private async route(file: TFile | null): Promise<void> {
+    const turn = ++this.readingTurn;
+    const leaf = this.app.workspace.activeLeaf;
+    if (!leaf || !(leaf.view instanceof MarkdownView) || !file || leaf.view.file !== file) return;
+    const view = leaf.view;
+    const previous = this.seen.get(leaf);
+    // A source-mode choice remains in force for this file in this leaf.
+    if (previous === file && view.getMode() === 'source') { this.reading.remove(leaf); return; }
+    if (previous === file && view.getMode() === 'preview') { this.reading.show(leaf, view, file); return; }
+    this.reading.remove(leaf);
+    const article = await isArticle(this.getFileclass, file.path);
+    if (this.lifetime.signal.aborted || turn !== this.readingTurn
+      || this.app.workspace.activeLeaf !== leaf || leaf.view !== view || view.file !== file) return;
+    if (!article) return;
+    this.seen.set(leaf, file);
+    // Never interrupt a focused editor on a host open. A later explicit open can use native preview.
+    if (view.getMode() === 'source' && view.editor.hasFocus()) return;
+    if (view.getMode() !== 'preview') {
+      const state = leaf.getViewState();
+      try { await leaf.setViewState({ ...state, state: { ...state.state, file: file.path, mode: 'preview' } }); }
+      catch { return; /* Keep the host's Markdown view if it declines a mode switch. */ }
+    }
+    if (!this.lifetime.signal.aborted && turn === this.readingTurn && leaf.view instanceof MarkdownView
+      && leaf.view.file === file && leaf.view.getMode() === 'preview') {
+      this.reading.show(leaf, leaf.view, file);
+    }
   }
 
   private getFileclass = (): unknown => {
@@ -85,7 +148,7 @@ class ArborSettings extends PluginSettingTab {
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Initial development build: reading, capture, feeds, and marking are not implemented yet.' });
+    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Toggle vertical screenful buttons with the reading command or pane action. Position persistence, dog-ear, capture, feeds, and marking are not implemented yet.' });
   }
 }
 
