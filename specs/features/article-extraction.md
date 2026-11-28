@@ -1,6 +1,6 @@
 ---
 created: 2026-11-24
-status: consolidated-draft
+status: extraction-core-implemented
 ---
 
 # Article extraction
@@ -37,6 +37,12 @@ Reader pins Defuddle 0.19.7; this is baseline provenance, not a selected Arbor d
 The extractor disables its own background requests and rejects unsupported content types, restricted-page indicators, title-only results, and insufficient readable text.
 These checks do not promise extraction from every website or prove semantic completeness of an article.
 The current extraction return value is title plus Markdown; broader metadata extraction is not assumed implemented.
+
+## Implemented isolated core
+
+`src/article-extraction.ts` exports `extractArticle(url, get)`: the caller supplies an HTTP getter and receives `{ title, markdown }`, or an explicit failure. The core does not fetch through a global network API, write vault notes, mutate YAML, register a command, or schedule retries. It validates HTTP(S), 2xx HTML/XHTML, bounded inert DOM input, conservatively restores supported streamed boundaries, sanitizes before and after Defuddle, rejects title-only/short/restricted outcomes, and fails closed on selected active Obsidian Markdown syntax. It uses Defuddle 0.19.7 as the initial baseline; no live-site reliability is claimed.
+
+Automated synthetic HTML tests cover extraction, streamed content, inert publisher scripts, unsafe/hidden markup, invalid responses and input limits. This is a reusable engine, **not a complete acquisition or persistence workflow**. In particular, do not infer that returned Markdown has been saved or that `extraction: complete` is warranted. The core is not yet wired into the plugin shell, capture, or feeds. Device and installed-host behavior remain unverified.
 
 ## Save and recovery behavior
 

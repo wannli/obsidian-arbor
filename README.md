@@ -7,8 +7,7 @@ Project and repository name: `obsidian-arbor`. Arbor is a fresh design informed 
 ## Project status
 
 The first development plugin slice is implemented: a native shell and explicit supplied-schema loading, verified in desktop Obsidian using a repository-owned synthetic vault.
-An initial reading-queue pane and shared state-changing operation are implemented on this branch, with automated tests; native-host proof is pending.
-Reading, feeds, capture, extraction, and marking are not implemented here yet. This is not a production-ready Reader replacement.
+The integrated sandbox branch contains initial native-reading controls, a reading-queue pane, and a tested article-extraction core. Native-host integration proof is pending; this is not a production-ready Reader replacement. Feeds and marking are not implemented.
 The repository is private. Existing Reader and ω installations and personal-vault data remain untouched.
 
 ## Reading queues
