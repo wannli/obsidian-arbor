@@ -33,6 +33,12 @@ export default class ArborPlugin extends Plugin {
       } });
     this.registerEvent(this.app.workspace.on('file-open', (file) => { void this.route(file); }));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => { void this.route(this.app.workspace.getActiveFile()); }));
+    this.registerEvent(this.app.metadataCache.on('changed', (file) => {
+      if (this.app.workspace.activeLeaf?.view instanceof MarkdownView
+        && this.app.workspace.activeLeaf.view.file === file && this.seen.get(this.app.workspace.activeLeaf) !== file) {
+        void this.route(file);
+      }
+    }));
     this.app.workspace.onLayoutReady(() => { if (!this.lifetime.signal.aborted) void this.route(this.app.workspace.getActiveFile()); });
     this.addSettingTab(new ArborSettings(this.app, this));
   }
@@ -57,7 +63,7 @@ export default class ArborPlugin extends Plugin {
     this.reading.remove(view.leaf);
   }
 
-  private async route(file: TFile | null): Promise<void> {
+  private async route(file: TFile | null, attempt = 0): Promise<void> {
     const turn = ++this.readingTurn;
     const leaf = this.app.workspace.activeLeaf;
     if (!leaf || !(leaf.view instanceof MarkdownView) || !file || leaf.view.file !== file) return;
@@ -70,7 +76,16 @@ export default class ArborPlugin extends Plugin {
     const article = await isArticle(this.getFileclass, file.path);
     if (this.lifetime.signal.aborted || turn !== this.readingTurn
       || this.app.workspace.activeLeaf !== leaf || leaf.view !== view || view.file !== file) return;
-    if (!article) return;
+    if (!article) {
+      // New files can open before Fileclass finishes indexing their binding.
+      if (attempt < 2) setTimeout(() => {
+        if (!this.lifetime.signal.aborted && this.app.workspace.activeLeaf === leaf
+          && leaf.view === view && view.file === file && this.seen.get(leaf) !== file) {
+          void this.route(file, attempt + 1);
+        }
+      }, attempt === 0 ? 250 : 750);
+      return;
+    }
     this.seen.set(leaf, file);
     // Never interrupt a focused editor on a host open. A later explicit open can use native preview.
     if (view.getMode() === 'source' && view.editor.hasFocus()) return;
