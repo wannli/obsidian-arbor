@@ -2,7 +2,7 @@ import { parseDocument } from 'yaml';
 import { extractArticle } from './article-extraction.ts';
 import type { ArticleGetter } from './article-extraction.ts';
 
-/** A store bound to the identity of one just-created note, not a reusable path. */
+/** A store bound to one verified pending note's identity, not a reusable path. */
 export interface CreatedArticleStore {
   read(): Promise<string>;
   /** Atomically compare current bytes and replace them; false means no write occurred. */
@@ -10,7 +10,7 @@ export interface CreatedArticleStore {
 }
 
 export interface NewArticlePlaceholder {
-  /** Exact bytes returned by the capture operation that created this note. */
+  /** Exact inspected bytes of an eligible empty pending article. */
   initial: string;
   /** Fileclass's configured binding property, not an Arbor-owned type field. */
   bindingProperty: string;
@@ -20,7 +20,11 @@ export interface NewArticlePlaceholder {
   store: CreatedArticleStore;
 }
 
+/** A transport failure leaves an offline-capable placeholder pending. */
+export class ArticleRetrievalUnavailable extends Error {}
+
 export type NewArticleExtractionResult =
+  | { outcome: 'deferred'; reason: string }
   | { outcome: 'complete'; title: string }
   | { outcome: 'failed'; reason: string }
   | { outcome: 'conflict'; reason: string }
@@ -61,7 +65,7 @@ function placeholder(initial: string, bindingProperty: string, articleClass: str
 }
 
 /**
- * Single-use, new-placeholder-only save path. No retries, existing-note adoption, or body replacement.
+ * Single-use, empty-pending-placeholder save path. No body replacement or uncertain-write retries.
  * Every write is conditional on exact bytes and followed by a read; never repeat an uncertain write.
  */
 export async function extractIntoNewArticle(
@@ -74,11 +78,13 @@ export async function extractIntoNewArticle(
   try { current = await created.store.read(); }
   catch (error) { return { outcome: 'uncertain', reason: `Could not inspect the new article: ${errorMessage(error)}` }; }
   if (current !== created.initial)
-    return { outcome: 'conflict', reason: 'The new article changed since creation; nothing was replaced.' };
+    return { outcome: 'conflict', reason: 'The pending article changed since inspection; nothing was replaced.' };
 
   let extracted: Awaited<ReturnType<typeof extractArticle>>;
   try { extracted = await extractArticle(created.url, get); }
   catch (error) {
+    if (error instanceof ArticleRetrievalUnavailable)
+      return { outcome: 'deferred', reason: `Retrieval unavailable; the article remains pending: ${error.message}` };
     // An extraction failure is a verified failure only if the original placeholder is unchanged.
     const failure = contract.status('failed');
     try {

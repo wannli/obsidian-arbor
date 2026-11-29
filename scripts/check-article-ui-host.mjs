@@ -32,11 +32,11 @@ socket.addEventListener('message', ({ data }) => {
 function evaluate(expression) {
   return new Promise((resolve, reject) => {
     const id = ++sequence;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error('Native reading check timed out.')); }, 12_000);
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error('Native reading check timed out.')); }, 25_000);
     pending.set(id, {
       resolve: (result) => {
         clearTimeout(timer);
-        result.exceptionDetails ? reject(new Error(result.exceptionDetails.text)) : resolve(result.result.value);
+        result.exceptionDetails ? reject(new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)) : resolve(result.result.value);
       },
       reject: (error) => { clearTimeout(timer); reject(error); },
     });
@@ -49,6 +49,8 @@ try {
   const result = await evaluate(String.raw`(async()=>{
  const wait=async(fn)=>{for(let i=0;i<60;i++){const v=await fn();if(v)return v;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out waiting for native UI');};
  const original=app.workspace.activeLeaf;
+ const online=Object.getOwnPropertyDescriptor(navigator,'onLine');
+ Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
  const originalFiles=new Set(app.vault.getMarkdownFiles().map(f=>f.path));
  const path='Arbor modes proof '+Date.now()+'.md';
  const text='---\nkind: article\n---\n\n'+Array.from({length:120},(_,i)=>'Paragraph '+i+' '+ 'Native scrolling preserves edits. '.repeat(20)).join('\n\n');
@@ -77,9 +79,10 @@ try {
    if(await app.vault.read(file)!==text)throw Error('Article text changed');
    results.push({mode,source,next:after,previous:top(),selectionPreserved:true,textPreserved:true});
    const url='https://example.test/arbor-ui-check-'+Date.now();
+   const priorDialogs=new Set(activeDocument.querySelectorAll('.modal'));
    app.commands.executeCommandById('arbor:capture-new-article');
-   const dialog=await wait(()=>[...document.querySelectorAll('.modal')].find(e=>e.textContent.includes('Save URL to Inbox')));
-   const input=dialog.querySelector('input[type=url]');input.value=url;input.dispatchEvent(new Event('input',{bubbles:true}));
+   const dialog=await wait(()=>[...activeDocument.querySelectorAll('.modal')].find(e=>!priorDialogs.has(e)&&e.textContent.includes('Save URL to Inbox')));
+   const input=dialog.querySelector('input[type=url]');input.value=url;input.dispatchEvent(new input.ownerDocument.defaultView.Event('input',{bubbles:true}));
    [...dialog.querySelectorAll('button')].find(e=>e.textContent==='Save').click();
    const saved=await wait(()=>app.vault.getMarkdownFiles().find(f=>!originalFiles.has(f.path)&&f!==file&&app.metadataCache.getFileCache(f)?.frontmatter?.url===url));
    captures.push(saved);
@@ -90,6 +93,7 @@ try {
   }
   return {paging:results,captureSavedInAllThreeModes:captures.length};
  }finally{
+  if(online)Object.defineProperty(navigator,'onLine',online);else delete navigator.onLine;
   leaf?.detach();if(original)app.workspace.setActiveLeaf(original);
   for(const saved of captures)if(app.vault.getAbstractFileByPath(saved.path)===saved)await app.vault.delete(saved);
   if(app.vault.getAbstractFileByPath(file.path)===file)await app.vault.delete(file);

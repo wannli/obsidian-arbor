@@ -2,6 +2,7 @@ import { MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder
 import type { App, TFile, WorkspaceLeaf } from 'obsidian';
 import { registerArticleCapture } from './article-capture-command.ts';
 import { registerArticleExtraction } from './article-extraction-command.ts';
+import { PendingArticleExtractor } from './pending-article-extraction.ts';
 import { FeedHost } from './feed-host.ts';
 import { isArticle } from './reading/article.ts';
 import { NativeReadingView } from './reading/native-view.ts';
@@ -21,6 +22,7 @@ export default class ArborPlugin extends Plugin {
   private readonly reading = new NativeReadingView();
   private readonly seen = new Map<WorkspaceLeaf, TFile>();
   private readingTurn = 0;
+  private pendingExtraction?: PendingArticleExtractor;
 
   articleClass = 'article';
   readonly queues = createReadingQueues(this.app, () => this.getFileclass(), () => this.articleClass);
@@ -38,7 +40,21 @@ export default class ArborPlugin extends Plugin {
       }
     }
     this.registerView(queueViewType, (leaf) => new QueueView(leaf, this.queues));
-    registerArticleCapture(this, this.getFileclass, () => this.articleClass);
+    this.pendingExtraction = new PendingArticleExtractor({
+      app: this.app, getFileclass: this.getFileclass, articleClass: () => this.articleClass,
+      signal: this.lifetime.signal, online: () => navigator.onLine !== false,
+      get: async (url, accept) => {
+        const response = await requestUrl({ url, headers: { Accept: accept }, throw: false });
+        return { text: response.text, status: response.status, headers: response.headers };
+      },
+    });
+    registerArticleCapture(this, this.getFileclass, () => this.articleClass,
+      (file) => { void this.extractPending(file, true); });
+    this.addCommand({ id: 'extract-current-article', name: 'Extract current article', callback: () => {
+      const file = this.app.workspace.getActiveFile();
+      if (!file) { new Notice('Open a pending article first.'); return; }
+      void this.extractPending(file, false);
+    } });
     registerArticleExtraction(this, this.getFileclass, () => this.articleClass);
     this.addCommand({ id: 'add-feed', name: 'Add feed subscription', callback: () => new AddFeedModal(this.app, this.feeds).open() });
     this.addCommand({ id: 'refresh-feeds', name: 'Refresh feeds', callback: () => { void this.refreshFeeds(); } });
@@ -67,7 +83,10 @@ export default class ArborPlugin extends Plugin {
         if (!checking) void this.openAsMarkdown(view);
         return true;
       } });
-    this.registerEvent(this.app.workspace.on('file-open', (file) => { void this.route(file); }));
+    this.registerEvent(this.app.workspace.on('file-open', (file) => {
+      void this.route(file);
+      if (file) void this.extractPending(file, true);
+    }));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => { void this.route(this.app.workspace.getActiveFile()); }));
     this.registerEvent(this.app.workspace.on('layout-change', () => { void this.route(this.app.workspace.getActiveFile()); }));
     this.registerEvent(this.app.metadataCache.on('changed', (file) => {
@@ -76,7 +95,12 @@ export default class ArborPlugin extends Plugin {
         void this.route(file);
       }
     }));
-    this.app.workspace.onLayoutReady(() => { if (!this.lifetime.signal.aborted) void this.route(this.app.workspace.getActiveFile()); });
+    this.app.workspace.onLayoutReady(() => {
+      if (this.lifetime.signal.aborted) return;
+      const file = this.app.workspace.getActiveFile();
+      void this.route(file);
+      if (file) void this.extractPending(file, true);
+    });
     this.addSettingTab(new ArborSettings(this.app, this));
   }
 
@@ -86,6 +110,13 @@ export default class ArborPlugin extends Plugin {
     this.reading.dispose();
     this.seen.clear();
     this.resultModal?.close();
+  }
+
+  private async extractPending(file: TFile, automatic: boolean): Promise<void> {
+    const result = await this.pendingExtraction?.run(file);
+    if (!result || this.lifetime.signal.aborted) return;
+    if (!automatic || ['complete', 'failed', 'uncertain'].includes(result.outcome))
+      new Notice(`Arbor: ${file.path} — ${result.outcome}${'reason' in result ? `: ${result.reason}` : ''}`);
   }
 
   private saveSettings(patch: Record<string, unknown>): Promise<void> {
@@ -280,7 +311,7 @@ class ArborSettings extends PluginSettingTab {
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons work in both reading and editing modes on each article. Save URL to Inbox and the external-link context menu save automatically named articles without fetching. Existing URL matches stay unchanged. Position persistence, dog-ear, feed expiry/deletion, and marking are not implemented yet.' });
+    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons work in both reading and editing modes on each article. Save URL to Inbox and the external-link context menu save automatically named articles, then attempt extraction online. Empty pending articles are also extracted when opened; Extract current article starts the same operation explicitly. Existing URL matches stay unchanged. Position persistence, dog-ear, feed expiry/deletion, and marking are not implemented yet.' });
   }
 }
 

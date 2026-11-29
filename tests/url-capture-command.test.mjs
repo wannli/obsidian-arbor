@@ -36,7 +36,7 @@ const bundle = await build({
 });
 const { registerArticleCapture, Modal, Notice } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 
-function fixture(explain = async () => ({ fileClasses: ['essay'] })) {
+function fixture(explain = async () => ({ fileClasses: ['essay'] }), onSaved = () => {}) {
   Notice.messages = [];
   const files = new Map();
   const root = { path: '' };
@@ -63,7 +63,7 @@ function fixture(explain = async () => ({ fileClasses: ['essay'] })) {
       },
     },
   };
-  registerArticleCapture(plugin, () => token, () => 'essay');
+  registerArticleCapture(plugin, () => token, () => 'essay', onSaved);
   return { files, opened, events, commands };
 }
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
@@ -143,6 +143,19 @@ test('malformed membership responses still block a potentially duplicate URL sav
   assert.notEqual(modal.closed, true);
   assert.equal(f.files.size, 1);
   assert.match(Notice.messages.at(-1), /membership is unknown/);
+});
+
+test('successful manual and link saves hand the saved identity to the shared extraction hook', async () => {
+  const triggered = [];
+  const f = fixture(undefined, file => triggered.push(file));
+  f.commands[0].callback();
+  const modal = Modal.latest;
+  modal.settings[0].change('https://example.org/article');
+  await modal.settings.flatMap(setting => setting.buttons).find(button => button.title === 'Save').click();
+  assert.equal(triggered[0], f.files.get('example.org - article.md'));
+  linkMenu(f, 'https://example.org/article')[0].click(); await settle();
+  assert.equal(triggered.length, 2); assert.equal(triggered[1], triggered[0]);
+  assert.equal(f.files.size, 1);
 });
 
 test('cancelling manual capture creates nothing', () => {

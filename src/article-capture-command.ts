@@ -25,7 +25,7 @@ async function verifyArticleBinding(plugin: Plugin, file: TFile, getFileclass: (
 
 /** Both host entry points share the same local save queue and never request the website. */
 export function registerArticleCapture(plugin: Plugin, getFileclass: () => unknown,
-  getArticleClass: () => string): void {
+  getArticleClass: () => string, onSaved: (file: TFile) => void = () => {}): void {
   const save = async (url: string, open: boolean): Promise<boolean> => {
     try {
       normalizeCaptureUrl(url);
@@ -69,6 +69,7 @@ export function registerArticleCapture(plugin: Plugin, getFileclass: () => unkno
         return true;
       }
       new Notice(`Arbor: ${result.outcome === 'existing' ? 'Already saved' : 'Saved to Inbox'} — ${result.file.path}`);
+      onSaved(result.file);
       if (open) {
         try { await plugin.app.workspace.getLeaf(false).openFile(result.file); }
         catch { new Notice(`Arbor: ${result.file.path} is saved, but could not be opened.`); }
@@ -112,7 +113,7 @@ class CaptureArticleModal extends Modal {
         try { if (await this.save(this.url)) this.close(); }
         finally { this.busy = false; button.setDisabled(false); }
       }));
-    this.contentEl.createEl('p', { text: 'Save the URL as an article with an automatic filename. Article text can be fetched later; saving works offline.' });
+    this.contentEl.createEl('p', { text: 'Save the URL as an article with an automatic filename. Extraction is attempted when online. Offline saves remain pending.' });
   }
   onClose(): void { this.contentEl.empty(); }
 }
