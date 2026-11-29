@@ -185,6 +185,7 @@ Overlapping passages offer the clippings that cover the clicked segment rather t
 **Arbor: Open clippings in current note** provides command-palette access in both modes, including passages inside source links.
 A single match opens directly; multiple matches use a searchable native picker with note names and paths.
 Highlights use native theme colors plus an underline, not a separate theme or styling preference.
+The color resolves the current `--highlight-background` variable, then the older `--text-highlight-bg`, with a translucent fallback when neither exists.
 Per-document preview styles support popouts and are removed on unload.
 Pending reads, render children, editor subscriptions, selection listeners, timers and open pickers are invalidated or cleaned up on unload.
 
@@ -198,7 +199,7 @@ These are simulated Obsidian adapters, not native desktop or device evidence.
 The feature is integrated into `dev` and installed in the owned sandbox.
 A native desktop regression check now exercises two saved clippings against Obsidian's actual renderer, including its trailing paragraph-ID whitespace.
 Run `npm run test:clipping-highlights:host` against the already-open debug sandbox.
-It verifies automatic highlights on open, unchanged source bytes during refresh, click-through to a clipping, and highlights after reopening the article.
+It verifies automatic highlights on open, nontransparent theme colors in reading mode and the editor, unchanged source bytes during refresh, click-through to a clipping, and highlights after reopening the article.
 Fixtures are create-only, per-run synthetic notes; the checker removes only the file identities it created.
 Its report is `.sandbox/evidence/native-reading/clipping-highlights-host.json`.
 The original sandbox articles were also checked: both Example article 1 clippings, all three LionsRoar clippings, and the dev.to clipping appeared in their related articles.

@@ -61,13 +61,26 @@ try {
       await wait(highlighted);
       if (await app.vault.read(source) !== before) throw Error('Highlight refresh changed article bytes.');
       const marked = highlighted();
+      const highlightBackground = getComputedStyle(marked[0]).backgroundColor;
+      if (['transparent', 'rgba(0, 0, 0, 0)'].includes(highlightBackground)) throw Error('Clipping marks have no visible highlight background.');
       const first = marked.find(mark => JSON.parse(mark.dataset.arborClippings).includes(paths[1]));
       first.click();
       await wait(() => app.workspace.getActiveFile()?.path === paths[1]);
       await openSource();
       await wait(highlighted);
+      const sourceState = leaf.getViewState();
+      await leaf.setViewState({ ...sourceState, state: { ...sourceState.state, mode: 'source' } });
+      const editorMarks = await wait(() => {
+        const marks = [...leaf.view.containerEl.querySelectorAll('.cm-editor .arbor-clipped')];
+        const represented = new Set(marks.flatMap(mark => JSON.parse(mark.dataset.arborClippings ?? '[]')));
+        return paths.slice(1).every(path => represented.has(path)) ? marks : undefined;
+      });
+      const editorHighlightBackground = getComputedStyle(editorMarks[0]).backgroundColor;
+      if (['transparent', 'rgba(0, 0, 0, 0)'].includes(editorHighlightBackground)) throw Error('Editor clipping marks have no visible highlight background.');
+      await openSource(); await wait(highlighted);
       return { expectedClippings: 2, highlightedClippings: 2, nativeTrailingWhitespace: true,
-        sourceBytesPreserved: true, clickOpensClipping: true, reopeningRestoresHighlights: true,
+        sourceBytesPreserved: true, clickOpensClipping: true, reopeningRestoresHighlights: true, highlightBackground,
+        editorHighlights: 2, editorHighlightBackground,
         highlightTexts: highlighted().map(mark => mark.textContent) };
     } finally {
       if (leaf) leaf.detach();
@@ -81,7 +94,7 @@ try {
   assert.equal(result.highlightedClippings, result.expectedClippings);
   assert.equal(host.errors.length, 0, 'No captured app errors during native highlight checks');
   const report = { time: new Date().toISOString(), artifactSha256, ...result, errors: host.errors,
-    scope: 'Native desktop reading mode, paragraph-ID whitespace, click/open/reopen, and source-byte preservation; not mobile or a full editor interaction proof' };
+    scope: 'Native desktop reading-mode and editor highlight visibility, paragraph-ID whitespace, reading-mode click/open/reopen, and source-byte preservation; not mobile or a full editor interaction proof' };
   await host.save('clipping-highlights-host.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } finally { host.close(); }

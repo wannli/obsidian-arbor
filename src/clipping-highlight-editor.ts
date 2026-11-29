@@ -49,7 +49,7 @@ export function clippingEditorExtension(provider: ClippingEditorProvider): Exten
     return true;
   };
   return [plugin, EditorView.domEventHandlers({ click: activate, keydown: activate }), EditorView.baseTheme({
-    '.arbor-clipped': { backgroundColor: 'var(--text-highlight-bg)', textDecoration: 'underline', textDecorationColor: 'var(--text-accent)', textUnderlineOffset: '0.15em' },
+    '.arbor-clipped': { backgroundColor: 'var(--highlight-background, var(--text-highlight-bg, rgba(255, 208, 0, .25)))', textDecoration: 'underline', textDecorationColor: 'var(--text-accent)', textUnderlineOffset: '0.15em' },
     '.arbor-clipped:focus-visible': { outline: '2px solid var(--interactive-accent)', outlineOffset: '2px' },
   })];
 }

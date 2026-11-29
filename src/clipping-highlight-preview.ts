@@ -3,7 +3,7 @@ import type { ClippingHighlight } from './clipping-highlights.ts';
 
 export const clippingPreviewCss = `
 .markdown-preview-view .arbor-clipped {
-  background-color: var(--text-highlight-bg);
+  background-color: var(--highlight-background, var(--text-highlight-bg, rgba(255, 208, 0, .25)));
   text-decoration: underline;
   text-decoration-color: var(--text-accent);
   text-underline-offset: .15em;
