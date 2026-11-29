@@ -1,5 +1,6 @@
 import { MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder } from 'obsidian';
 import type { App, TFile, WorkspaceLeaf } from 'obsidian';
+import { registerArticleCapture } from './article-capture-command.ts';
 import { isArticle } from './reading/article.ts';
 import { NativeReadingView } from './reading/native-view.ts';
 import { createReadingQueues } from './state-host.ts';
@@ -33,6 +34,7 @@ export default class ArborPlugin extends Plugin {
       if ('pageButtons' in saved && saved.pageButtons === true) this.reading.togglePages();
     }
     this.registerView(queueViewType, (leaf) => new QueueView(leaf, this.queues));
+    registerArticleCapture(this, this.getFileclass);
     this.addCommand({ id: 'open-reading-queues', name: 'Open reading queues', callback: async () => {
       const leaf = this.app.workspace.getLeavesOfType(queueViewType)[0] ?? this.app.workspace.getLeaf(true);
       if (leaf.view.getViewType() !== queueViewType) await leaf.setViewState({ type: queueViewType, active: true });
@@ -217,7 +219,7 @@ class ArborSettings extends PluginSettingTab {
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Toggle vertical screenful buttons with the reading command or pane action. Position persistence, dog-ear, capture, feeds, and marking are not implemented yet.' });
+    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Toggle vertical screenful buttons with the reading command or pane action. Manual capture creates a new, explicitly named article only. Position persistence, dog-ear, feeds, and marking are not implemented yet.' });
   }
 }
 
