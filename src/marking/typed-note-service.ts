@@ -4,7 +4,7 @@ import { assertSavedBuffers, clippingFileclass } from './fileclass.ts';
 import type { Field, FieldInfo } from './fileclass.ts';
 import { pinFileclass, fileclassNames } from '../platform/fileclass.ts';
 import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontmatter.ts';
-import { guardedNoteStore } from '../platform/note/guarded-store.ts';
+import { configuredNewNotePath, guardedNoteStore } from '../platform/note/guarded-store.ts';
 import { delay } from '../platform/async.ts';
 import {
   classificationBinding,
@@ -251,12 +251,7 @@ export async function typedNoteService(
             creator.check();
             provider.target(source);
           },
-          destinationPath: (name) => {
-            const parent = app.fileManager.getNewFileParent(source.path, `${name}.md`);
-            if (app.vault.getAbstractFileByPath(parent.path) !== parent)
-              throw new Error('The configured new-note folder is unavailable.');
-            return parent.path ? `${parent.path}/${name}.md` : `${name}.md`;
-          },
+          destinationPath: (name) => configuredNewNotePath(app, source.path, name),
           occupied: (path) => !!app.vault.getAbstractFileByPath(path),
           create: (path, content) => app.vault.create(path, content),
           read: (file) => app.vault.read(file),

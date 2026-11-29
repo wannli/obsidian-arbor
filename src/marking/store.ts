@@ -1,6 +1,6 @@
 import type { Plugin, TFile } from 'obsidian';
 import { frontmatterProperties } from '../platform/note/frontmatter.ts';
-import { guardedNoteStore } from '../platform/note/guarded-store.ts';
+import { configuredNewNotePath, guardedNoteStore } from '../platform/note/guarded-store.ts';
 import type { ClippingStore } from './clipping.ts';
 import type { clippingFileclass } from './fileclass.ts';
 import { clippingOriginLink } from './highlights/index.ts';
@@ -34,12 +34,7 @@ export function createClippingStore(
       originId = id;
       return plugin.app.fileManager.generateMarkdownLink(source, destinationPath, `#^${id}`);
     },
-    destinationPath: (name) => {
-      const parent = plugin.app.fileManager.getNewFileParent(source.path, `${name}.md`);
-      if (plugin.app.vault.getAbstractFileByPath(parent.path) !== parent)
-        throw new Error('The new-note folder is unavailable.');
-      return parent.path ? `${parent.path}/${name}.md` : `${name}.md`;
-    },
+    destinationPath: (name) => configuredNewNotePath(plugin.app, source.path, name),
     occupied: (path) => !!plugin.app.vault.getAbstractFileByPath(path),
     create: async (path, content) => {
       check();

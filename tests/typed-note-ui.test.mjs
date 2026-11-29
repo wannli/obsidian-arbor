@@ -179,7 +179,7 @@ test('Other fields uses Fileclass field operations and retains saved values when
   await service.classify(f.clipping, 'Book');
   await f.ui.edit(f.clipping.path);
   await settle();
-  await button('Edit fields…').click();
+  await button('Other fields…').click();
   await settle();
   assert.equal(latest().title, 'Other fields');
   const summary = row('Summary');

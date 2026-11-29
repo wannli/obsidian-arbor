@@ -7,6 +7,15 @@ export interface GuardedNoteStore {
   replaceIfUnchanged(expected: string, replacement: string): Promise<boolean>;
 }
 
+/** Resolve the host's configured location without creating folders or adopting a stale parent. */
+export function configuredNewNotePath(app: App, sourcePath: string, name: string): string {
+  const parent = app.fileManager.getNewFileParent(sourcePath, `${name}.md`);
+  if (app.vault.getAbstractFileByPath(parent.path) !== parent)
+    throw new Error('The new-note folder is unavailable.');
+  const folder = parent.path.replace(/\/+$/u, '');
+  return folder ? `${folder}/${name}.md` : `${name}.md`;
+}
+
 export function sameFile(app: App, file: TFile): boolean {
   return file.extension === 'md' && app.vault.getAbstractFileByPath(file.path) === file;
 }

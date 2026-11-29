@@ -17,7 +17,7 @@ import {
   MAX_CONTENT_BYTES,
   MAX_DOM_DEPTH,
 } from '../src/platform/limits.ts';
-import { guardedNoteStore } from '../src/platform/note/guarded-store.ts';
+import { configuredNewNotePath, guardedNoteStore } from '../src/platform/note/guarded-store.ts';
 import { lineOffset } from '../src/platform/note/offsets.ts';
 
 test('frontmatter splits BOM/CRLF and preserves exact body bytes', () => {
@@ -108,6 +108,32 @@ test('portable filenames and candidate allocation never perform writes', () => {
       ),
     /unoccupied/,
   );
+});
+
+test('configured new-note paths share root handling and reject a stale folder without writes', () => {
+  for (const path of ['', '/', 'Notes', 'Notes/']) {
+    const parent = { path },
+      calls = [];
+    const app = {
+      fileManager: {
+        getNewFileParent: (source, name) => {
+          calls.push([source, name]);
+          return parent;
+        },
+      },
+      vault: { getAbstractFileByPath: () => parent },
+    };
+    assert.equal(
+      configuredNewNotePath(app, 'Source.md', 'Person'),
+      path.startsWith('Notes') ? 'Notes/Person.md' : 'Person.md',
+    );
+    assert.deepEqual(calls, [['Source.md', 'Person.md']]);
+    app.vault.getAbstractFileByPath = () => ({ path });
+    assert.throws(
+      () => configuredNewNotePath(app, 'Source.md', 'Person'),
+      /new-note folder is unavailable/,
+    );
+  }
 });
 
 test('timeouts bound waiting without repeating the operation, and delays honor aborts', async () => {

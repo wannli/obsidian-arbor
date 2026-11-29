@@ -529,7 +529,7 @@ class CapturedNoteModal extends Modal {
               );
       }
       new Setting(this.contentEl).setName('Other fields…').addButton((button) =>
-        button.setButtonText('Edit fields…').onClick(() => {
+        button.setButtonText('Other fields…').onClick(() => {
           this.ui.show(
             new OtherFieldsModal(this.app, this.ui, this.service, this.file, this.changed),
           );
