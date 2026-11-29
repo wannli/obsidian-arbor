@@ -198,6 +198,12 @@ export function registerClippingHighlights(
     refresh: () => index.refresh(),
     recovered: () => {
       errorMessage = '';
+      // Inspection fails closed temporarily. Newly mounted views still need a paint
+      // when an identical index becomes usable again; leave existing marks intact.
+      for (const update of editorSubscribers) update();
+      for (const section of sections)
+        if (section.element.isConnected && !section.element.querySelector('.arbor-clipped'))
+          void paint(section);
     },
     report: (error) => {
       const message = describeError(error);

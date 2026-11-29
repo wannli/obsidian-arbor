@@ -51,7 +51,7 @@ const wait = async () => {
 
 async function previewFixture(
   t,
-  { multi = false, hyperlink = false, overlap, detached = false } = {},
+  { multi = false, hyperlink = false, overlap, detached = false, inspection } = {},
 ) {
   const f = noteFixture();
   const service = await f.service();
@@ -97,6 +97,13 @@ async function previewFixture(
     register: (cb) => cleanups.push(cb),
     addCommand() {},
   };
+  if (inspection) {
+    const explain = f.token.api.explain;
+    f.token.api.explain = async (...args) => {
+      if (args[0] === f.clipping.path && inspection.wait) await inspection.wait;
+      return explain(...args);
+    };
+  }
   const host = registerClippingHighlights(
     plugin,
     f.get,
@@ -124,6 +131,7 @@ async function previewFixture(
     edits,
     host,
     events,
+    processors,
     notify(type, name, file) {
       events.filter((e) => e.type === type && e.name === name).forEach((e) => e.callback(file));
     },
@@ -203,6 +211,35 @@ test('reading sections processed off-document paint on attachment without an ind
   assert.equal(f.root.querySelectorAll('.arbor-clipped').length, 2);
   assert.equal(f.root.querySelectorAll('.arbor-note-type').length, 1);
   assert.ok(f.root.querySelectorAll('p')[1].querySelector('.arbor-note-type'));
+});
+
+test('reading sections attached during an unchanged index inspection recover without repainting existing highlights', async (t) => {
+  const inspection = {},
+    f = await previewFixture(t, { inspection }),
+    original = f.root.querySelector('.arbor-clipped');
+  let release;
+  inspection.wait = new Promise((resolve) => {
+    release = resolve;
+  });
+  f.notify('metadata', 'resolved');
+  const root = f.app.doc.createElement('div');
+  root.innerHTML = '<p>Before <strong>rich words</strong> after. </p>';
+  f.processors[0](root, {
+    sourcePath: f.source.path,
+    getSectionInfo: () => ({ text: f.source.content, lineStart: 0, lineEnd: 0 }),
+    addChild() {},
+  });
+  f.app.doc.body.append(root);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(root.querySelector('.arbor-note-type'), null);
+  release();
+  await wait();
+  assert.ok(root.querySelector('.arbor-note-type'));
+  assert.equal(
+    f.root.querySelector('.arbor-clipped'),
+    original,
+    'unchanged saved passages do not flicker',
+  );
 });
 
 test('overlapping captured owners keep separate type controls and named relationship groups at their own fragment ends', async (t) => {
