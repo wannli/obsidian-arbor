@@ -106,6 +106,48 @@ test('editor command and reading-mode command reach the same snapshot/provenance
   }
 });
 
+test('whole-paragraph preview selections accept both text and enclosing element boundaries', async () => {
+  for (const boundary of ['contents', 'node', 'container', 'next-start']) {
+    const f = fixture({ mode: 'preview' });
+    const paragraph = f.preview.querySelector('p');
+    const range = f.doc.createRange();
+    if (boundary === 'contents') range.selectNodeContents(paragraph);
+    if (boundary === 'node') range.selectNode(paragraph);
+    if (boundary === 'container') range.selectNodeContents(f.preview);
+    if (boundary === 'next-start') {
+      const next = f.doc.createElement('p'); next.textContent = 'Not selected.'; f.preview.appendChild(next);
+      range.setStart(paragraph.firstChild, 0); range.setEnd(next.firstChild, 0);
+    }
+    f.doc.getSelection().removeAllRanges(); f.doc.getSelection().addRange(range);
+    f.commands[0].callback(); await settle();
+    assert.equal(f.files.size, 2, `${boundary}: ${Notice.messages.join('\n')}`);
+    const saved = [...f.files.values()].find(file => file !== f.source);
+    assert.match(saved.content, /> Before \*\*rich words\*\* after\./);
+    assert.doesNotMatch(saved.content, /Not selected/);
+  }
+});
+
+test('normalizing preview boundaries still rejects selected second paragraphs, headings and images', async () => {
+  for (const content of ['<p>Another paragraph.</p>', '<h2>A heading</h2>', '<img src="fixture.png">', '<hr>']) {
+    const f = fixture({ mode: 'preview' });
+    f.preview.insertAdjacentHTML('beforeend', content);
+    const range = f.doc.createRange(); range.selectNodeContents(f.preview);
+    f.doc.getSelection().removeAllRanges(); f.doc.getSelection().addRange(range);
+    f.commands[0].callback(); await settle();
+    assert.equal(f.files.size, 1, content);
+    assert.match(Notice.messages.at(-1), /ordinary prose paragraph/);
+    assert.equal(f.source.content, 'Before **rich words** after.\n');
+  }
+});
+
+test('whole editor paragraph selections allow a trailing line ending without quoting separators', async () => {
+  const f = fixture();
+  f.view.editor.getCursor = side => ({ ch: side === 'from' ? 0 : f.source.content.length });
+  f.commands[0].callback(); await settle();
+  assert.equal(f.files.size, 2, Notice.messages.join('\n'));
+  assert.match([...f.files.values()].find(file => file !== f.source).content, /> Before \*\*rich words\*\* after\./);
+});
+
 test('preview rejects foreign embeds, stale contexts, generated content and cleaned-up render sections before writing', async () => {
   for (const fault of ['foreign', 'stale', 'generated', 'unloaded']) {
     const f = fixture({ mode: 'preview' }); f.select();

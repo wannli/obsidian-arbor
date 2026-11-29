@@ -74,6 +74,12 @@ export function clippingParagraphs(snapshot: string): { from: number; to: number
 
 /** Editor offsets are exact; require complete inline syntax rather than saving broken fragments. */
 export function editorClipping(snapshot: string, from: number, to: number): ClippingSelection {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to > snapshot.length || to <= from)
+    throw new Error('Select a passage first.');
+  // Whole-line/paragraph selection includes separators in native editors. Ignore
+  // only selected boundary whitespace; never absorb content from another block.
+  while (from < to && /\s/u.test(snapshot[from]!)) from++;
+  while (to > from && /\s/u.test(snapshot[to - 1]!)) to--;
   if (to <= from) throw new Error('Select a passage first.');
   const paragraph = clippingParagraphs(snapshot).find(p => from >= p.from && to <= p.from + p.content.length);
   if (!paragraph) throw new Error('Select text within one ordinary prose paragraph. Lists, tables and multi-paragraph selections are not supported yet.');

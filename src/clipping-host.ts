@@ -24,13 +24,36 @@ export function registerClipping(plugin: Plugin, getFileclass: () => unknown, ge
     const root = view.previewMode.containerEl;
     const selection = root.ownerDocument.getSelection();
     if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) throw new Error('Select a passage first.');
-    const range = selection.getRangeAt(0);
-    if (!root.contains(range.commonAncestorContainer)) throw new Error('Select a passage in the current note.');
-    const element = range.startContainer.nodeType === 1 ? range.startContainer as Element : range.startContainer.parentElement;
-    const paragraph = element?.closest('p');
-    if (!paragraph || !paragraph.contains(range.endContainer) || !root.contains(paragraph)
-      || paragraph.querySelector('img, input, button, .internal-embed, .math, .footnote-ref'))
-      throw new Error('Select text within one ordinary prose paragraph. Embedded and generated content is not supported.');
+    const original = selection.getRangeAt(0);
+    if (!root.contains(original.commonAncestorContainer)) throw new Error('Select a passage in the current note.');
+    const unsupported = 'img, input, button, .internal-embed, .math, .footnote-ref, hr';
+    const reject = () => new Error('Select text within one ordinary prose paragraph. Embedded and generated content is not supported.');
+    if (original.cloneContents().querySelector(unsupported)) throw reject();
+    // Browser paragraph selection may use the parent element's child offsets, or
+    // end at offset zero in the next paragraph. Inspect selected text, not the
+    // endpoint containers, without expanding into any unselected words.
+    const walker = root.ownerDocument.createTreeWalker(root, 4);
+    let paragraph: HTMLParagraphElement | null = null;
+    let first: { node: Text; offset: number } | undefined;
+    let last: { node: Text; offset: number } | undefined;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!original.intersectsNode(node)) continue;
+      const text = node as Text;
+      const from = original.startContainer === text ? original.startOffset : 0;
+      const to = original.endContainer === text ? original.endOffset : text.length;
+      // intersectsNode can include a node touched only at its endpoint.
+      if (original.comparePoint(text, text.length) < 0 || original.comparePoint(text, 0) > 0
+        || to <= from || !text.data.slice(from, to).trim()) continue;
+      const owner = text.parentElement?.closest<HTMLParagraphElement>('p');
+      if (!owner || (paragraph && paragraph !== owner)) throw reject();
+      paragraph = owner;
+      first ??= { node: text, offset: from };
+      last = { node: text, offset: to };
+    }
+    if (!paragraph || !first || !last || !root.contains(paragraph) || paragraph.querySelector(unsupported)) throw reject();
+    const range = root.ownerDocument.createRange();
+    range.setStart(first.node, first.offset);
+    range.setEnd(last.node, last.offset);
     const owning = (node: Node) => [...sections].filter(section => section.element.isConnected
       && root.contains(section.element) && section.element.contains(node))
       .sort((a, b) => a.element.contains(b.element) ? 1 : -1)[0];
@@ -38,7 +61,7 @@ export function registerClipping(plugin: Plugin, getFileclass: () => unknown, ge
     if (!start || !end || start.context.sourcePath !== view.file.path || end.context.sourcePath !== view.file.path
       || start.context.docId !== end.context.docId
       || [...sections].some(section => section.context.sourcePath !== view.file!.path && section.element.isConnected
-        && root.contains(section.element) && range.intersectsNode(section.element)))
+        && root.contains(section.element) && original.intersectsNode(section.element)))
       throw new Error('The selection has foreign or unavailable source provenance.');
     const info = start.context.getSectionInfo(paragraph), endInfo = end.context.getSectionInfo(paragraph);
     const snapshot = view.previewMode.get();

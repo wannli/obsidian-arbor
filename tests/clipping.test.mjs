@@ -69,6 +69,20 @@ test('unsupported or ambiguous selections fail before writes', () => {
   }
 });
 
+test('editor paragraph boundary whitespace is excluded without accepting another block or invalid offsets', () => {
+  for (const ending of ['\n', '\r\n\r\n', '\n\n', '  \n\n']) {
+    const source = `A **complete paragraph**.${ending}Next paragraph.`;
+    const selection = editorClipping(source, 0, source.indexOf('Next'));
+    assert.equal(selection.markdown, 'A **complete paragraph**.');
+    assert.equal(selection.text, 'A complete paragraph.');
+    if (/(?:\r?\n){2}/u.test(ending))
+      assert.throws(() => editorClipping(source, 0, source.length), /ordinary prose/);
+  }
+  assert.throws(() => editorClipping('  \n', 0, 3), /Select a passage/);
+  for (const [from, to] of [[-1, 5], [0, 99], [0.5, 5], [0, NaN]])
+    assert.throws(() => editorClipping('A paragraph.', from, to), /Select a passage/);
+});
+
 test('existing block IDs are reused; duplicate or generated colliding IDs are rejected before writes', async () => {
   const source = 'A passage. ^existing\n';
   const selection = editorClipping(source, 0, 10);
