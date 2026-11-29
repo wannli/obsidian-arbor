@@ -24,9 +24,11 @@ export function clippingQuotation(body: string): string | undefined {
   const quote = Lexer.lex(body).find(token => token.type === 'blockquote');
   if (!quote || !('tokens' in quote) || !quote.tokens) return;
   const tokens = quote.tokens.filter(token => token.type !== 'space');
-  if (tokens.length !== 1 || tokens[0].type !== 'paragraph' || !('text' in tokens[0])) return;
-  try { return normalizeSelectionText(projectClippingText(String(tokens[0].text)).text) || undefined; }
-  catch { return; }
+  if (!tokens.length || tokens.some(token => token.type !== 'paragraph' || !('text' in token))) return;
+  try {
+    const paragraphs = tokens.map(token => normalizeSelectionText(projectClippingText(String('text' in token ? token.text : '')).text));
+    return paragraphs.every(Boolean) ? paragraphs.join('\n\n') : undefined;
+  } catch { return; }
 }
 
 function normalizedMap(text: string): { text: string; starts: number[]; ends: number[] } {
@@ -44,7 +46,7 @@ function normalizedMap(text: string): { text: string; starts: number[]; ends: nu
   return { text: normalized, starts, ends };
 }
 
-/** Derive indicators only from a unique quoted passage inside its unique referenced source paragraph. */
+/** Match the complete quoted sequence from its unique first-paragraph origin; never recover globally. */
 export function clippingHighlights(snapshot: string, clippings: readonly ClippingReference[]): ClippingHighlight[] {
   if (!clippings.length) return [];
   const paragraphs = clippingParagraphs(snapshot);
@@ -54,26 +56,44 @@ export function clippingHighlights(snapshot: string, clippings: readonly Clippin
     if (!/^[a-zA-Z0-9-]+$/u.test(clipping.blockId)) continue;
     const candidates = paragraphs.filter(paragraph => paragraph.id === clipping.blockId);
     if (candidates.length !== 1 || Array.from(snapshot.matchAll(new RegExp(`\\^${clipping.blockId}(?=\\s|$)`, 'gu'))).length !== 1) continue;
-    const paragraph = candidates[0];
-    if (!projected.has(paragraph.from)) {
-      try { projected.set(paragraph.from, projectClippingText(paragraph.content)); }
-      catch { projected.set(paragraph.from, null); }
+    const quotes = clipping.quotation.split(/\r?\n[ \t]*\r?\n/u).map(normalizeSelectionText);
+    if (!quotes.length || quotes.some(quote => !quote)) continue;
+    const start = paragraphs.indexOf(candidates[0]);
+    const passage = paragraphs.slice(start, start + quotes.length);
+    if (passage.length !== quotes.length || passage.some((paragraph, at) => at > 0
+      && snapshot.slice(passage[at - 1].to, paragraph.from).trim())) continue;
+    const matches: ClippingHighlight[] = [];
+    for (const [part, paragraph] of passage.entries()) {
+      if (!projected.has(paragraph.from)) {
+        try { projected.set(paragraph.from, projectClippingText(paragraph.content)); }
+        catch { projected.set(paragraph.from, null); }
+      }
+      const projection = projected.get(paragraph.from);
+      if (!projection) break;
+      const normalized = normalizedMap(projection.text), quote = quotes[part];
+      let at: number;
+      if (quotes.length === 1) {
+        at = normalized.text.indexOf(quote);
+        if (at < 0 || normalized.text.indexOf(quote, at + 1) >= 0) break;
+      } else {
+        // Paragraph boundaries disambiguate a first-paragraph suffix and a last-paragraph prefix.
+        at = part === 0 ? normalized.text.length - quote.length : 0;
+        if (at < 0 || normalized.text.slice(at, at + quote.length) !== quote
+          || (part > 0 && part < quotes.length - 1 && normalized.text !== quote)) break;
+      }
+      const textFrom = normalized.starts[at], textTo = normalized.ends[at + quote.length - 1];
+      const from = paragraph.from + projection.starts[textFrom], to = paragraph.from + projection.ends[textTo - 1];
+      if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from) break;
+      matches.push({ from, to, paragraphFrom: paragraph.from, paragraphTo: paragraph.to,
+        paragraphText: projection.text, textFrom, textTo, paths: [clipping.path] });
     }
-    const projection = projected.get(paragraph.from);
-    if (!projection) continue;
-    const normalized = normalizedMap(projection.text);
-    const quote = normalizeSelectionText(clipping.quotation);
-    if (!quote) continue;
-    const at = normalized.text.indexOf(quote);
-    if (at < 0 || normalized.text.indexOf(quote, at + 1) >= 0) continue;
-    const textFrom = normalized.starts[at], textTo = normalized.ends[at + quote.length - 1];
-    const from = paragraph.from + projection.starts[textFrom], to = paragraph.from + projection.ends[textTo - 1];
-    if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from) continue;
-    const key = `${from}:${to}`;
-    const existing = result.get(key);
-    if (existing) { if (!existing.paths.includes(clipping.path)) existing.paths.push(clipping.path); }
-    else result.set(key, { from, to, paragraphFrom: paragraph.from, paragraphTo: paragraph.to,
-      paragraphText: projection.text, textFrom, textTo, paths: [clipping.path] });
+    // A changed or unsupported middle/end paragraph invalidates the entire derived passage.
+    if (matches.length !== quotes.length) continue;
+    for (const match of matches) {
+      const key = `${match.from}:${match.to}`, existing = result.get(key);
+      if (existing) { if (!existing.paths.includes(clipping.path)) existing.paths.push(clipping.path); }
+      else result.set(key, match);
+    }
   }
   return [...result.values()].sort((a, b) => a.from - b.from || a.to - b.to);
 }

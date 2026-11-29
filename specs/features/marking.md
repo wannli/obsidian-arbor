@@ -96,13 +96,15 @@ The action works in ordinary Markdown notes as well as articles.
 Configure the clipping class in Arbor settings; its default is lowercase `clipping`.
 No name or type prompt interrupts the default capture.
 
-The current adapter supports one top-level prose paragraph.
+The current adapter supports one continuous selection across top-level prose paragraphs.
+Selections may start or end partway through a paragraph. Quotations retain paragraph breaks and supported inline formatting.
+All selected paragraphs must be adjacent in the source; headings or other blocks between them are not silently omitted.
 It supports ordinary text, emphasis, strong text, strikethrough, inline code, and explicit HTTP(S)/mailto Markdown links.
 Reading mode requires a current public section context and exact agreement between the rendered paragraph and its Markdown projection.
 DOM offsets distinguish repeated words. Partial formatted selections retain their enclosing formatting in the quotation.
 Editor selections use exact Markdown offsets and must include complete formatting delimiters.
 
-Lists, tables, blockquotes, cross-paragraph selections, embeds, HTML, math, comments, native links, relative links, and reference links are unsupported in this slice.
+Lists, tables, blockquotes, embeds, HTML, math, comments, native links, relative links, and reference links are unsupported in this slice.
 Stale or unsupported selections fail without a source or destination write.
 These limits avoid guessing provenance or silently losing formatting; they do not settle broader selection support.
 
@@ -110,7 +112,8 @@ These limits avoid guessing provenance or silently losing formatting; they do no
 
 1. Inspect Fileclass and the configured clipping schema before writing.
 2. Compare the saved source against the captured snapshot in `vault.process`.
-3. Reuse a unique native paragraph ID, or append a generated ID without replacing the selected words.
+3. Reuse a unique native ID on the first selected paragraph, or append one without replacing selected words.
+   Later paragraphs need no extra IDs. A single quotation block preserves the entire selected passage.
 4. Verify source readback. For recognised articles, preserve the legacy Stream-to-Later retention effect before destination creation.
 5. Create a quotation note in Obsidian's configured new-note location, with Fileclass binding and `origin`.
 6. Use passage-opening words for its filename; suffix occupied names without overwriting them.
@@ -138,7 +141,11 @@ There is no vault-wide clipping scan, quotation synchronization, optional source
 `tests/clipping-host.test.mjs` exercises both entry points and required-field completion with simulated Obsidian/Fileclass APIs and DOM ranges.
 These tests do not certify actual Obsidian behavior or Automatic Note Mover event ordering.
 
-Native desktop selection, command-palette selection lifetime, header focus, source-save synchronization, real Fileclass forms, and mover behavior still need sandbox checks.
+Run `npm run test:clipping-capture:host` against the owned debug sandbox to exercise actual reading-mode and source-mode capture commands.
+It checks three-paragraph quotations, partial boundaries, formatting, a first-paragraph origin, and unchanged source text apart from its ID.
+It also checks all three paragraphs in reading mode, Live Preview, and source mode, including navigation from the last paragraph.
+Fixtures are create-only and cleanup checks their identities. Evidence is `.sandbox/evidence/native-reading/clipping-capture-host.json`.
+Command-palette selection lifetime, header focus, real required-field forms, and mover behavior remain unverified.
 Touch selection, narrow layouts, popouts, and physical iPad/iPhone/Boox remain unverified.
 The feature worktree must not generate or update the sandbox. Integrate into `dev` in the main worktree before native-host verification.
 
@@ -153,15 +160,20 @@ Fileclass supplies clipping membership using Arbor's configured clipping class.
 The saved clipping's native `origin` resolves its source note and paragraph ID.
 Its first top-level quotation supplies the snapshot text; personal writing and later quotations are not indexed.
 Source matching uses the same bounded Markdown projection as clipping capture.
-The passage must occur exactly once within the uniquely identified source paragraph.
-Missing IDs, repeated quotations within that paragraph, duplicate IDs, unsupported content and stale render contexts produce no highlight.
+A single-paragraph passage must occur exactly once within its uniquely identified source paragraph.
+A multi-paragraph passage must match a suffix of that paragraph, every complete intervening paragraph, and a prefix of the last paragraph.
+Paragraphs must be contiguous, with no intervening non-prose blocks. Paragraph boundaries disambiguate repeated words at the selection edges.
+Every part must match before any paragraph receives a highlight; missing or changed parts invalidate the entire derived passage.
+Missing IDs, ambiguous single-paragraph quotations, duplicate IDs, unsupported content and stale render contexts produce no highlight.
 Equal text in another paragraph is never a fallback.
 Clipping edits change only this derived presentation; source edits never rewrite the quotation.
 
 The reverse index exists only in memory.
 Vault and metadata events refresh it after create, edit, rename, move, delete or reclassification.
 A short delayed recheck allows Fileclass's index to settle after native metadata events.
-Refresh clears stale indicators rather than displaying unverified matches.
+Source-body, link-metadata and clipping changes clear stale indicators rather than displaying unverified matches.
+Bookmark/dog-ear-only source changes keep existing highlight nodes and update cached source offsets without repainting.
+Background metadata-resolution refreshes publish only changed clipping references, preventing bookmark-save flicker.
 Source and clipping identities are checked so replacements cannot inherit an old match.
 A Fileclass reload or clipping-class change invalidates the presentation.
 **Arbor: Refresh clipping highlights** explicitly repeats the read-only lookup.
@@ -199,7 +211,8 @@ These are simulated Obsidian adapters, not native desktop or device evidence.
 The feature is integrated into `dev` and installed in the owned sandbox.
 A native desktop regression check now exercises two saved clippings against Obsidian's actual renderer, including its trailing paragraph-ID whitespace.
 Run `npm run test:clipping-highlights:host` against the already-open debug sandbox.
-It verifies automatic highlights on open, nontransparent theme colors in reading mode and the editor, unchanged source bytes during refresh, click-through to a clipping, and highlights after reopening the article.
+It verifies automatic highlights on open, nontransparent theme colors in reading mode and the editor, unchanged source bytes during refresh, click-through, and reopening.
+Frame sampling and node identity checks catch highlight disappearance during bookmark-only metadata updates.
 Fixtures are create-only, per-run synthetic notes; the checker removes only the file identities it created.
 Its report is `.sandbox/evidence/native-reading/clipping-highlights-host.json`.
 The original sandbox articles were also checked: both Example article 1 clippings, all three LionsRoar clippings, and the dev.to clipping appeared in their related articles.
