@@ -34,7 +34,7 @@ export function registerArticleCapture(plugin: Plugin, getFileclass: () => unkno
       const { bindingProperty } = readFileclassConfiguration(getFileclass);
       const api = (token as { api?: {
         getSchema?: (name: string) => Promise<unknown>;
-        explain?: (path: string) => Promise<{ fileClasses?: unknown }>;
+        explain?: (path: string) => Promise<{ fileClasses?: unknown } | null>;
       } })?.api;
       if (!articleClass || !api?.getSchema || !api.explain || !await api.getSchema(articleClass))
         throw new Error('Load the configured article Fileclass schema before saving.');
@@ -50,6 +50,10 @@ export function registerArticleCapture(plugin: Plugin, getFileclass: () => unkno
           check();
           const explanation = await api.explain!(file.path);
           check();
+          if (plugin.app.vault.getAbstractFileByPath(file.path) !== file)
+            throw new Error(`The note changed during Fileclass inspection: ${file.path}.`);
+          // Fileclass returns null for existing schema definitions and untyped notes.
+          if (explanation === null) return false;
           if (!Array.isArray(explanation?.fileClasses)) throw new Error(`Fileclass membership is unknown for ${file.path}.`);
           return explanation.fileClasses.includes(articleClass);
         },

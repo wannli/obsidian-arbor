@@ -36,7 +36,7 @@ const bundle = await build({
 });
 const { registerArticleCapture, Modal, Notice } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 
-function fixture() {
+function fixture(explain = async () => ({ fileClasses: ['essay'] })) {
   Notice.messages = [];
   const files = new Map();
   const root = { path: '' };
@@ -45,7 +45,7 @@ function fixture() {
   const commands = [];
   const token = { settings: { classFilesPath: 'Schemas', fileClassAlias: 'kind' }, api: {
     version: '1.1', listFileClasses: async () => [], getSchema: async () => ({}),
-    explain: async () => ({ fileClasses: ['essay'] }),
+    explain,
   } };
   const plugin = {
     addCommand: command => commands.push(command), registerEvent: event => events.push(event),
@@ -117,6 +117,32 @@ test('unsupported links have no save action; invalid manual input keeps the dial
   assert.notEqual(modal.closed, true);
   assert.equal(f.files.size, 0);
   assert.ok(Notice.messages.length);
+});
+
+test('schema definitions and untyped notes do not block URL capture when Fileclass explains them as null', async () => {
+  const f = fixture(async path => path.startsWith('Classes/') || path === 'Welcome.md' ? null : { fileClasses: ['essay'] });
+  f.files.set('Classes/clipping.md', { path: 'Classes/clipping.md', content: 'Schema definition' });
+  f.files.set('Welcome.md', { path: 'Welcome.md', content: 'Untyped note' });
+  f.commands[0].callback();
+  const modal = Modal.latest;
+  modal.settings[0].change('https://example.org/article');
+  await modal.settings.flatMap(setting => setting.buttons).find(button => button.title === 'Save').click();
+  assert.equal(modal.closed, true, Notice.messages.join('\n'));
+  assert.deepEqual(f.opened, ['example.org - article.md']);
+  assert.equal(f.files.get('Classes/clipping.md').content, 'Schema definition');
+  assert.equal(f.files.get('Welcome.md').content, 'Untyped note');
+});
+
+test('malformed membership responses still block a potentially duplicate URL save', async () => {
+  const f = fixture(async () => ({}));
+  f.files.set('Existing.md', { path: 'Existing.md', content: 'Existing article' });
+  f.commands[0].callback();
+  const modal = Modal.latest;
+  modal.settings[0].change('https://example.org/article');
+  await modal.settings.flatMap(setting => setting.buttons).find(button => button.title === 'Save').click();
+  assert.notEqual(modal.closed, true);
+  assert.equal(f.files.size, 1);
+  assert.match(Notice.messages.at(-1), /membership is unknown/);
 });
 
 test('cancelling manual capture creates nothing', () => {
