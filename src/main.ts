@@ -34,7 +34,7 @@ export default class ArborPlugin extends Plugin {
       if ('pageButtons' in saved && saved.pageButtons === true) this.reading.togglePages();
     }
     this.registerView(queueViewType, (leaf) => new QueueView(leaf, this.queues));
-    registerArticleCapture(this, this.getFileclass);
+    registerArticleCapture(this, this.getFileclass, () => this.articleClass);
     this.addCommand({ id: 'open-reading-queues', name: 'Open reading queues', callback: async () => {
       const leaf = this.app.workspace.getLeavesOfType(queueViewType)[0] ?? this.app.workspace.getLeaf(true);
       if (leaf.view.getViewType() !== queueViewType) await leaf.setViewState({ type: queueViewType, active: true });
@@ -83,7 +83,7 @@ export default class ArborPlugin extends Plugin {
   }
 
   private saveSettings(patch: Record<string, unknown>): Promise<void> {
-    this.saving = this.saving.then(async () => {
+    this.saving = this.saving.catch(() => {}).then(async () => {
       const saved: unknown = await this.loadData();
       await this.saveData({ ...(saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}), ...patch });
     });

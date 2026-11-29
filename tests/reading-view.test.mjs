@@ -13,6 +13,9 @@ test('Fileclass membership, not a legacy type or folder name, selects articles',
   const plugin = fileclass();
   assert.equal(await isArticle(() => plugin, 'Anywhere/An article.md'), true);
   assert.equal(await isArticle(() => fileclass(['feed']), 'Articles/article.md'), false);
+  const essays = fileclass(['essay']);
+  assert.equal(await isArticle(() => essays, 'Anywhere/An article.md', 'essay'), true);
+  assert.equal(await isArticle(() => fileclass(['article']), 'Anywhere/An article.md', 'essay'), false);
   assert.equal(await isArticle(() => null, 'Articles/article.md'), false);
 });
 
