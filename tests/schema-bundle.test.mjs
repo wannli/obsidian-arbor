@@ -25,12 +25,21 @@ const declarations = {
     deleted_urls: 'MultiInput', error: 'Input',
   },
   clipping: { origin: 'Input' },
+  person: {},
+  entity: {},
+  location: {},
+  topic: {},
+  claim: {},
+  ground: {},
+  warrant: {},
+  backing: {},
+  question: {},
 };
 
-const required = { article: [], feed: ['url'], clipping: ['origin'] };
+const required = { article: [], feed: ['url'], clipping: ['origin'], person: [], entity: [], location: [], topic: [], claim: [], ground: [], warrant: [], backing: [], question: [] };
 
-test('bundle contains only the three approved lowercase schema names', async () => {
-  assert.deepEqual((await readdir(root)).sort(), ['article.md', 'clipping.md', 'feed.md']);
+test('bundle contains exactly the twelve approved lowercase schema names', async () => {
+  assert.deepEqual((await readdir(root)).sort(), Object.keys(declarations).map(name => `${name}.md`).sort());
 });
 
 for (const [name, expected] of Object.entries(declarations)) {

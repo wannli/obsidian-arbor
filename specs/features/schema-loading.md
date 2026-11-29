@@ -34,7 +34,7 @@ Reader's existing article/subscription metadata and clipping origin contract are
 The [approved supplied-schema bundle](../../docs/planning/supplied-schemas.md) records all initial declarations and Fileclass kinds.
 The generated assets are [article](../../schemas/article.md), [feed](../../schemas/feed.md), and [clipping](../../schemas/clipping.md).
 The plugin embeds these files and loads them only through its explicit command/settings action; it does not install them on startup.
-No Person/Entity catalogue, inheritance hierarchy, templates, computed fields, or automatic bindings are selected here.
+Nine minimal semantic classes are also bundled below. No inheritance hierarchy, templates, computed fields, or automatic bindings are supplied.
 
 ## Requested semantic classes
 
@@ -50,8 +50,9 @@ On 2026-11-29 the user requested these additional supplied Fileclass definitions
 - `backing`
 - `question`
 
-These names are approved scope, not installed schemas or approved field definitions.
-Their fields, requiredness, inheritance, and relationship restrictions still need a concrete schema contract.
+These nine lowercase definitions are bundled as ordinary, separable Markdown files with `fields: []`.
+The user approved minimal definitions without semantic fields, requiredness, inheritance, or relationship restrictions.
+They are not automatically installed; run the explicit loader to create missing definitions.
 Do not infer an argumentation ontology or introduce required values from their names.
 Use the existing explicit create-only loading operation; preserve occupied schema files.
 Feature work stays in its dedicated worktree, and sandbox generation/installation requires integration into main-worktree `dev`.
@@ -94,6 +95,8 @@ Use only a repository-owned synthetic fixture environment.
 - Content note creation uses the actual binding alias, not a hard-coded duplicate `type` field.
 - Loading changes only the supplied schema files; it does not install mover rules or enable unrelated Fileclass automation.
 
-The automated and native desktop checks for this initial slice passed; the [sandbox record](../../docs/development/sandbox.md) distinguishes source, filesystem-adapter, and actual-host evidence.
+Automated checks cover all twelve definitions, including create-only loading and partial failures.
+Native desktop evidence covers only the original three definitions; the expanded bundle needs integration into `dev` and native verification.
+The automated and native desktop checks for the original initial slice passed; the [sandbox record](../../docs/development/sandbox.md) distinguishes source, filesystem-adapter, and actual-host evidence.
 This does not establish mobile, physical e-ink, external-writer race, Automatic Note Mover, or personal-vault behavior.
 The [schema-loading investigation](../../docs/research/261124-fileclass-schema-loading.md) supplies the original pinned implementation evidence.

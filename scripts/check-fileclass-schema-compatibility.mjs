@@ -20,7 +20,7 @@ function equal(actual, expected, message) {
   assertions++;
 }
 
-for (const name of ['article', 'feed', 'clipping']) {
+for (const name of ['article', 'feed', 'clipping', 'person', 'entity', 'location', 'topic', 'claim', 'ground', 'warrant', 'backing', 'question']) {
   const raw = await readFile(new URL(`../schemas/${name}.md`, import.meta.url), 'utf8');
   const match = /^---\n([\s\S]*?)\n---(?:\n|$)/u.exec(raw);
   assert.ok(match, `${name}: complete frontmatter`);

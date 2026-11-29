@@ -7,7 +7,7 @@ import { parse } from 'yaml';
 import { loadSuppliedSchemas } from '../src/schema-loading.ts';
 
 const sandboxRoot = fileURLToPath(new URL('../.sandbox/tests/', import.meta.url));
-const bundle = await Promise.all(['article', 'feed', 'clipping'].map(async (name) => {
+const bundle = await Promise.all(['article', 'feed', 'clipping', 'person', 'entity', 'location', 'topic', 'claim', 'ground', 'warrant', 'backing', 'question'].map(async (name) => {
   const markdown = await readFile(new URL(`../schemas/${name}.md`, import.meta.url), 'utf8');
   return { name, markdown, fields: parse(markdown.split('---\n')[1]).fields };
 }));
@@ -44,7 +44,7 @@ async function fixture(t) {
   return { root, vault, plugin, getFileclass: () => plugin };
 }
 
-test('explicit loading creates all three lowercase schemas and reports actual recognition', async (t) => {
+test('explicit loading creates all twelve lowercase schemas and reports actual recognition', async (t) => {
   const environment = await fixture(t);
   const settingsBefore = structuredClone(environment.plugin.settings);
   const report = await loadSuppliedSchemas(environment, bundle);
@@ -53,9 +53,10 @@ test('explicit loading creates all three lowercase schemas and reports actual re
     { name: 'article', outcome: 'created', ready: true },
     { name: 'feed', outcome: 'created', ready: true },
     { name: 'clipping', outcome: 'created', ready: true },
+    ...bundle.slice(3).map(({ name }) => ({ name, outcome: 'created', ready: true })),
   ]);
   assert.deepEqual(await readdir(environment.root), ['Classes']);
-  assert.deepEqual((await readdir(join(environment.root, 'Classes'))).sort(), ['article.md', 'clipping.md', 'feed.md']);
+  assert.deepEqual((await readdir(join(environment.root, 'Classes'))).sort(), bundle.map(({ name }) => `${name}.md`).sort());
   for (const asset of bundle) {
     assert.equal(await readFile(join(environment.root, `Classes/${asset.name}.md`), 'utf8'), asset.markdown);
   }
@@ -67,11 +68,11 @@ test('occupied schema files and directories remain untouched, including on repea
   await mkdir(join(environment.root, 'Classes/clipping.md'), { recursive: true });
   await writeFile(join(environment.root, 'Classes/article.md'), 'user-owned schema\n');
   const report = await loadSuppliedSchemas(environment, bundle);
-  assert.deepEqual(report.files.map(({ outcome }) => outcome), ['occupied', 'created', 'occupied']);
+  assert.deepEqual(report.files.map(({ outcome }) => outcome), ['occupied', 'created', 'occupied', ...bundle.slice(3).map(() => 'created')]);
   assert.equal(await readFile(join(environment.root, 'Classes/article.md'), 'utf8'), 'user-owned schema\n');
   assert.equal((await lstat(join(environment.root, 'Classes/clipping.md'))).isDirectory(), true);
   const repeated = await loadSuppliedSchemas(environment, bundle);
-  assert.deepEqual(repeated.files.map(({ outcome }) => outcome), ['occupied', 'occupied', 'occupied']);
+  assert.deepEqual(repeated.files.map(({ outcome }) => outcome), bundle.map(() => 'occupied'));
 });
 
 test('missing dependency or unsafe configuration fails before any vault write', async (t) => {
@@ -97,9 +98,9 @@ test('an aborted metadata wait keeps saved files and returns even if Fileclass n
   const report = await loadSuppliedSchemas(environment, bundle, controller.signal);
   assert.match(report.error, /cancelled/u);
   assert.deepEqual(report.files.map(({ outcome, ready }) => ({ outcome, ready })), [
-    { outcome: 'created', ready: false }, { outcome: 'created', ready: false }, { outcome: 'created', ready: false },
+    ...bundle.map(() => ({ outcome: 'created', ready: false })),
   ]);
-  assert.deepEqual((await readdir(join(environment.root, 'Classes'))).sort(), ['article.md', 'clipping.md', 'feed.md']);
+  assert.deepEqual((await readdir(join(environment.root, 'Classes'))).sort(), bundle.map(({ name }) => `${name}.md`).sort());
 });
 
 test('a write failure preserves successful schemas and does not prevent other independent files loading', async (t) => {
@@ -112,9 +113,10 @@ test('a write failure preserves successful schemas and does not prevent other in
   const report = await loadSuppliedSchemas(environment, bundle);
   assert.deepEqual(report.files.map(({ outcome, ready }) => ({ outcome, ready })), [
     { outcome: 'created', ready: true }, { outcome: 'failed', ready: false }, { outcome: 'created', ready: true },
+    ...bundle.slice(3).map(() => ({ outcome: 'created', ready: true })),
   ]);
   assert.match(report.files[1].message, /write denial/u);
-  assert.deepEqual((await readdir(join(environment.root, 'Classes'))).sort(), ['article.md', 'clipping.md']);
+  assert.deepEqual((await readdir(join(environment.root, 'Classes'))).sort(), bundle.filter(({ name }) => name !== 'feed').map(({ name }) => `${name}.md`).sort());
 });
 
 test('an unconfirmed write outcome keeps the file without claiming it was an untouched pre-existing path', async (t) => {
