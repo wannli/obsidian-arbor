@@ -14,7 +14,7 @@ await build({
   platform: 'browser',
   format: 'cjs',
   target: 'es2020',
-  external: ['obsidian'],
+  external: ['obsidian', '@codemirror/state', '@codemirror/view'],
   loader: { '.md': 'text' },
   logLevel: 'info',
 });
