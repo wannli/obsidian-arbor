@@ -35,7 +35,7 @@ const declarations = {
     deleted_urls: 'MultiInput',
     error: 'Input',
   },
-  clipping: { origin: 'Input' },
+  clipping: { origin: 'Input', related_to: 'MultiFile', written_by: 'MultiFile' },
   person: {},
   entity: {},
   location: {},
@@ -101,7 +101,14 @@ for (const [name, expected] of Object.entries(declarations)) {
       } else {
         assert.deepEqual(
           field.options,
-          required[name].includes(field.name) ? { required: true } : {},
+          required[name].includes(field.name)
+            ? { required: true }
+            : name === 'clipping'
+              ? {
+                  baseFile: 'arbor-relationships.base',
+                  viewName: field.name === 'related_to' ? 'Topics' : 'People',
+                }
+              : {},
         );
       }
     }
@@ -132,6 +139,6 @@ test('all field identifiers are distinct across the supplied bundle', async () =
   for (const name of Object.keys(declarations)) {
     ids.push(...(await schema(name)).fields.map(({ id }) => id));
   }
-  assert.equal(ids.length, 17);
+  assert.equal(ids.length, 19);
   assert.equal(new Set(ids).size, ids.length);
 });

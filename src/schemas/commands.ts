@@ -35,6 +35,11 @@ export class SchemaCommands {
     const environment: SchemaEnvironment = {
       getFileclass: this.getFileclass,
       vault: {
+        read: async (path) => {
+          const file = this.app.vault.getFileByPath(path);
+          if (!file) throw new Error('The saved Base is unavailable.');
+          return this.app.vault.read(file);
+        },
         kind: async (path) => {
           const entry = this.app.vault.getAbstractFileByPath(path);
           return entry ? (entry instanceof TFolder ? 'folder' : 'file') : null;
@@ -49,7 +54,7 @@ export class SchemaCommands {
     };
     const notice = notify('loading supplied schemas…', 0);
     try {
-      const report = await loadSuppliedSchemas(environment, suppliedSchemas(), this.signal);
+      const report = await loadSuppliedSchemas(environment, suppliedSchemas(), this.signal, true);
       if (!this.signal.aborted) {
         this.resultModal?.close();
         const modal = new SchemaResults(this.app, report, () => {

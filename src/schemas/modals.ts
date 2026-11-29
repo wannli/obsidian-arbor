@@ -19,7 +19,9 @@ export class SchemaResults extends Modal {
       const outcome =
         file.outcome === 'created'
           ? file.ready
-            ? 'Created and recognised by Fileclass'
+            ? file.kind === 'base'
+              ? 'Created and readback verified'
+              : 'Created and recognised by Fileclass'
             : 'Created; recognition unconfirmed'
           : file.outcome === 'occupied'
             ? 'Not loaded: occupied path left untouched'

@@ -1,11 +1,13 @@
 import { pinFileclass, fileclassDelay } from '../platform/fileclass.ts';
 import { errorMessage as message } from '../platform/async.ts';
+import { relationshipBasePath, suppliedRelationshipBase } from './relationship-base.ts';
 
 export interface SchemaField {
   name: string;
   id: string;
   type: string;
   path: string;
+  options?: { baseFile?: string; viewName?: string };
 }
 
 export interface SchemaAsset {
@@ -16,6 +18,7 @@ export interface SchemaAsset {
 
 export interface SchemaVault {
   kind(path: string): Promise<'file' | 'folder' | null>;
+  read?(path: string): Promise<string>;
   createFolder(path: string): Promise<void>;
   /** Must fail if the destination is occupied; never overwrite. */
   create(path: string, markdown: string): Promise<void>;
@@ -27,6 +30,7 @@ export interface SchemaEnvironment {
 }
 
 export interface SchemaFileResult {
+  kind?: 'base';
   name: string;
   path: string;
   outcome: 'created' | 'occupied' | 'failed';
@@ -62,6 +66,7 @@ export async function loadSuppliedSchemas(
   environment: SchemaEnvironment,
   bundle: readonly SchemaAsset[],
   signal?: AbortSignal,
+  includeRelationshipBase = false,
 ): Promise<SchemaLoadReport> {
   const report: SchemaLoadReport = { files: [] };
   try {
@@ -76,6 +81,35 @@ export async function loadSuppliedSchemas(
     };
     check();
     report.folder = current.folder;
+    if (includeRelationshipBase) {
+      const read = environment.vault.read?.bind(environment.vault);
+      if (!read) throw new Error('Relationship Base loading requires exact saved-file readback.');
+      const path = relationshipBasePath;
+      if (await environment.vault.kind(path)) {
+        report.files.push({ kind: 'base', name: path, path, outcome: 'occupied', ready: false });
+      } else {
+        check();
+        const content = suppliedRelationshipBase(current.bindingProperty);
+        try {
+          await environment.vault.create(path, content);
+          check();
+          const saved = await current.read(() => read(path));
+          if (saved !== content || (await environment.vault.kind(path)) !== 'file')
+            throw new Error('Relationship Base readback differs.');
+          check();
+          report.files.push({ kind: 'base', name: path, path, outcome: 'created', ready: true });
+        } catch (error) {
+          report.files.push({
+            kind: 'base',
+            name: path,
+            path,
+            outcome: 'failed',
+            ready: false,
+            message: `${message(error)} Any saved Base was kept; inspect it before retrying.`,
+          });
+        }
+      }
+    }
     await ensureFolder(environment.vault, current.folder, check);
     check();
     for (const asset of bundle) {
@@ -131,7 +165,9 @@ export async function loadSuppliedSchemas(
                 actual.id === field.id &&
                 actual.name === field.name &&
                 actual.type === field.type &&
-                actual.path === field.path,
+                actual.path === field.path &&
+                (!field.options?.baseFile || actual.options?.baseFile === field.options.baseFile) &&
+                (!field.options?.viewName || actual.options?.viewName === field.options.viewName),
             ),
           );
       }

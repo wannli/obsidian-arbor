@@ -79,6 +79,17 @@ Fileclass's checked-out worktree and installed artifacts were untouched; no exte
 This establishes source-format/value compatibility only, not native loading of the expanded bundle.
 See the [loading spec](../../specs/features/schema-loading.md) for the current create-only behavior and native-proof boundary.
 
+## Corrected starter relationships: source-only result
+
+The final approved bundle adds only optional MultiFile `clipping.related_to` and `clipping.written_by`, bound through existing Fileclass Base/view options.
+The unchanged pinned 0.2.15 parser/value checker passed again: **12 schemas, 125 assertions**.
+It checks exact Base/view bindings and MultiFile values as well as the preserved declarations.
+This run exported the immutable local Git revision into a disposable `.sandbox/tests/` directory, used the local esbuild binary, and removed the fixture afterward.
+No Fileclass worktree or installed plugin was modified. No replacement schema engine or target-type extension was used.
+The native Base predicates/readback are covered separately by Arbor tests; the source-only checker does not execute native Bases or certify target enforcement.
+Current full `npm run check`: **337 tests passed**, plus formatting, unused-code, typechecking and build.
+The corrected feature has not been integrated into shared `dev`, installed, reloaded or natively proved. Historical native reports are not proof of it.
+
 ## Recorded results and limits
 
 On 2026-11-24, Node **v26.13.1**, npm **11.20.0**, YAML **2.9.1**:

@@ -85,6 +85,7 @@ try {
     api: app.plugins.plugins.fileclass?.api?.version,
     classes: await app.plugins.plugins.fileclass?.api?.listFileClasses(),
     command: !!app.commands.commands['arbor:load-supplied-schemas'],
+    relationshipBase: !!app.vault.getAbstractFileByPath('arbor-relationships.base'),
   }))()`),
   );
   assert.ok(
@@ -94,16 +95,22 @@ try {
   assert.equal(initial.api, '1.1');
   assert.equal(initial.command, true);
   if (occupiedOnly) {
-    assert.deepEqual(initial.classes.map(({ name }) => name).sort(), [
-      'article',
-      'clipping',
-      'feed',
-    ]);
+    assert.deepEqual(initial.classes.map(({ name }) => name).sort(), [...schemaNames].sort());
+    assert.equal(
+      initial.relationshipBase,
+      true,
+      'Occupied proof requires the existing native Base too.',
+    );
   } else {
     assert.deepEqual(
       initial.classes,
       [],
       'Fresh proof requires an empty class folder. Existing definitions are never deleted; use --occupied for a nondestructive repeat.',
+    );
+    assert.equal(
+      initial.relationshipBase,
+      false,
+      'Fresh proof requires an unoccupied native Base path. Existing assets are never deleted.',
     );
   }
   const protectedPaths = [
@@ -115,7 +122,9 @@ try {
     '.obsidian/community-plugins.json',
     '.obsidian/plugins/arbor/main.js',
     '.obsidian/plugins/arbor/manifest.json',
-    ...(occupiedOnly ? schemaNames.map((name) => `Classes/${name}.md`) : []),
+    ...(occupiedOnly
+      ? ['arbor-relationships.base', ...schemaNames.map((name) => `Classes/${name}.md`)]
+      : []),
   ];
   const before = Object.fromEntries(
     await Promise.all(protectedPaths.map(async (path) => [path, await digest(path)])),
@@ -147,7 +156,14 @@ try {
   const firstOutcome = occupiedOnly
     ? /occupied path left untouched/gu
     : /Created and recognised by Fileclass/gu;
-  assert.equal((first.match(firstOutcome) || []).length, schemaNames.length, first);
+  assert.equal(
+    (first.match(firstOutcome) || []).length,
+    schemaNames.length + (occupiedOnly ? 1 : 0),
+    first,
+  );
+  if (!occupiedOnly)
+    assert.equal((first.match(/Created and readback verified/gu) || []).length, 1, first);
+  const relationshipBaseHash = await digest('arbor-relationships.base');
   const recognition = JSON.parse(
     await evaluate(`(async () => {
     const api = app.plugins.plugins.fileclass.api;
@@ -161,7 +177,7 @@ try {
     [
       ['article', 10],
       ['feed', 6],
-      ['clipping', 1],
+      ['clipping', 3],
       ...schemaNames.slice(3).map((name) => [name, 0]),
     ],
   );
@@ -189,7 +205,7 @@ try {
   const repeated = await evaluate(runCommand);
   assert.equal(
     (repeated.match(/occupied path left untouched/gu) || []).length,
-    schemaNames.length,
+    schemaNames.length + 1,
     repeated,
   );
   for (const [name, hash] of Object.entries(schemaHashes))
@@ -247,7 +263,7 @@ try {
   );
   assert.equal(
     (settingsResult.match(/occupied path left untouched/gu) || []).length,
-    schemaNames.length,
+    schemaNames.length + 1,
     settingsResult,
   );
   await evaluate(closeResults, settingsSession);
@@ -255,6 +271,11 @@ try {
   await call('Emulation.clearDeviceMetricsOverride');
   for (const [path, hash] of Object.entries(before))
     assert.equal(await digest(path), hash, `Preserve ${path}`);
+  assert.equal(
+    await digest('arbor-relationships.base'),
+    relationshipBaseHash,
+    'Preserve native relationship Base',
+  );
   assert.deepEqual(errors, [], 'No app exceptions or console.error during the exercised actions');
   const report = {
     date: new Date().toISOString(),
@@ -267,6 +288,7 @@ try {
     settingsInNativePopout: separateSettings,
     modalUnloadCleanup: true,
     recognition,
+    relationshipBaseHash,
     protectedHashes: before,
     consoleErrors: errors,
     limits:

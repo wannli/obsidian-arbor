@@ -125,6 +125,23 @@ equal(
   'Input is not HTTP validation; feed operations must still validate URLs',
 );
 
+for (const [name, view] of [
+  ['related_to', 'Topics'],
+  ['written_by', 'People'],
+]) {
+  const current = field('clipping', name);
+  equal(current.type, 'MultiFile', `${name}: list-valued relationship`);
+  equal(isRequired(current), false, `${name}: optional`);
+  equal(current.options.baseFile, 'arbor-relationships.base', `${name}: native candidate Base`);
+  equal(current.options.viewName, view, `${name}: named view`);
+  equal(validateField(current, []).ok, true, `${name}: empty list accepted`);
+  equal(
+    validateField(current, ['[[Any note]]']).ok,
+    true,
+    `${name}: shape validation does not enforce target membership`,
+  );
+}
+
 console.log(
   `PASS: ${parsed.size} schemas parsed by the supplied Fileclass module; ${assertions} assertions.`,
 );
