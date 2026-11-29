@@ -1,4 +1,6 @@
 import { normalizeBookmarkText } from './bookmark.ts';
+import { MAX_BOOKMARK_LENGTH } from '../platform/limits.ts';
+import { SerialQueue, errorMessage } from '../platform/async.ts';
 
 export interface ResumeNote {
   path: string;
@@ -8,7 +10,7 @@ export interface ResumeNote {
 export function usableBookmark(value: unknown): string | undefined {
   if (typeof value !== 'string') return;
   const bookmark = normalizeBookmarkText(value).trim();
-  return bookmark && bookmark.length <= 256 ? bookmark : undefined;
+  return bookmark && bookmark.length <= MAX_BOOKMARK_LENGTH ? bookmark : undefined;
 }
 
 /** Multiple pointers are evidence of ambiguity, not permission to choose a winner. */
@@ -48,14 +50,12 @@ export interface PositionEnvironment<File> {
 
 /** Serializes local handoffs and position writes; does not claim cross-device atomicity. */
 export class ReadingPosition<File> {
-  private tail: Promise<unknown> = Promise.resolve();
+  private readonly queue = new SerialQueue();
   private readonly environment: PositionEnvironment<File>;
   constructor(environment: PositionEnvironment<File>) { this.environment = environment; }
 
   private enqueue<T>(action: () => Promise<T>): Promise<T> {
-    const result = this.tail.catch(() => {}).then(action);
-    this.tail = result;
-    return result;
+    return this.queue.run(action);
   }
 
   bookmark(file: File): Promise<string | undefined> {
@@ -70,7 +70,7 @@ export class ReadingPosition<File> {
     });
   }
 
-  drain(): Promise<unknown> { return this.tail; }
+  drain(): Promise<void> { return this.queue.drain(); }
 
   enter(file: File, valid: () => boolean = () => true): Promise<void> {
     return this.enqueue(async () => {
@@ -90,7 +90,7 @@ export class ReadingPosition<File> {
             if ((await this.environment.read(file)).dog_ear !== true) throw new Error('Destination pointer changed.');
             if (valid()) await this.environment.write(old, 'dog_ear', false);
           }
-        } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
+        } catch (error) { errors.push(errorMessage(error)); }
       }
       if (errors.length) throw new Error(`Dog-ear saved; previous pointers could not all be cleared: ${errors.join('; ')}`);
     });

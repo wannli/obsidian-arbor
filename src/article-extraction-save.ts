@@ -1,4 +1,6 @@
-import { parseDocument } from 'yaml';
+import { frontmatterProperties, splitFrontmatter } from './platform/note/frontmatter.ts';
+import { normalizeHttpUrl } from './platform/urls.ts';
+import { errorMessage } from './platform/async.ts';
 import { extractArticle } from './article-extraction.ts';
 import type { ArticleGetter } from './article-extraction.ts';
 
@@ -30,36 +32,33 @@ export type NewArticleExtractionResult =
   | { outcome: 'conflict'; reason: string }
   | { outcome: 'uncertain'; reason: string };
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Verify only a simple, explicit YAML placeholder; never infer eligibility from type alone. */
-function placeholder(initial: string, bindingProperty: string, articleClass: string, url: string): { body: string; status: (value: 'failed' | 'complete') => string } {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(initial);
-  if (!match) throw new Error('The new article must have YAML frontmatter.');
-  const yaml = match[1];
-  const parsed = parseDocument(yaml, { uniqueKeys: true });
-  if (parsed.errors.length) throw new Error('The new article has invalid or duplicate YAML properties.');
-  const data = parsed.toJS();
+export function pendingPlaceholder(initial: string, bindingProperty: string, articleClass: string, expectedUrl?: string): { url: string; body: string; status: (value: 'failed' | 'complete') => string } {
+  const frontmatter = splitFrontmatter(initial);
+  if (!frontmatter.exists) throw new Error('The new article must have YAML frontmatter.');
+  const yaml = frontmatter.yaml;
+  const data = frontmatterProperties(initial);
+  const url = expectedUrl ?? data.url;
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
     typeof bindingProperty !== 'string' || !bindingProperty.trim() ||
     Object.getPrototypeOf(data) !== Object.prototype ||
     !articleClass.trim() || data[bindingProperty] !== articleClass ||
-    data.extraction !== 'pending' || data.url !== url)
+    data.extraction !== 'pending' || typeof url !== 'string' || data.url !== url)
     throw new Error('The new note is not a pending Fileclass article for this URL.');
-  if (initial.slice(match[0].length).trim())
+  normalizeHttpUrl(url);
+  if (frontmatter.body.trim())
     throw new Error('The article already contains writing.');
   // Do not re-serialize unrelated metadata or guess at nested/complex status declarations.
-  const lines = [...yaml.matchAll(/^extraction:[ \t]*(?:pending|"pending"|'pending')[ \t]*(?:#.*)?$/gm)];
+  const lines = [...yaml.matchAll(/^extraction:[ \t]*(?:pending|"pending"|'pending')[ \t]*(?:#[^\r\n]*)?\r?$/gm)];
   if (lines.length !== 1) throw new Error('The pending extraction field must be a simple root YAML property.');
   const body = initial + (initial.endsWith('\n') ? '' : '\n') + '\n';
   return {
+    url,
     body,
     status(value) {
-      const frontmatter = match[0].replace(/^extraction:[ \t]*(?:pending|"pending"|'pending')(?=[ \t]*(?:#.*)?$)/m,
+      const prefix = frontmatter.prefix.replace(/^extraction:[ \t]*(?:pending|"pending"|'pending')(?=[ \t]*(?:#[^\r\n]*)?\r?$)/m,
         `extraction: ${value}`);
-      return frontmatter + initial.slice(match[0].length);
+      return prefix + frontmatter.body;
     },
   };
 }
@@ -71,8 +70,8 @@ function placeholder(initial: string, bindingProperty: string, articleClass: str
 export async function extractIntoNewArticle(
   created: NewArticlePlaceholder, get: ArticleGetter,
 ): Promise<NewArticleExtractionResult> {
-  let contract: ReturnType<typeof placeholder>;
-  try { contract = placeholder(created.initial, created.bindingProperty, created.articleClass, created.url); }
+  let contract: ReturnType<typeof pendingPlaceholder>;
+  try { contract = pendingPlaceholder(created.initial, created.bindingProperty, created.articleClass, created.url); }
   catch (error) { return { outcome: 'conflict', reason: errorMessage(error) }; }
   let current: string;
   try { current = await created.store.read(); }

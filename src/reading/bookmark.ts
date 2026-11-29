@@ -2,7 +2,7 @@
  * Callers supply text flattened from the current note's rendered body, excluding
  * controls and embedded notes. This module does not own DOM provenance or storage.
  */
-const MAX_LENGTH = 256;
+import { MAX_BOOKMARK_LENGTH } from '../platform/limits.ts';
 const MAX_WORDS = 40;
 const MIN_DISTINCT_WORDS = 5;
 
@@ -13,7 +13,7 @@ export function normalizeBookmarkText(text: string): string {
 /** Return the first occurrence, matching Reader's deliberately conservative resume. */
 export function findBookmark(text: string, bookmark: string): number | undefined {
   const wanted = normalizeBookmarkText(bookmark).trim();
-  if (!wanted || wanted.length > MAX_LENGTH) return undefined;
+  if (!wanted || wanted.length > MAX_BOOKMARK_LENGTH) return undefined;
   const index = normalizeBookmarkText(text).indexOf(wanted);
   return index < 0 ? undefined : index;
 }
@@ -35,10 +35,10 @@ export function bookmarkAt(text: string, offset: number): string {
   for (let count = 0; count < MAX_WORDS && cursor < text.length; count++) {
     const space = text.indexOf(' ', cursor);
     const end = space < 0 ? text.length : space;
-    if (end - start > MAX_LENGTH) break;
+    if (end - start > MAX_BOOKMARK_LENGTH) break;
     marker = text.slice(start, end);
     cursor = end + 1;
     if (count >= MIN_DISTINCT_WORDS - 1 && text.indexOf(marker) === text.lastIndexOf(marker)) break;
   }
-  return marker || text.slice(start, start + MAX_LENGTH).trim().replace(/[\uD800-\uDBFF]$/u, '');
+  return marker || text.slice(start, start + MAX_BOOKMARK_LENGTH).trim().replace(/[\uD800-\uDBFF]$/u, '');
 }

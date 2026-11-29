@@ -1,13 +1,12 @@
+import { articleIdentityUrl } from './platform/urls.ts';
+import { assertContentSize, assertBoundedTree, MAX_CONTENT_BYTES } from './platform/limits.ts';
+
 export type FeedEntry = { url: string; title: string; published?: string; text: string };
 export type ParsedFeed = { title: string; entries: FeedEntry[] };
 
 /** Shared HTTP identity: keep query strings, discard fragments, reject credentials. */
 export function feedUrl(input: string, base?: string): string {
-  const url = new URL(input.trim(), base);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
-    throw new Error('An HTTP(S) URL without credentials is required.');
-  url.hash = '';
-  return url.href;
+  return articleIdentityUrl(input, base);
 }
 
 const child = (element: Element, name: string): Element | undefined =>
@@ -17,18 +16,11 @@ const clean = (value: string): string => value.replace(/\s+/gu, ' ').trim().slic
 
 /** Bounded, inert RSS/Atom parsing. Entries are occurrences; the refresh window precedes dedup. */
 export function parseFeed(xml: string, source: string): ParsedFeed {
-  if (xml.length > 2_000_000 || new TextEncoder().encode(xml).length > 2_000_000)
-    throw new Error('Feed is too large.');
+  assertContentSize(xml, 'Feed is too large.');
   if (/<!DOCTYPE|<!ENTITY/iu.test(xml)) throw new Error('DTD and entity feeds are not supported.');
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('Invalid XML feed.');
-  const stack = [{ node: doc.documentElement as Node, depth: 0 }];
-  let nodes = 0;
-  while (stack.length) {
-    const { node, depth } = stack.pop()!;
-    if (++nodes > 20_000 || depth > 64) throw new Error('Feed XML is too complex.');
-    for (let child = node.lastChild; child; child = child.previousSibling) stack.push({ node: child, depth: depth + 1 });
-  }
+  assertBoundedTree(doc.documentElement, 'Feed XML is too complex.');
   const root = doc.documentElement;
   const atom = root.localName === 'feed';
   const channel = atom ? root : root.localName === 'rss' ? child(root, 'channel') : undefined;
@@ -43,7 +35,7 @@ export function parseFeed(xml: string, source: string): ParsedFeed {
       const content = atom ? child(entry, 'content') ?? child(entry, 'summary')
         : child(entry, 'encoded') ?? child(entry, 'description');
       const raw = content?.textContent ?? '';
-      if (raw.length > 2_000_000) continue;
+      if (raw.length > MAX_CONTENT_BYTES) continue;
       // Feed text is displayed as literal text, never interpreted as publisher HTML/Markdown.
       const text = content?.getAttribute('type') === 'xhtml' ? content.textContent ?? '' : raw;
       const date = Date.parse(value(entry, atom ? 'published' : 'pubDate') || value(entry, 'updated'));
@@ -71,9 +63,10 @@ export function recentEntries(feed: ParsedFeed, now: Date): FeedEntry[] {
 /** Never allow publisher input to become executable Obsidian syntax or YAML. */
 export function safeFeedText(input: string): string {
   if (!input) return '';
-  if (input.length > 2_000_000) throw new Error('Entry text is too large.');
+  assertContentSize(input, 'Entry text is too large.');
   const html = document.createElement('template');
   html.innerHTML = input;
+  assertBoundedTree(html.content, 'Entry text is too complex.', { includeTemplates: true });
   for (const node of html.content.querySelectorAll('script,style,iframe,object,embed,form,svg,math,template,noscript,[hidden],[aria-hidden="true"]')) node.remove();
   const plain = (html.content.textContent ?? '').replace(/\r\n?/gu, '\n').trim();
   if (plain.length > 200_000) throw new Error('Entry text is too large.');

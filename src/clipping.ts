@@ -1,4 +1,6 @@
-import { stringify } from 'yaml';
+import { createFrontmatter, reservedProperty } from './platform/note/frontmatter.ts';
+import { freeNotePath, sanitizeNoteName } from './platform/note/filenames.ts';
+import { errorMessage } from './platform/async.ts';
 import { clippingParagraphs, normalizeSelectionText } from './clipping-selection.ts';
 import type { ClippingSelection } from './clipping-selection.ts';
 
@@ -20,9 +22,9 @@ export interface ClippingStore<F extends ClippingFile> {
 export type ClippingResult<F> = { outcome: 'complete' | 'incomplete' | 'uncertain'; file?: F; sourceAnchored: boolean; message?: string };
 
 export function clippingName(text: string): string {
-  const name = normalizeSelectionText(text).split(' ').slice(0, 8).join(' ')
-    .replace(/[\\/:*?"<>|\[\]#^\p{Cc}]/gu, '').replace(/^[. ]+|[. ]+$/gu, '').slice(0, 80).replace(/[. ]+$/u, '') || 'Clipping';
-  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name) ? `Clipping ${name}` : name;
+  return sanitizeNoteName(normalizeSelectionText(text).split(' ').slice(0, 8).join(' '), {
+    maxLength: 80, fallback: 'Clipping', replacement: '', forbidden: /[\\/:*?"<>|\[\]#^\p{Cc}]/gu,
+  });
 }
 
 /** Shared create-only operation. Writes are never rolled back or blindly retried after uncertainty. */
@@ -34,7 +36,7 @@ export async function keepClipping<F extends ClippingFile>(selection: ClippingSe
   let writeStarted = false;
   try {
     store.check();
-    if (!binding.property || binding.property === 'origin' || ['__proto__', 'constructor', 'prototype'].includes(binding.property)
+    if (!binding.property || binding.property === 'origin' || reservedProperty(binding.property)
       || !binding.className.trim()) throw new Error('Invalid clipping Fileclass binding.');
     const paragraph = clippingParagraphs(selection.snapshot).find(p => p.from === selection.paragraphFrom && p.to === selection.paragraphTo);
     if (!paragraph || !selection.text.trim() || !selection.markdown.trim()) throw new Error('The selection is not a supported source paragraph.');
@@ -57,13 +59,9 @@ export async function keepClipping<F extends ClippingFile>(selection: ClippingSe
     await store.retainSource();
     store.check();
     const base = clippingName(selection.text);
-    let path = store.destinationPath(base);
-    for (let suffix = 2; store.occupied(path); suffix++) {
-      if (suffix > 1000) throw new Error('Too many occupied clipping filenames.');
-      path = store.destinationPath(`${base} ${suffix}`);
-    }
+    const path = freeNotePath(base, name => store.destinationPath(name), path => store.occupied(path));
     const origin = store.origin(id, path);
-    const initial = `---\n${stringify({ [binding.property]: binding.className, origin })}---\n\n${selection.markdown.split(/\r?\n/u).map(line => `> ${line}`).join('\n')}\n`;
+    const initial = `${createFrontmatter({ [binding.property]: binding.className, origin })}\n${selection.markdown.split(/\r?\n/u).map(line => `> ${line}`).join('\n')}\n`;
     store.check();
     file = await store.create(path, initial);
     store.check();
@@ -78,6 +76,6 @@ export async function keepClipping<F extends ClippingFile>(selection: ClippingSe
   } catch (error) {
     if (!writeStarted) throw error;
     return { outcome: 'uncertain', file, sourceAnchored,
-      message: `${error instanceof Error ? error.message : String(error)} Any successful source or destination writes were kept. Inspect them before capturing again.` };
+      message: `${errorMessage(error)} Any successful source or destination writes were kept. Inspect them before capturing again.` };
   }
 }
