@@ -29,7 +29,7 @@ See the [state-management contract and verification limits](specs/features/state
 - [Separate module specs](specs/README.md).
 - [Approved supplied schemas](docs/planning/supplied-schemas.md) and [original schema checks](docs/development/schema-checks.md).
 - [Build, isolated sandbox, and native-host evidence](docs/development/sandbox.md).
-- [Reader view options for desktop, iPad, iPhone, and Boox](docs/research/261125-reader-view-options.md) — recommendation awaiting approval.
+- [Native reading slice and verification limits](docs/development/native-reading-slice.md); the earlier [view options](docs/research/261125-reader-view-options.md) predate the chosen vertical screenful interaction.
 - [Open design seams and proposed Wayfinder frontier](docs/planning/open-seams.md).
 - [Reader preservation audit](docs/research/261124-reader-preservation-audit.md).
 - [Mega course synthesis](docs/research/261124-mega-practices-draft.md).
@@ -44,7 +44,7 @@ npm run sandbox:open
 ```
 
 Requires Node 22.18+ and Obsidian. The test vault, separate app profile, vendor artifacts, and evidence stay under `.sandbox/` inside this repository.
-Only trust the authored synthetic fixture; no personal-vault installation or migration is part of this setup.
+Only trust the authored synthetic fixture; no personal-vault installation or migration is part of this setup. For the combined reading, state, and capture build, use this integration worktree's `.sandbox/` vault, not another feature branch's sandbox.
 See the [sandbox guide](docs/development/sandbox.md) before native-host checks or plugin updates.
 
 ## How to read the specs
