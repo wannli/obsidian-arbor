@@ -225,7 +225,7 @@ test('legacy article retention is invoked before saving a clipping', async () =>
 
 test('required Select uses note-specific choices and validated writes, with verified readback', async () => {
   const f = fixture({ required: true }); f.commands[0].callback(); await settle();
-  assert.equal(f.files.size, 2); assert.equal(Modal.latest.title, 'Complete clipping');
+  assert.equal(f.files.size, 2); assert.equal(Modal.latest.title, 'Complete required fields');
   const row = Setting.rows.find(row => row.name === 'topic');
   assert.deepEqual(row.dropdown.options, { '': 'Choose…', 1: 'One', 2: 'Two' });
   row.change('2'); await row.buttons[0].click(); await settle();

@@ -1,6 +1,6 @@
 import { bookmarkAt, findBookmark } from './bookmark.ts';
 
-const EXCLUDED = '.metadata-container, .frontmatter, .internal-embed, .markdown-embed, button, script, style, [aria-hidden="true"]';
+const EXCLUDED = '.metadata-container, .frontmatter, .internal-embed, .markdown-embed, .arbor-note-pills, button, script, style, [aria-hidden="true"]';
 const BLOCK = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th';
 interface Point { node: Text; offset: number }
 

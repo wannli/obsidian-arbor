@@ -9,9 +9,10 @@ interface Section { element: HTMLElement; context: MarkdownPostProcessorContext 
 
 /** Native entry points only collect context; both modes use keepClipping and the same Fileclass provider. */
 export function registerClipping(plugin: Plugin, getFileclass: () => unknown, getClass: () => string,
-  articleClass: () => string, retain: (file: TFile) => Promise<void>, signal: AbortSignal): void {
+  articleClass: () => string, retain: (file: TFile) => Promise<void>, signal: AbortSignal,
+  linking?: { open(source: TFile, selection: ClippingSelection, guard: () => void): void }): void {
   const sections = new Set<Section>();
-  const controls = new Map<MarkdownView, HTMLElement>();
+  const controls = new Map<MarkdownView, HTMLElement[]>();
   const attempted = new WeakMap<TFile, Set<string>>();
   let busy = false;
   const collect = (view: MarkdownView): ClippingSelection => {
@@ -26,7 +27,7 @@ export function registerClipping(plugin: Plugin, getFileclass: () => unknown, ge
     if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) throw new Error('Select a passage first.');
     const original = selection.getRangeAt(0);
     if (!root.contains(original.commonAncestorContainer)) throw new Error('Select a passage in the current note.');
-    const unsupported = 'img, input, button, .internal-embed, .math, .footnote-ref, hr';
+    const unsupported = 'img, input, button, .arbor-note-pills, .internal-embed, .math, .footnote-ref, hr';
     const reject = () => new Error('Select text within ordinary prose paragraphs. Embedded and generated content is not supported.');
     if (original.cloneContents().querySelector(unsupported)) throw reject();
     // Browser paragraph selection may use the parent element's child offsets, or
@@ -157,6 +158,15 @@ export function registerClipping(plugin: Plugin, getFileclass: () => unknown, ge
     } catch (error) { new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`, 10000); }
     finally { busy = false; }
   };
+  const link = (view: MarkdownView, selection = collect(view)) => {
+    const source = view.file;
+    if (!source || !linking || signal.aborted) return;
+    linking.open(source, selection, () => {
+      if (signal.aborted || view.file !== source || plugin.app.vault.getFileByPath(source.path) !== source
+        || (view.getMode() === 'source' && view.editor.getValue() !== selection.snapshot))
+        throw new Error('The source selection or buffer changed. Any created destination was kept. Select again.');
+    });
+  };
   const capture = (view: MarkdownView) => {
     try { const selection = collect(view); void run(view, selection); }
     catch (error) { new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`); }
@@ -172,11 +182,17 @@ export function registerClipping(plugin: Plugin, getFileclass: () => unknown, ge
     const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
     if (view) capture(view); else new Notice('Open a Markdown note and select a passage first.');
   } });
+  if (linking) plugin.addCommand({ id: 'link-or-create-note', name: 'Link or create note…', callback: () => {
+    const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
+    try { if (view) link(view); else new Notice('Open a Markdown note and select a passage first.'); }
+    catch (error) { new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`); }
+  } });
   plugin.registerEvent(plugin.app.workspace.on('editor-menu', (menu, _editor, info) => {
     if (!(info instanceof MarkdownView) || info.getMode() !== 'source') return;
     let selection: ClippingSelection;
     try { selection = collect(info); } catch { return; }
     menu.addItem(item => item.setTitle('Keep clipping').setIcon('scissors').onClick(() => { void run(info, selection); }));
+    if (linking) menu.addItem(item => item.setTitle('Link or create note…').setIcon('link').onClick(() => link(info, selection)));
   }));
   const refresh = () => {
     const live = new Set<MarkdownView>();
@@ -187,10 +203,18 @@ export function registerClipping(plugin: Plugin, getFileclass: () => unknown, ge
       if (!controls.has(view)) {
         const action = view.addAction('scissors', 'Keep clipping', () => capture(view));
         plugin.registerDomEvent(action, 'mousedown', event => event.preventDefault());
-        controls.set(view, action);
+        const actions = [action];
+        if (linking) {
+          const linkAction = view.addAction('link', 'Link or create note…', () => {
+            try { link(view); } catch (error) { new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`); }
+          });
+          plugin.registerDomEvent(linkAction, 'mousedown', event => event.preventDefault());
+          actions.push(linkAction);
+        }
+        controls.set(view, actions);
       }
     });
-    for (const [view, action] of controls) if (!live.has(view)) { action.remove(); controls.delete(view); }
+    for (const [view, actions] of controls) if (!live.has(view)) { actions.forEach(action => action.remove()); controls.delete(view); }
   };
   plugin.registerEvent(plugin.app.workspace.on('layout-change', refresh));
   plugin.app.workspace.onLayoutReady(() => {
@@ -201,5 +225,5 @@ export function registerClipping(plugin: Plugin, getFileclass: () => unknown, ge
       if (leaf.view instanceof MarkdownView && leaf.view.getMode() === 'preview') leaf.view.previewMode.rerender(true);
     });
   });
-  plugin.register(() => { for (const action of controls.values()) action.remove(); controls.clear(); sections.clear(); });
+  plugin.register(() => { for (const actions of controls.values()) actions.forEach(action => action.remove()); controls.clear(); sections.clear(); });
 }

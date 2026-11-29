@@ -17,6 +17,8 @@ export interface ClippingHighlight {
   textFrom: number;
   textTo: number;
   paths: string[];
+  /** Notes are presented after the final paragraph of their full passage. */
+  pillPaths?: string[];
 }
 
 /** The first top-level quotation is the snapshot. Personal prose and later quotations are not indexed. */
@@ -85,13 +87,16 @@ export function clippingHighlights(snapshot: string, clippings: readonly Clippin
       const from = paragraph.from + projection.starts[textFrom], to = paragraph.from + projection.ends[textTo - 1];
       if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from) break;
       matches.push({ from, to, paragraphFrom: paragraph.from, paragraphTo: paragraph.to,
-        paragraphText: projection.text, textFrom, textTo, paths: [clipping.path] });
+        paragraphText: projection.text, textFrom, textTo, paths: [clipping.path], pillPaths: part === quotes.length - 1 ? [clipping.path] : [] });
     }
     // A changed or unsupported middle/end paragraph invalidates the entire derived passage.
     if (matches.length !== quotes.length) continue;
     for (const match of matches) {
       const key = `${match.from}:${match.to}`, existing = result.get(key);
-      if (existing) { if (!existing.paths.includes(clipping.path)) existing.paths.push(clipping.path); }
+      if (existing) {
+        if (!existing.paths.includes(clipping.path)) existing.paths.push(clipping.path);
+        for (const path of match.pillPaths ?? []) if (!existing.pillPaths?.includes(path)) existing.pillPaths = [...(existing.pillPaths ?? []), path];
+      }
       else result.set(key, match);
     }
   }

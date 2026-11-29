@@ -2,6 +2,8 @@ import { MarkdownRenderChild, MarkdownView, Notice, SuggestModal, editorInfoFiel
 import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
 import { ClippingHighlightIndex } from './clipping-highlight-index.ts';
 import { clippingHighlights } from './clipping-highlights.ts';
+import { renderNotePills, notePillCss } from './note-pills.ts';
+import type { NotePillProvider } from './note-pills.ts';
 import { clippingEditorExtension } from './clipping-highlight-editor.ts';
 import { clippingPreviewCss, decorateClippingParagraph, hasClippingSelection, sameClippingParagraphText } from './clipping-highlight-preview.ts';
 
@@ -22,7 +24,7 @@ function sameClippingSource(previous: string, next: string): boolean {
 
 /** Compose a read-only reverse index with the two native presentation adapters. */
 export function registerClippingHighlights(plugin: Plugin, getFileclass: () => unknown, getClass: () => string,
-  signal: AbortSignal): { refresh(): void; dispose(): void } {
+  signal: AbortSignal, edit?: (path: string) => void): { refresh(): void; dispose(): void } {
   const index = new ClippingHighlightIndex(plugin.app, getFileclass, getClass, signal);
   const sections = new Set<Section>();
   const editorSubscribers = new Set<() => void>();
@@ -65,6 +67,14 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
       pickers.add(picker); picker.closed = () => pickers.delete(picker); picker.open();
     } else new Notice('No matching clipping is available.');
   };
+  const pills: NotePillProvider | undefined = edit ? {
+    note: path => index.presentation(path), edit,
+    open: (path, newTab) => {
+      const file = index.destination(path);
+      if (!valid() || !file) { if (valid()) new Notice('This saved note link changed. Refresh the passage.'); return; }
+      void plugin.app.workspace.getLeaf(newTab).openFile(file).catch(error => { if (valid()) new Notice(`Arbor: ${String(error)}`); });
+    },
+  } : undefined;
   const pickers = new Set<ClippingPicker>();
   const paint = async (section: Section) => {
     const turn = ++section.turn;
@@ -86,7 +96,7 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
       const to = lines.slice(0, info.lineEnd + 1).reduce((sum, line) => sum + line.length + 1, 0);
       if (!derived.has(section.context.sourcePath)) derived.set(section.context.sourcePath, clippingHighlights(content, references));
       const ranges = derived.get(section.context.sourcePath)!.filter(range => range.paragraphFrom >= from && range.paragraphTo <= to);
-      const paragraphs = [...section.element.querySelectorAll<HTMLElement>('p')];
+      const paragraphs = [...section.element.querySelectorAll<HTMLElement>('p')].filter(paragraph => !paragraph.closest('blockquote, li, .footnotes, .footnote'));
       if (section.element.matches('p')) paragraphs.unshift(section.element);
       // Equal paragraphs within one rendered section cannot establish which occurrence owns a DOM node.
       for (const paragraph of paragraphs) {
@@ -94,6 +104,11 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
         const matches = ranges.filter(range => sameClippingParagraphText(paragraph.textContent, range.paragraphText));
         if (new Set(matches.map(range => range.paragraphFrom)).size !== 1) continue;
         section.clean.push(decorateClippingParagraph(paragraph, matches, open));
+        if (pills) {
+          const paths = [...new Set(matches.flatMap(match => match.pillPaths ?? []))];
+          const element = renderNotePills(paragraph.ownerDocument, paths, pills);
+          if (element.childElementCount) { paragraph.after(element); section.clean.push(() => element.remove()); }
+        }
       }
     } catch { /* Stale/missing source contexts have no indicators; never recover by global text search. */ }
   };
@@ -150,7 +165,7 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
   };
   const installDocument = (doc: Document) => {
     if (documents.has(doc)) return;
-    const style = doc.createElement('style'); style.dataset.arborClippingHighlights = ''; style.textContent = clippingPreviewCss; doc.head.appendChild(style);
+    const style = doc.createElement('style'); style.dataset.arborClippingHighlights = ''; style.textContent = clippingPreviewCss + notePillCss; doc.head.appendChild(style);
     let wasSelecting = !!doc.getSelection() && !doc.getSelection()!.isCollapsed;
     const selected = () => {
       const selecting = !!doc.getSelection() && !doc.getSelection()!.isCollapsed;
@@ -164,7 +179,7 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
   };
   plugin.registerEditorExtension(clippingEditorExtension({
     path: state => state.field(editorInfoField, false)?.file?.path,
-    ranges: (path, content) => valid() ? clippingHighlights(content, index.forSource(path)) : [], open,
+    ranges: (path, content) => valid() ? clippingHighlights(content, index.forSource(path)) : [], open, pills,
     subscribe: update => { editorSubscribers.add(update); return () => editorSubscribers.delete(update); },
   }));
   plugin.registerMarkdownPostProcessor((element, context) => {

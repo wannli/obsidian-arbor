@@ -1,10 +1,10 @@
-import { Modal, Setting } from 'obsidian';
+import { MarkdownView, Modal, Setting } from 'obsidian';
 import type { App, TFile } from 'obsidian';
 import { readFileclassConfiguration } from './schema-loading.ts';
 
-interface Field { name: string; id: string; type: string; path: string; options?: { required?: boolean | string } }
-interface Schema { fields: Field[] }
-interface FieldInfo { name: string; owner: string; type: string; path: string; isRoot: boolean }
+export interface Field { name: string; id: string; type: string; path: string; options?: { required?: boolean | string; baseFile?: string; viewName?: string; [key: string]: unknown } }
+export interface Schema { fields: Field[] }
+export interface FieldInfo { name: string; owner: string; type: string; path: string; isRoot: boolean }
 interface Api {
   getSchema(name: string): Promise<Schema | null>;
   explain(path: string): Promise<{ fileClasses: string[] } | null>;
@@ -16,6 +16,17 @@ interface Api {
 }
 const missing = (value: unknown): boolean => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
 const pause = () => new Promise(resolve => setTimeout(resolve, 50));
+
+/** Do not let a YAML operation overwrite an unsaved native editor buffer. */
+export async function assertSavedBuffers(app: App, file: TFile): Promise<void> {
+  const saved = await app.vault.read(file);
+  let dirty = false;
+  app.workspace.iterateAllLeaves?.(leaf => {
+    if (leaf.view instanceof MarkdownView && leaf.view.file === file && leaf.view.getMode() === 'source'
+      && leaf.view.editor.getValue() !== saved) dirty = true;
+  });
+  if (dirty) throw new Error('Unsaved edits are open for this note. Let them save, then reopen this action.');
+}
 
 /** Pins plugin/API/config identity; all inspection calls are bounded, writes are never retried. */
 export async function clippingFileclass(app: App, getPlugin: () => unknown, className: string, signal: AbortSignal) {
@@ -79,7 +90,7 @@ export async function clippingFileclass(app: App, getPlugin: () => unknown, clas
     return result;
   };
   return {
-    bindingProperty, check, verify,
+    bindingProperty, check, verify, inspect, read, api, target, required,
     isMember: async (file: TFile, name: string): Promise<boolean> => {
       const explanation = await inspect(file, path => api.explain(path));
       if (explanation === null) return false;
@@ -100,8 +111,9 @@ export async function clippingFileclass(app: App, getPlugin: () => unknown, clas
             const effective = await inspect(file, path => api.getFields(path));
             if (effective.filter(field => field.name === info.name).length !== 1)
               throw new Error('This field name is ambiguous. Complete it in Fileclass.');
+            await assertSavedBuffers(app, file);
             const path = target(file);
-            const result = await api.setValue(path, info.name, value);
+            const result = await read(() => api.setValue(path, info.name, value));
             // A rejected write may still have succeeded; never automatically resubmit it.
             if (!result.ok) throw new Error(result.message ?? 'Fileclass did not confirm the write.');
             target(file);
@@ -136,7 +148,7 @@ class RequiredClippingModal extends Modal {
     private readonly finish: (complete: boolean) => void) { super(app); }
   onOpen(): void { void this.render(); }
   private async render(): Promise<void> {
-    this.setTitle('Complete clipping');
+    this.setTitle('Complete required fields');
     this.contentEl.empty();
     this.contentEl.createEl('p', { text: `${this.file.path} is saved. Closing keeps the note and all saved values.` });
     const errorEl = this.contentEl.createEl('p', { attr: { role: 'status' } });
@@ -153,6 +165,9 @@ class RequiredClippingModal extends Modal {
         let draft: unknown = '';
         const choices = ['Select', 'Cycle', 'File', 'Multi', 'MultiFile'].includes(info.type) ? await this.provider.choices(info) : [];
         if (this.closed) return;
+        if (['File', 'MultiFile'].includes(info.type)) {
+          setting.setDesc('Fileclass choices may fall back to all files. Filtering and target membership are not verified. Check the destination before saving.');
+        }
         if (['Select', 'Cycle', 'File'].includes(info.type)) {
           setting.addDropdown(dropdown => {
             dropdown.addOption('', 'Choose…');

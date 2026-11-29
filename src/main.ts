@@ -1,6 +1,7 @@
 import { MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder, getFrontMatterInfo, parseYaml, requestUrl } from 'obsidian';
 import { registerClipping } from './clipping-host.ts';
 import { registerClippingHighlights } from './clipping-highlight-host.ts';
+import { TypedNoteUI } from './typed-note-ui.ts';
 import type { App, TFile, WorkspaceLeaf } from 'obsidian';
 import { registerArticleCapture } from './article-capture-command.ts';
 import { registerArticleExtraction } from './article-extraction-command.ts';
@@ -35,6 +36,7 @@ export default class ArborPlugin extends Plugin {
 
   articleClass = 'article';
   clippingClass = 'clipping';
+  linkPassageByDefault = true;
   readonly queues = createReadingQueues(this.app, () => this.getFileclass(), () => this.articleClass);
   private readonly feeds = new FeedHost(this.app, () => this.getFileclass(), () => this.articleClass,
     async (url) => { const result = await requestUrl({ url, headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' }, throw: false });
@@ -45,6 +47,7 @@ export default class ArborPlugin extends Plugin {
     const saved: unknown = await this.loadData();
     if (this.lifetime.signal.aborted) return;
     if (saved && typeof saved === 'object') {
+      if ('linkPassageByDefault' in saved && typeof saved.linkPassageByDefault === 'boolean') this.linkPassageByDefault = saved.linkPassageByDefault;
       if ('clippingClass' in saved && typeof saved.clippingClass === 'string' && saved.clippingClass.trim()) this.clippingClass = saved.clippingClass.trim();
       if ('articleClass' in saved && typeof saved.articleClass === 'string' && saved.articleClass.trim()) {
         this.articleClass = saved.articleClass.trim();
@@ -71,14 +74,15 @@ export default class ArborPlugin extends Plugin {
       void this.extractPending(file, false);
     } });
     registerArticleExtraction(this, this.getFileclass, () => this.articleClass);
-    this.clippingHighlights = registerClippingHighlights(this, this.getFileclass, () => this.clippingClass, this.lifetime.signal);
+    const notes = new TypedNoteUI(this.app, this.getFileclass, () => this.clippingClass, this.lifetime.signal, () => this.clippingHighlights?.refresh());
+    this.clippingHighlights = registerClippingHighlights(this, this.getFileclass, () => this.clippingClass, this.lifetime.signal, path => { void notes.edit(path); });
     registerClipping(this, this.getFileclass, () => this.clippingClass, () => this.articleClass, async file => {
       const info = getFrontMatterInfo(await this.app.vault.read(file));
       const properties = info.exists ? parseYaml(info.frontmatter) : {};
       if (properties?.reading !== 'stream') return;
       const result = await this.queues.move(file.path, 'later');
       if (result.outcome !== 'saved') throw new Error(`Stream retention was not confirmed: ${result.message}`);
-    }, this.lifetime.signal);
+    }, this.lifetime.signal, { open: (source, selection, guard) => { void notes.link(source, selection, guard, this.linkPassageByDefault); } });
     this.addCommand({ id: 'add-feed', name: 'Add feed subscription', callback: () => new AddFeedModal(this.app, this.feeds).open() });
     this.addCommand({ id: 'refresh-feeds', name: 'Refresh feeds', callback: () => { void this.refreshFeeds(); } });
     this.addCommand({ id: 'open-reading-queues' , name: 'Open reading queues', callback: async () => {
@@ -163,6 +167,11 @@ export default class ArborPlugin extends Plugin {
     if (!result || this.lifetime.signal.aborted) return;
     if (!automatic || ['complete', 'failed', 'uncertain'].includes(result.outcome))
       new Notice(`Arbor: ${file.path} — ${result.outcome}${'reason' in result ? `: ${result.reason}` : ''}`);
+  }
+
+  setLinkPassageByDefault(value: boolean): Promise<void> {
+    this.linkPassageByDefault = value;
+    return this.saveSettings({ linkPassageByDefault: value });
   }
 
   private saveSettings(patch: Record<string, unknown>): Promise<void> {
@@ -366,15 +375,17 @@ class ArborSettings extends PluginSettingTab {
     let description: string;
     try {
       const config = this.arbor.configuration();
-      description = `Create article.md, feed.md, and clipping.md in ${config.folder}/. Existing paths stay untouched. Fileclass binding property: ${config.bindingProperty}.`;
+      description = `Create twelve supplied schemas (article, feed, clipping and nine minimal semantic types) in ${config.folder}/. Existing paths stay untouched. Fileclass binding property: ${config.bindingProperty}.`;
     } catch (error) { description = error instanceof Error ? error.message : String(error); }
+    new Setting(containerEl).setName('Link passages by default').setDesc('Initial source-link choice for Link or create note. Each operation can override it; existing destinations remain unchanged.')
+      .addToggle(toggle => toggle.setValue(this.arbor.linkPassageByDefault).onChange(value => this.arbor.setLinkPassageByDefault(value)));
     new Setting(containerEl).setName('Load Fileclass schemas').setDesc(description)
       .addButton((button) => button.setButtonText('Load').setTooltip('Load supplied Fileclass schemas').setCta().onClick(async () => {
         button.setDisabled(true);
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons work in both reading and editing modes on each article. Save URL to Inbox and the external-link context menu save automatically named articles, then attempt extraction online. Empty pending articles are also extracted when opened; Extract current article starts the same operation explicitly. Existing URL matches stay unchanged. Native reading saves text-anchor bookmarks and a dog-ear return pointer. Use Return to dog-ear to resume, or obsidian://arbor?vault=VAULT&view=dog-ear with the vault name URL-encoded. Keep clipping saves a supported single-paragraph selection from reading mode or the editor as an independent typed note. Feed expiry/deletion and link-or-create are not implemented yet.' });
+    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons work in both reading and editing modes on each article. Save URL to Inbox and the external-link context menu save automatically named articles, then attempt extraction online. Empty pending articles are also extracted when opened; Extract current article starts the same operation explicitly. Existing URL matches stay unchanged. Native reading saves text-anchor bookmarks and a dog-ear return pointer. Use Return to dog-ear to resume, or obsidian://arbor?vault=VAULT&view=dog-ear with the vault name URL-encoded. Keep clipping saves a supported prose passage from reading mode or the editor as an independent typed note. Link or create note finds typed destinations by name or alias or explicitly creates one. Passage pills show saved note-owned relationships and contextual editing. Feed expiry/deletion is not implemented yet.' });
   }
 }
 
