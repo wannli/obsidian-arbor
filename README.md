@@ -8,6 +8,7 @@ Project and repository name: `obsidian-arbor`. Arbor is a fresh design informed 
 
 The first development plugin slice is implemented: a native shell and explicit supplied-schema loading, verified in desktop Obsidian using a repository-owned synthetic vault.
 The `dev` branch integrates native-reading controls, reading queues, RSS/Atom subscriptions and explicit refresh, offline URL saving, automatic extraction after saving or opening an empty pending article, and explicit extraction commands. These are initial development slices, not a production-ready Reader replacement. Replacing existing article bodies, retrying failed extractions, feed expiry/deletion, durable reading position, and marking remain unimplemented. See each feature spec for verification limits.
+The `feat/marking` branch adds an initial **Keep clipping** action for reading mode and the editor. It supports single prose paragraphs, independent quotation notes, native provenance, and Fileclass required-field completion. Automated checks cover the shared operation and simulated native entry points; this branch has not been installed or exercised in desktop Obsidian. See the [clipping implementation and limits](specs/features/marking.md#initial-clipping-implementation).
 The repository is private. Existing Reader and ω installations and personal-vault data remain untouched.
 
 ## Reading queues

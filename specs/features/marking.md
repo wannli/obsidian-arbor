@@ -82,3 +82,62 @@ See [shared marking and write outcomes](../../docs/planning/open-seams.md#shared
 Creation type eligibility, Fileclass defaults, initial body policy for non-clippings, external editor entry points, source selection support,
 deduplication limits, and retry semantics need precise contracts.
 Do not inherit Reader's bounded-scan blocking policy or paragraph-only selection limit without reviewing their fit.
+
+## Initial clipping implementation
+
+The user selected clipping first, with both reading-mode and editor entry points, in the `feat/marking` worktree.
+This implements a bounded first slice, not the whole Mark flow or a permanent paragraph-only contract.
+
+### Use and supported selections
+
+Select a passage, then use **Arbor: Keep clipping** or the scissors action in the Markdown view header.
+The editor context menu also offers **Keep clipping** for supported selections.
+The action works in ordinary Markdown notes as well as articles.
+Configure the clipping class in Arbor settings; its default is lowercase `clipping`.
+No name or type prompt interrupts the default capture.
+
+The current adapter supports one top-level prose paragraph.
+It supports ordinary text, emphasis, strong text, strikethrough, inline code, and explicit HTTP(S)/mailto Markdown links.
+Reading mode requires a current public section context and exact agreement between the rendered paragraph and its Markdown projection.
+DOM offsets distinguish repeated words. Partial formatted selections retain their enclosing formatting in the quotation.
+Editor selections use exact Markdown offsets and must include complete formatting delimiters.
+
+Lists, tables, blockquotes, cross-paragraph selections, embeds, HTML, math, comments, native links, relative links, and reference links are unsupported in this slice.
+Stale or unsupported selections fail without a source or destination write.
+These limits avoid guessing provenance or silently losing formatting; they do not settle broader selection support.
+
+### File effects and outcomes
+
+1. Inspect Fileclass and the configured clipping schema before writing.
+2. Compare the saved source against the captured snapshot in `vault.process`.
+3. Reuse a unique native paragraph ID, or append a generated ID without replacing the selected words.
+4. Verify source readback. For recognised articles, preserve the legacy Stream-to-Later retention effect before destination creation.
+5. Create a quotation note in Obsidian's configured new-note location, with Fileclass binding and `origin`.
+6. Use passage-opening words for its filename; suffix occupied names without overwriting them.
+7. Verify saved bytes, Fileclass recognition, and origin resolution using the created file's current identity and path.
+8. Request missing required values, then recheck recognition and provenance after completion closes.
+
+The form uses note-specific Fileclass choices, validated setters, and field readback.
+Supported root fields include Input, Date, Number, Boolean, Select, Cycle, File, Multi, MultiFile, and MultiInput.
+Nested or unsupported fields remain visible with instructions to complete them in Fileclass.
+Arbor does not infer schema defaults or choose a first option as a default.
+
+Closing completion retains the note and saved values and reports incomplete creation.
+No `incomplete` property, rollback, deletion, or automatic duplicate retry is added.
+A failed field write disables further submissions in that form because the write may have succeeded.
+Source anchoring or retention can succeed before destination creation fails; those effects are kept and reported.
+Moves retain file identity. A broken relative origin after a destination move prevents a complete outcome.
+
+Repeat attempts for the same paragraph/quotation are blocked within the current plugin session, including uncertain attempts.
+This is not durable deduplication or a cross-device uniqueness guarantee.
+There is no vault-wide clipping scan, quotation synchronization, optional source-link insertion, or link-or-create picker.
+
+### Verification and remaining proof
+
+`tests/clipping.test.mjs` covers selection mapping and shared save outcomes.
+`tests/clipping-host.test.mjs` exercises both entry points and required-field completion with simulated Obsidian/Fileclass APIs and DOM ranges.
+These tests do not certify actual Obsidian behavior or Automatic Note Mover event ordering.
+
+Native desktop selection, command-palette selection lifetime, header focus, source-save synchronization, real Fileclass forms, and mover behavior still need sandbox checks.
+Touch selection, narrow layouts, popouts, and physical iPad/iPhone/Boox remain unverified.
+The feature worktree must not generate or update the sandbox. Integrate into `dev` in the main worktree before native-host verification.
