@@ -38,7 +38,7 @@ const settle = async () => {
   for (let i = 0; i < 30; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-function fixture({ mode = 'source', required = false, stream = false } = {}) {
+function fixture({ mode = 'source', required = false, stream = false, linking } = {}) {
   Notice.messages = [];
   Setting.rows = [];
   const dom = new JSDOM('<div id="preview"><p>Before <strong>rich words</strong> after.</p></div>');
@@ -136,6 +136,7 @@ function fixture({ mode = 'source', required = false, stream = false } = {}) {
           `[[${file.path.replace(/\.md$/u, '')}${subpath}]]`,
       },
       vault: {
+        getFileByPath: (path) => files.get(path) ?? null,
         getAbstractFileByPath: (path) =>
           path === '' ? root : path === 'Notes' ? folder : files.get(path),
         read: async (file) => file.content,
@@ -169,6 +170,7 @@ function fixture({ mode = 'source', required = false, stream = false } = {}) {
       retained.push(file);
     },
     controller.signal,
+    linking,
   );
   const context = {
     sourcePath: source.path,
@@ -207,6 +209,51 @@ function fixture({ mode = 'source', required = false, stream = false } = {}) {
     postprocess: (element, context) => postprocess(element, context),
   };
 }
+
+test('link-or-create collects the same supported selections in reading/editor commands and guards stale buffers without capture writes', async () => {
+  for (const mode of ['source', 'preview']) {
+    const calls = [];
+    const f = fixture({
+      mode,
+      linking: { open: (source, selection, guard) => calls.push({ source, selection, guard }) },
+    });
+    if (mode === 'preview') f.select();
+    f.commands.find((command) => command.id === 'link-or-create-note').callback();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].source, f.source);
+    calls[0].guard();
+    assert.equal(f.files.size, 1);
+    assert.equal(f.source.content, 'Before **rich words** after.\n');
+    if (mode === 'source') f.view.editor.getValue = () => f.source.content + 'Unsaved';
+    else f.view.file = null;
+    assert.throws(calls[0].guard, /source selection or buffer changed/);
+    f.controller.abort();
+  }
+});
+
+test('reading multi-paragraph selections ignore interspersed generated pills without quoting their labels', async () => {
+  const calls = [];
+  const f = fixture({
+    mode: 'preview',
+    linking: { open: (_source, selection) => calls.push(selection) },
+  });
+  multipleParagraphs(f);
+  f.preview.firstElementChild.insertAdjacentHTML(
+    'afterend',
+    '<div class="arbor-note-pills"><a>Generated label</a><button>Edit…</button></div>',
+  );
+  const paragraphs = f.preview.querySelectorAll('p');
+  const range = f.doc.createRange();
+  range.setStart(paragraphs[0].firstChild, 0);
+  range.setEnd(paragraphs[2].lastChild, paragraphs[2].lastChild.length);
+  f.doc.getSelection().addRange(range);
+  f.commands.find((command) => command.id === 'link-or-create-note').callback();
+  assert.equal(calls.length, 1, Notice.messages.join('\n'));
+  assert.doesNotMatch(calls[0].markdown, /Generated|Edit/);
+  assert.match(calls[0].markdown, /Middle &/);
+  assert.equal(f.files.size, 1);
+  f.controller.abort();
+});
 
 test('editor command and reading-mode command reach the same snapshot/provenance save operation', async () => {
   for (const mode of ['source', 'preview']) {

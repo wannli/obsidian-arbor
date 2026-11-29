@@ -83,8 +83,10 @@ export class TypedNoteUI {
     choose: (choice: NoteChoice) => void,
     candidates?: { label: string; value: string }[],
     canCreate = true,
+    valid = () => true,
   ): Promise<void> {
     const notes = await service.notes();
+    if (!valid() || this.signal.aborted) return;
     const rows = candidates
       ? candidates.flatMap((candidate) => {
           const file = resolveNoteLink(this.app, candidate.value, source.path);
@@ -109,6 +111,7 @@ export class TypedNoteUI {
         choose,
         canCreate
           ? () => {
+              if (!valid() || this.signal.aborted) return;
               this.show(
                 new CreateNoteModal(this.app, this, service, source, (choice) => {
                   this.changed();
@@ -274,38 +277,47 @@ class LinkPassageModal extends Modal {
       button.setButtonText('Find or create note…').onClick(async () => {
         if (this.closed || this.busy) return;
         try {
-          await this.ui.choose(this.service, this.source, (choice) => {
-            void (async () => {
-              if (this.closed || this.ui.signal.aborted || this.busy) return;
-              this.busy = true;
-              button.setDisabled(true);
-              try {
-                this.service.check();
-                if (this.app.vault.getFileByPath(choice.file.path) !== choice.file)
-                  throw new Error('The destination was deleted or replaced.');
-                if (this.linkSource) {
-                  await this.service.linkPassage(
-                    this.source,
-                    choice.file,
-                    this.selection,
-                    this.guard,
-                  );
-                  this.ui.notice(
-                    `Source reference saved — ${this.source.path}. Destination retained — ${choice.file.path}.`,
-                  );
-                  this.changed();
-                } else
-                  this.ui.notice(
-                    `Destination selected — ${choice.file.path}. No source reference was requested; the selection has no durable association.`,
-                  );
-                this.close();
-              } catch (error) {
-                status.setText(
-                  `${errorText(error)} Destination and successful source writes were kept. Inspect before retrying.`,
-                );
-              }
-            })();
-          });
+          await this.ui.choose(
+            this.service,
+            this.source,
+            (choice) => {
+              void (async () => {
+                if (this.closed || this.ui.signal.aborted || this.busy) return;
+                this.busy = true;
+                button.setDisabled(true);
+                try {
+                  this.service.check();
+                  if (this.app.vault.getFileByPath(choice.file.path) !== choice.file)
+                    throw new Error('The destination was deleted or replaced.');
+                  await this.service.verifyDestination(choice.file);
+                  if (this.closed || this.ui.signal.aborted) return;
+                  if (this.linkSource) {
+                    await this.service.linkPassage(
+                      this.source,
+                      choice.file,
+                      this.selection,
+                      this.guard,
+                    );
+                    this.ui.notice(
+                      `Source reference saved — ${this.source.path}. Destination retained — ${choice.file.path}.`,
+                    );
+                    this.changed();
+                  } else
+                    this.ui.notice(
+                      `Destination selected — ${choice.file.path}. No source reference was requested; the selection has no durable association.`,
+                    );
+                  this.close();
+                } catch (error) {
+                  const message = `${errorText(error)} Destination and successful source writes were kept. Inspect before retrying.`;
+                  status.setText(message);
+                  if (this.closed) this.ui.notice(message);
+                }
+              })();
+            },
+            undefined,
+            true,
+            () => !this.closed,
+          );
         } catch (error) {
           status.setText(errorText(error));
         }
@@ -349,9 +361,9 @@ class CapturedNoteModal extends Modal {
         if (!this.closed) await this.render();
       } catch (error) {
         this.unsafe = true;
-        status.setText(
-          `${errorText(error)} Saved values were kept. Close and inspect the note before retrying.`,
-        );
+        const message = `${errorText(error)} Saved values were kept. Close and inspect the note before retrying.`;
+        status.setText(message);
+        if (this.closed) this.ui.notice(message);
       } finally {
         this.busy = false;
       }
@@ -425,47 +437,56 @@ class CapturedNoteModal extends Modal {
                 if (this.closed || this.ui.signal.aborted) return;
                 const proceed = () => {
                   if (this.closed || this.ui.signal.aborted) return;
-                  void this.ui.choose(
-                    this.service,
-                    this.file,
-                    (choice) => {
-                      if (this.closed || this.ui.signal.aborted) return;
-                      if (
-                        this.file.path !== ownerPath ||
-                        this.app.vault.getFileByPath(choice.file.path) !== choice.file
-                      ) {
-                        status.setText(
-                          'The relationship owner or destination moved or changed. Reopen this action. Any created note was kept.',
-                        );
-                        return;
-                      }
-                      const link =
-                        choice.link ??
-                        this.app.fileManager.generateMarkdownLink(choice.file, this.file.path);
-                      const save = () => {
-                        void run(() =>
-                          this.service.relationship(
-                            this.file,
-                            field,
-                            link,
-                            field.info.type === 'File' && !!field.value ? 'replace' : 'add',
-                          ),
-                        );
-                      };
-                      if (field.info.type === 'File' && field.value && field.value !== link)
-                        this.ui.show(
-                          new ConfirmModal(
-                            this.app,
-                            `Replace ${relationshipLabel(name)}?`,
-                            `Current: ${String(field.value)}\nNew: ${link}`,
-                            'Replace link',
-                            save,
-                          ),
-                        );
-                      else save();
-                    },
-                    choices.values,
-                  );
+                  void this.ui
+                    .choose(
+                      this.service,
+                      this.file,
+                      (choice) => {
+                        if (this.closed || this.ui.signal.aborted) return;
+                        if (
+                          this.file.path !== ownerPath ||
+                          this.app.vault.getFileByPath(choice.file.path) !== choice.file ||
+                          (choice.link &&
+                            resolveNoteLink(this.app, choice.link, this.file.path) !== choice.file)
+                        ) {
+                          status.setText(
+                            'The relationship owner or destination moved or changed. Reopen this action. Any created note was kept.',
+                          );
+                          return;
+                        }
+                        const link =
+                          choice.link ??
+                          this.app.fileManager.generateMarkdownLink(choice.file, this.file.path);
+                        const save = () => {
+                          void run(() =>
+                            this.service.relationship(
+                              this.file,
+                              field,
+                              link,
+                              field.info.type === 'File' && !!field.value ? 'replace' : 'add',
+                              choice.file,
+                            ),
+                          );
+                        };
+                        if (field.info.type === 'File' && field.value && field.value !== link)
+                          this.ui.show(
+                            new ConfirmModal(
+                              this.app,
+                              `Replace ${relationshipLabel(name)}?`,
+                              `Current: ${String(field.value)}\nNew: ${link}`,
+                              'Replace link',
+                              save,
+                            ),
+                          );
+                        else save();
+                      },
+                      choices.values,
+                      true,
+                      () => !this.closed,
+                    )
+                    .catch((error) => {
+                      if (!this.closed) status.setText(errorText(error));
+                    });
                 };
                 // API v1 cannot distinguish Base success from fallback. Make that limitation actionable.
                 this.ui.show(

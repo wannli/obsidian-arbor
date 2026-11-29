@@ -81,6 +81,7 @@ export function fileclassConfigurationIdentity(getPlugin: () => unknown): readon
     api?.version,
     plugin?.settings?.classFilesPath,
     plugin?.settings?.fileClassAlias,
+    plugin?.settings?.globalFileClass,
     api?.listFileClasses,
     api?.getSchema,
     api?.explain,

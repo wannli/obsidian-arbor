@@ -27,13 +27,20 @@ export function collectPreviewClipping(
   const original = selection.getRangeAt(0);
   if (!root.contains(original.commonAncestorContainer))
     throw new Error('Select a passage in the current note.');
-  const unsupported =
-    'img, input, button, .arbor-note-pills, .internal-embed, .math, .footnote-ref, hr';
+  const unsupported = 'img, input, button, .internal-embed, .math, .footnote-ref, hr';
   const reject = () =>
     new Error(
       'Select text within ordinary prose paragraphs. Embedded and generated content is not supported.',
     );
-  if (original.cloneContents().querySelector(unsupported)) throw reject();
+  const parent = (node: Node) => (node.nodeType === 1 ? (node as Element) : node.parentElement);
+  if (
+    parent(original.startContainer)?.closest('.arbor-note-pills') ||
+    parent(original.endContainer)?.closest('.arbor-note-pills')
+  )
+    throw reject();
+  const selectedContent = original.cloneContents();
+  selectedContent.querySelectorAll('.arbor-note-pills').forEach((pills) => pills.remove());
+  if (selectedContent.querySelector(unsupported)) throw reject();
   // Browser paragraph selection may use the parent element's child offsets, or
   // end at offset zero in the next paragraph. Inspect selected text, not the
   // endpoint containers, without expanding into any unselected words.
@@ -43,6 +50,7 @@ export function collectPreviewClipping(
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!original.intersectsNode(node)) continue;
     const text = node as Text;
+    if (text.parentElement?.closest('.arbor-note-pills')) continue;
     const from = original.startContainer === text ? original.startOffset : 0;
     const to = original.endContainer === text ? original.endOffset : text.length;
     // intersectsNode can include a node touched only at its endpoint.

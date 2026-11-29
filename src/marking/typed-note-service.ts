@@ -87,7 +87,7 @@ export async function typedNoteService(
     }
     return result;
   };
-  const save = async (file: TFile, field: NoteField, value: unknown) => {
+  const save = async (file: TFile, field: NoteField, value: unknown, guard = () => {}) => {
     check();
     await assertSavedBuffers(app, file);
     const current = await fields(file);
@@ -111,6 +111,7 @@ export async function typedNoteService(
     await assertSavedBuffers(app, file);
     check();
     const path = provider.target(file);
+    guard();
     const result = await provider.api.setValue(path, field.info.name, value);
     if (!result.ok)
       throw new Error(
@@ -118,7 +119,10 @@ export async function typedNoteService(
       );
     for (let attempt = 0; attempt < 40; attempt++) {
       const saved = await inspect(file, (path) => provider.api.getValue(path, field.info.name));
-      if (sameValue(saved, value)) return;
+      if (sameValue(saved, value)) {
+        guard();
+        return;
+      }
       await delay(50, signal);
     }
     throw new Error(
@@ -132,7 +136,8 @@ export async function typedNoteService(
       const explanation = await inspect(file, (path) => provider.api.explain(path));
       const types = fileclassNames(explanation);
       if (!types.length) continue;
-      const raw: unknown = app.metadataCache.getFileCache(file)?.frontmatter?.aliases;
+      const metadata = app.metadataCache.getFileCache(file)?.frontmatter;
+      const raw: unknown = metadata?.aliases ?? metadata?.alias;
       choices.push({
         file,
         types,
@@ -168,8 +173,14 @@ export async function typedNoteService(
     check();
     return [...new Set(result)];
   };
+  const verifyDestination = async (file: TFile): Promise<string[]> => {
+    const names = fileclassNames(await inspect(file, (path) => provider.api.explain(path)));
+    if (!names.length) throw new Error('The destination is no longer recognised as a typed note.');
+    return names;
+  };
   return {
     check,
+    verifyDestination,
     classes: classes.map((row) => row.name),
     fields,
     save,
@@ -208,7 +219,27 @@ export async function typedNoteService(
       field: NoteField,
       link: string,
       action: 'add' | 'replace' | 'remove',
-    ) => save(file, field, relationshipValue(field.info.type, field.value, link, action)),
+      destination?: TFile,
+    ) => {
+      const destinationPath = destination?.path;
+      const guard = () => {
+        if (
+          destination &&
+          (provider.target(destination) !== destinationPath ||
+            resolveNoteLink(app, link, file.path) !== destination)
+        )
+          throw new Error(
+            'The relationship destination moved or changed. Inspect the owner before retrying; any saved link was kept.',
+          );
+      };
+      guard();
+      return save(
+        file,
+        field,
+        relationshipValue(field.info.type, field.value, link, action),
+        guard,
+      );
+    },
     create: async (source: TFile, name: string, className: string) => {
       const creator = await clippingFileclass(app, getPlugin, className, signal);
       return createTypedNote(
@@ -241,6 +272,20 @@ export async function typedNoteService(
       const snapshot = await store.read(),
         fm = splitFrontmatter(snapshot);
       const data = frontmatterProperties(snapshot);
+      const originSource =
+        typeof data.origin === 'string' ? resolveNoteLink(app, data.origin, file.path) : null;
+      const verifyOrigin = async () => {
+        if (!originSource) return;
+        const saved = frontmatterProperties(await app.vault.read(file));
+        if (
+          app.vault.getFileByPath(originSource.path) !== originSource ||
+          typeof saved.origin !== 'string' ||
+          resolveNoteLink(app, saved.origin, file.path) !== originSource
+        )
+          throw new Error(
+            'Classification was saved but the clipping origin no longer resolves to its original source. Inspect the saved note before retrying.',
+          );
+      };
       if (!data || typeof data !== 'object' || Array.isArray(data))
         throw new Error('Invalid note properties.');
       const explanation = await inspect(file, (path) => provider.api.explain(path));
@@ -299,6 +344,7 @@ export async function typedNoteService(
             throw new Error(
               'Primary Fileclass recognition changed after completion. Saved values were kept.',
             );
+          await verifyOrigin();
           return complete;
         }
         await delay(50, signal);
@@ -315,6 +361,7 @@ export async function typedNoteService(
     ) => {
       check();
       provider.target(destination);
+      await verifyDestination(destination);
       provider.target(source);
       await assertSavedBuffers(app, source);
       guard();

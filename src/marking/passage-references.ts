@@ -59,8 +59,14 @@ export function passageReferences(snapshot: string): PassageReference[] {
   const references: PassageReference[] = [];
   const definition =
     /^\[\^([a-zA-Z0-9-]+)\]: (.+) \(\[passage\]\(#\^([a-zA-Z0-9-]+)\)\)\r?\n\r?\n((?:    >[^\n]*(?:\n|$))+)/gmu;
-  for (const match of snapshot.matchAll(definition)) {
-    if (Array.from(snapshot.matchAll(new RegExp(`^\\[\\^${match[1]}\\]$`, 'gmu'))).length !== 1)
+  const matches = [...snapshot.matchAll(definition)];
+  const paragraphs = clippingParagraphs(snapshot);
+  for (const match of matches) {
+    if (
+      matches.filter((other) => other[1] === match[1]).length !== 1 ||
+      !paragraphs.some((paragraph) => paragraph.from === match.index) ||
+      paragraphs.filter((paragraph) => paragraph.content.trim() === `[^${match[1]}]`).length !== 1
+    )
       continue;
     const quotation = clippingQuotation(match[4].replace(/^ {4}/gmu, ''));
     if (quotation) references.push({ link: match[2], blockId: match[3], quotation });
