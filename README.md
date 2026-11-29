@@ -7,7 +7,7 @@ Project and repository name: `obsidian-arbor`. Arbor is a fresh design informed 
 ## Project status
 
 The first development plugin slice is implemented: a native shell and explicit supplied-schema loading, verified in desktop Obsidian using a repository-owned synthetic vault.
-The integrated sandbox branch contains initial native-reading controls, a reading-queue pane, and an explicitly named manual article-capture action backed by the tested extraction core. Native-host integration proof is pending; this is not a production-ready Reader replacement. Feeds, bulk/native/offline capture, retries for existing articles, and marking are not implemented.
+The `dev` branch integrates native-reading controls, reading queues, RSS/Atom subscriptions and explicit refresh, offline URL saving, and an explicit create-and-extract action. These are initial development slices, not a production-ready Reader replacement. Existing-article extraction retries, feed expiry/deletion, durable reading position, and marking remain unimplemented. See each feature spec for verification limits.
 The repository is private. Existing Reader and ω installations and personal-vault data remain untouched.
 
 ## Reading queues
@@ -37,13 +37,14 @@ See the [state-management contract and verification limits](specs/features/state
 ## Development quick start
 
 ```sh
+git switch dev
 npm ci --ignore-scripts
 npm run check
 npm run sandbox:setup
 npm run sandbox:open
 ```
 
-Requires Node 22.18+ and Obsidian. The test vault, separate app profile, vendor artifacts, and evidence stay under `.sandbox/` inside this repository.
+Requires Node compatible with the installed dependencies and Obsidian. Generate the local sandbox vault and plugins from `dev` in the main worktree; setup and update commands enforce the branch. The test vault, installed plugins, separate app profile, vendor artifacts, and evidence stay under the gitignored `.sandbox/` directory.
 Only trust the authored synthetic fixture; no personal-vault installation or migration is part of this setup. For the combined reading, state, and capture build, use this integration worktree's `.sandbox/` vault, not another feature branch's sandbox.
 See the [sandbox guide](docs/development/sandbox.md) before native-host checks or plugin updates.
 

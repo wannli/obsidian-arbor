@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { assertSandboxPath } from './sandbox-paths.mjs';
+import { assertDevBranch } from './sandbox-source.mjs';
 import { fileURLToPath } from 'node:url';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
@@ -14,6 +15,8 @@ const args = process.argv.slice(2);
 if (args.length > 1 || (args.length === 1 && args[0] !== '--update-plugin')) {
   throw new Error('Only --update-plugin is accepted. The sandbox is fixed inside the Arbor repository; no external vault paths are accepted.');
 }
+
+assertDevBranch(repository);
 
 async function stat(path) {
   try { return await lstat(path); }

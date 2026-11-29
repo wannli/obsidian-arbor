@@ -1,8 +1,10 @@
 import { mkdir, copyFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
+import { assertDevBranch } from './sandbox-source.mjs';
 
 const root = new URL('../', import.meta.url);
+if (process.argv.includes('--sandbox')) assertDevBranch(fileURLToPath(root));
 await mkdir(new URL('dist/', root), { recursive: true });
 await build({
   absWorkingDir: fileURLToPath(root),

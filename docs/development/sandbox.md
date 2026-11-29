@@ -7,9 +7,9 @@ status: initial-runtime-verification
 
 ## Scope
 
-The first runtime slice is a native Obsidian plugin shell with one explicit schema-loading action.
-It has no Reader view, feed worker, extraction worker, marking flow, or automatic schema installation.
-The [Reader architecture investigation](../research/261125-reader-view-options.md) is a recommendation awaiting approval, not implemented view architecture.
+The `dev` branch in the main worktree is the source for the local sandbox vault and installed plugins.
+It integrates schema loading, native reading controls, queues, URL capture, explicit create-and-extract, and feed subscriptions/refresh.
+The recorded schema-host evidence below covers the original slice, not every integrated feature. Marking and automatic schema installation remain unimplemented.
 
 The plugin ID is `arbor`; its command is **Arbor: Load supplied Fileclass schemas**.
 The same action is available in native **Settings → Arbor → Load Fileclass schemas → Load**.
@@ -47,11 +47,14 @@ Use Node **22.18+** for the development tools and built-in TypeScript stripping 
 From the repository root:
 
 ```sh
+git switch dev
 npm ci --ignore-scripts
 npm run check
 npm run sandbox:setup
 ```
 
+`sandbox:setup` and `sandbox:update` reject branches other than `dev` before building or installing sandbox artifacts.
+Integrate feature branches into `dev` first. Keep the canonical sandbox in the main worktree, not a feature worktree.
 `check` runs strict runtime typechecking, all automated tests, and a browser-targeted CommonJS plugin build.
 Artifacts are `dist/main.js` and `dist/manifest.json`.
 Initial setup downloads the pinned Fileclass artifacts from its primary repository and copies the Arbor build only into the synthetic vault.

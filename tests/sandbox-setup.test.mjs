@@ -14,8 +14,9 @@ async function fixture(t) {
   await mkdir(base, { recursive: true });
   const project = await mkdtemp(join(base, 'sandbox-setup-'));
   t.after(() => rm(project, { recursive: true, force: true }));
+  await run('git', ['init', '--initial-branch=dev', project]);
   await mkdir(join(project, 'scripts'));
-  for (const script of ['setup-sandbox.mjs', 'sandbox-paths.mjs', 'launch-sandbox.mjs']) {
+  for (const script of ['setup-sandbox.mjs', 'sandbox-paths.mjs', 'sandbox-source.mjs', 'launch-sandbox.mjs']) {
     await copyFile(new URL(`../scripts/${script}`, import.meta.url), join(project, 'scripts', script));
   }
   await mkdir(join(project, 'dist'));
@@ -43,6 +44,14 @@ test('sandbox bootstrap stays in its repository and preserves edited fixtures on
   assert.equal(await readFile(welcome, 'utf8'), 'user-edited synthetic fixture');
   const profile = JSON.parse(await readFile(join(environment.project, '.sandbox/profile/obsidian.json')));
   assert.equal(Object.values(profile.vaults)[0].path, environment.vault);
+});
+
+test('sandbox generation and updates require the dev branch', async (t) => {
+  const environment = await fixture(t);
+  await run('git', ['switch', '--orphan', 'feature-test'], { cwd: environment.project });
+  await assert.rejects(environment.run(), /only from the dev branch/u);
+  await assert.rejects(environment.run('--update-plugin'), /only from the dev branch/u);
+  assert.equal((await readdir(join(environment.project, '.sandbox'))).includes('vault'), false);
 });
 
 test('sandbox tooling rejects caller-selected vault paths and nonempty unowned vaults', async (t) => {
