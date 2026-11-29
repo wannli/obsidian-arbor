@@ -168,7 +168,8 @@ A Fileclass reload or clipping-class change invalidates the presentation.
 
 ### Native interactions
 
-Reading mode decorates only exact, source-backed paragraph text, preserving inline formatting.
+Reading mode decorates source-backed paragraph text, preserving inline formatting.
+Its comparison ignores trailing whitespace left by native paragraph-ID removal; it does not ignore leading or internal text differences.
 Click a highlighted passage to open its clipping. Ctrl/Cmd/Shift-click requests a new tab.
 A focused reading-mode highlight also opens with Enter.
 Text dragging and active selections do not open notes or trigger a repaint.
@@ -194,5 +195,13 @@ DOM tests cover text selection, keyboard/click activation, preserved source hype
 Tests instantiate real CodeMirror 6 editors to check decorations, ordinary caret clicks, modifier-click navigation and edit-driven removal without document changes.
 These are simulated Obsidian adapters, not native desktop or device evidence.
 
-The branch must be integrated into main-worktree `dev` before sandbox installation.
-Native Obsidian reading/live-preview/source modes, lazy rendering, Fileclass event timing, narrow panes, theme contrast, touch selection, and physical iPad/iPhone/Boox still need verification.
+The feature is integrated into `dev` and installed in the owned sandbox.
+A native desktop regression check now exercises two saved clippings against Obsidian's actual renderer, including its trailing paragraph-ID whitespace.
+Run `npm run test:clipping-highlights:host` against the already-open debug sandbox.
+It verifies automatic highlights on open, unchanged source bytes during refresh, click-through to a clipping, and highlights after reopening the article.
+Fixtures are create-only, per-run synthetic notes; the checker removes only the file identities it created.
+Its report is `.sandbox/evidence/native-reading/clipping-highlights-host.json`.
+The original sandbox articles were also checked: both Example article 1 clippings, all three LionsRoar clippings, and the dev.to clipping appeared in their related articles.
+
+Broader native live-preview/source interactions, off-screen lazy-render coverage, Fileclass event timing, narrow panes, theme contrast, touch selection, and physical iPad/iPhone/Boox still need verification.
+Sandbox generation and installation still run only from main-worktree `dev`.

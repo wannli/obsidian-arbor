@@ -16,6 +16,7 @@
     "sandbox:open": "node scripts/launch-sandbox.mjs",
     "test:host": "node scripts/check-sandbox-host.mjs",
     "test:reading:host": "node scripts/check-reading-host.mjs",
+    "test:clipping-highlights:host": "node scripts/check-clipping-highlights-host.mjs",
     "test:article-ui:host": "node scripts/check-article-ui-host.mjs",
     "test:extraction:host": "node scripts/check-pending-extraction-host.mjs",
     "proof:native-reading": "node experiments/native-reading/run.mjs",

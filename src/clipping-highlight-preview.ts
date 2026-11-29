@@ -14,6 +14,11 @@ export const clippingPreviewCss = `
   outline-offset: 2px;
 }`;
 
+/** Native rendering removes a block ID but can retain its separating whitespace. */
+export function sameClippingParagraphText(rendered: string | null, source: string): boolean {
+  return rendered !== null && rendered.trimEnd() === source.trimEnd();
+}
+
 export function hasClippingSelection(element: HTMLElement): boolean {
   const selection = element.ownerDocument.getSelection();
   if (!selection || selection.isCollapsed) return false;
@@ -25,7 +30,7 @@ export function hasClippingSelection(element: HTMLElement): boolean {
 export function decorateClippingParagraph(paragraph: HTMLElement, ranges: readonly ClippingHighlight[],
   open: (paths: string[], newTab: boolean) => void): () => void {
   if (hasClippingSelection(paragraph)) return () => {};
-  if (!ranges.length || paragraph.textContent !== ranges[0].paragraphText
+  if (!ranges.length || !sameClippingParagraphText(paragraph.textContent, ranges[0].paragraphText)
     || paragraph.closest('.internal-embed, .markdown-embed, .metadata-container')
     || paragraph.querySelector('img, input, button, .internal-embed, .math, .footnote-ref, [aria-hidden="true"]')) return () => {};
   const textNodes: { node: Text; from: number; to: number }[] = [];

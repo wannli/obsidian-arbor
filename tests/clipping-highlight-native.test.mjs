@@ -135,9 +135,9 @@ test('real CM6 decorations recompute on edits and index changes without writing 
   assert.equal(updates.size,0);
 });
 
-function hostFixture() {
+function hostFixture(trailing = '') {
   const f=fixture();
-  const root=document.createElement('div');root.className='markdown-preview-view';root.innerHTML='<p>Before <strong>rich words</strong> after.</p>';document.body.append(root);
+  const root=document.createElement('div');root.className='markdown-preview-view';root.innerHTML=`<p>Before <strong>rich words</strong> after.${trailing}</p>`;document.body.append(root);
   const context={sourcePath:f.source.path,getSectionInfo:()=>({text:f.source.content,lineStart:0,lineEnd:0}),addChild:child=>f.children.push(child)};
   const host=registerClippingHighlights(f.plugin,f.get,()=> 'clipping',f.controller.signal);
   f.postprocessors[0](root,context);
@@ -153,6 +153,21 @@ test('native preview host paints saved clippings, opens them, and removes indica
     await wait();assert.equal(f.root.querySelector('.arbor-clipped'),null);
   }finally{f.dispose();}
   assert.equal(document.querySelectorAll('style[data-arbor-clipping-highlights]').length,0);
+});
+
+test('native paragraph-ID whitespace does not hide saved clippings or change article text',async()=>{
+  const f=hostFixture(' ');const sourceBefore=f.source.content;const renderedBefore=f.root.textContent;
+  try{
+    await wait();const mark=f.root.querySelector('.arbor-clipped');
+    assert.ok(mark,'native rendering retains a space after removing the paragraph ID');
+    assert.equal(mark.textContent,'rich words');assert.equal(f.root.textContent,renderedBefore);assert.equal(f.source.content,sourceBefore);
+    mark.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true}));await settle();assert.equal(f.opened[0].file,f.one);
+  }finally{f.dispose();}
+});
+
+test('equal native paragraphs remain ambiguous after trailing-whitespace comparison',async()=>{
+  const f=hostFixture(' ');f.root.appendChild(f.root.querySelector('p').cloneNode(true));f.root.lastElementChild.lastChild.textContent=' after.';
+  try{await wait();assert.equal(f.root.querySelector('.arbor-clipped'),null);}finally{f.dispose();}
 });
 
 test('overlapping saved clippings open a choice picker, not an arbitrary note',async()=>{

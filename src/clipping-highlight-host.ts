@@ -3,7 +3,7 @@ import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
 import { ClippingHighlightIndex } from './clipping-highlight-index.ts';
 import { clippingHighlights } from './clipping-highlights.ts';
 import { clippingEditorExtension } from './clipping-highlight-editor.ts';
-import { clippingPreviewCss, decorateClippingParagraph, hasClippingSelection } from './clipping-highlight-preview.ts';
+import { clippingPreviewCss, decorateClippingParagraph, hasClippingSelection, sameClippingParagraphText } from './clipping-highlight-preview.ts';
 
 interface Section { element: HTMLElement; context: MarkdownPostProcessorContext; clean: (() => void)[]; turn: number }
 
@@ -77,8 +77,8 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
       if (section.element.matches('p')) paragraphs.unshift(section.element);
       // Equal paragraphs within one rendered section cannot establish which occurrence owns a DOM node.
       for (const paragraph of paragraphs) {
-        if (paragraphs.filter(candidate => candidate.textContent === paragraph.textContent).length !== 1) continue;
-        const matches = ranges.filter(range => range.paragraphText === paragraph.textContent);
+        if (paragraphs.filter(candidate => sameClippingParagraphText(candidate.textContent, paragraph.textContent ?? '')).length !== 1) continue;
+        const matches = ranges.filter(range => sameClippingParagraphText(paragraph.textContent, range.paragraphText));
         if (new Set(matches.map(range => range.paragraphFrom)).size !== 1) continue;
         section.clean.push(decorateClippingParagraph(paragraph, matches, open));
       }
