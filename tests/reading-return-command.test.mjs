@@ -16,6 +16,11 @@ const bundled = await build({
       export class TFile { constructor(path) { this.path = path; this.extension = 'md'; } }
       export class TFolder {}
       export class MarkdownView {}
+      export class MarkdownRenderChild {}
+      export function parseLinktext(text) {
+        const at = text.indexOf('#');
+        return at < 0 ? {path: text, subpath: ''} : {path: text.slice(0, at), subpath: text.slice(at)};
+      }
       export class Modal {}
       export class ItemView {}
       export class Menu {}
@@ -34,6 +39,7 @@ const bundled = await build({
         addCommand(command) { this.commands.set(command.id, command); }
         registerObsidianProtocolHandler(name, handler) { this.protocols.set(name, handler); }
         registerEvent() {} registerView() {} addSettingTab() {}
+        registerMarkdownPostProcessor() {} register() {}
       }
     `, resolveDir: root }));
   } }],

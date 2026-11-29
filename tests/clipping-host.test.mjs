@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+
+const bundle = await build({ stdin: { contents: `export { registerClipping } from './src/clipping-host.ts'; export {clippingFileclass} from './src/clipping-fileclass.ts'; export * from 'obsidian';`, resolveDir: fileURLToPath(new URL('../', import.meta.url)) },
+  bundle: true, write: false, format: 'esm', platform: 'browser', plugins: [{ name: 'host', setup(builder) {
+    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'host' }));
+    builder.onLoad({ filter: /.*/, namespace: 'host' }, () => ({ contents: `
+      export class Notice { static messages = []; constructor(text) { Notice.messages.push(text); } }
+      export function getFrontMatterInfo(content) { const match = /^---\\n([\\s\\S]*?)\\n---/.exec(content); return {exists: !!match, frontmatter: match?.[1] ?? ''}; }
+      export function parseYaml(content) { const raw = /^origin: (.*)$/m.exec(content)?.[1]; return {origin: raw?.startsWith('"') ? JSON.parse(raw) : raw?.startsWith("'") ? raw.slice(1, -1) : raw}; }
+      export function parseLinktext(text) { const at = text.indexOf('#'); return at < 0 ? {path: text, subpath: ''} : {path: text.slice(0, at), subpath: text.slice(at)}; }
+      export class MarkdownView {}
+      export class MarkdownRenderChild { constructor(el) { this.el = el; } register(fn) { this.cleanup = fn; } }
+      export class Modal {
+        static latest;
+        constructor(app) { this.app = app; this.contentEl = app.element(); Modal.latest = this; }
+        setTitle(title) { this.title = title; }
+        open() { this.onOpen(); }
+        close() { this.closed = true; this.onClose(); }
+      }
+      export class Setting {
+        static rows = [];
+        constructor(el) { this.buttons = []; Setting.rows.push(this); }
+        setName(name) { this.name = name; return this; } setDesc(desc) { this.desc = desc; return this; }
+        addDropdown(fn) { const dropdown = { options: {}, addOption: (key, label) => { dropdown.options[key] = label; return dropdown; }, onChange: cb => { this.change = cb; return dropdown; } }; this.dropdown = dropdown; fn(dropdown); return this; }
+        addText(fn) { const text = { onChange: cb => { this.change = cb; return text; } }; fn(text); return this; }
+        addToggle(fn) { const toggle = { onChange: cb => { this.change = cb; return toggle; } }; fn(toggle); return this; }
+        addButton(fn) { const button = { setButtonText: title => { button.title = title; return button; }, setDisabled: disabled => { button.disabled = disabled; return button; }, onClick: cb => { button.click = cb; return button; } }; this.buttons.push(button); fn(button); return this; }
+      }
+    ` }));
+  } }] });
+const { registerClipping, clippingFileclass, MarkdownView, Modal, Notice, Setting } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+function fixture({ mode = 'source', required = false, stream = false } = {}) {
+  Notice.messages = []; Setting.rows = [];
+  const dom = new JSDOM('<div id="preview"><p>Before <strong>rich words</strong> after.</p></div>');
+  const doc = dom.window.document;
+  const element = () => {
+    const el = doc.createElement('div');
+    el.empty = () => { el.textContent = ''; };
+    el.createEl = (_tag, options = {}) => { const child = element(); child.setText = text => { child.textContent = text; }; child.textContent = options.text ?? ''; el.appendChild(child); return child; };
+    return el;
+  };
+  const root = { path: '' }, folder = { path: 'Notes' };
+  const source = { path: 'Article.md', content: 'Before **rich words** after.\n' };
+  const files = new Map([[source.path, source]]), values = new Map();
+  const commands = [], events = [], children = [], cleanup = [], retained = [];
+  let postprocess;
+  const schema = { fields: [{ name: 'origin', id: 'origin', path: '', type: 'Input', options: { required: true } },
+    ...(required ? [{ name: 'topic', id: 'topic', path: '', type: 'Select', options: { required: true } }] : [])] };
+  const token = { settings: { classFilesPath: 'Schemas', fileClassAlias: 'kind' }, api: {
+    version: '1.1', listFileClasses: async () => [], getSchema: async () => schema,
+    explain: async path => ({ fileClasses: [path === source.path ? (stream ? 'article' : 'other') : 'clipping'] }),
+    getFields: async () => schema.fields.map(field => ({ ...field, owner: 'clipping', isRoot: true })),
+    getValue: async (_path, name) => name === 'origin' ? '[[Article#^test]]' : values.get(name),
+    allowedValues: async () => ['One', 'Two'], fileCandidates: async () => [],
+    setValue: async (_path, name, value) => { values.set(name, value); return { ok: true }; },
+  } };
+  const view = new MarkdownView();
+  const preview = doc.getElementById('preview');
+  const cursor = side => ({ ch: side === 'from' ? 0 : source.content.trimEnd().replace(/ \^arbor-[a-z0-9]+$/u, '').length });
+  Object.assign(view, { file: source, getMode: () => mode, previewMode: { containerEl: preview, get: () => source.content, rerender() {} },
+    addAction: () => doc.createElement('button'),
+    editor: { getValue: () => source.content, listSelections: () => [{}], getCursor: cursor, posToOffset: pos => pos.ch },
+  });
+  const plugin = {
+    app: { element,
+      metadataCache: { getFirstLinkpathDest: path => files.get(path + '.md') ?? null },
+      workspace: { on: (name, callback) => { const event = { name, callback }; events.push(event); return event; }, getActiveViewOfType: () => view, onLayoutReady: cb => cb(), iterateAllLeaves: cb => cb({ view }) },
+      fileManager: { getNewFileParent: () => folder, generateMarkdownLink: (file, _path, subpath) => `[[${file.path.replace(/\.md$/u, '')}${subpath}]]` },
+      vault: { getAbstractFileByPath: path => path === '' ? root : path === 'Notes' ? folder : files.get(path),
+        read: async file => file.content,
+        process: async (file, update) => { file.content = update(file.content); },
+        create: async (path, content) => { assert.ok(!files.has(path)); const file = { path, content }; files.set(path, file); return file; },
+      },
+    },
+    addCommand: command => commands.push(command), registerEvent() {}, registerDomEvent() {}, register: cb => cleanup.push(cb),
+    registerMarkdownPostProcessor: callback => { postprocess = callback; },
+  };
+  const controller = new AbortController();
+  const get = () => token;
+  registerClipping(plugin, get, () => 'clipping', () => 'article', async file => { retained.push(file); }, controller.signal);
+  const context = { sourcePath: source.path, docId: 'document', getSectionInfo: () => ({ text: source.content, lineStart: 0, lineEnd: 0 }), addChild: child => children.push(child) };
+  postprocess(preview, context);
+  const select = () => {
+    const range = doc.createRange(); const text = preview.querySelector('strong').firstChild;
+    range.setStart(text, 0); range.setEnd(text, text.length);
+    doc.getSelection().removeAllRanges(); doc.getSelection().addRange(range);
+  };
+  return { plugin, token, get, controller, source, files, view, cursor, commands, events, context, doc, preview, select, children, retained, values, schema };
+}
+
+test('editor command and reading-mode command reach the same snapshot/provenance save operation', async () => {
+  for (const mode of ['source', 'preview']) {
+    const f = fixture({ mode }); if (mode === 'preview') f.select();
+    f.commands[0].callback(); await settle();
+    assert.equal(f.files.size, 2, Notice.messages.join('\n'));
+    const saved = [...f.files.values()].find(file => file !== f.source);
+    assert.match(saved.content, /kind: clipping/); assert.match(saved.content, /origin:.*#\^arbor-/);
+    assert.match(saved.content, mode === 'preview' ? /> \*\*rich words\*\*/ : /> Before \*\*rich words\*\* after\./);
+    assert.match(Notice.messages.at(-1), /clipping complete/);
+  }
+});
+
+test('preview rejects foreign embeds, stale contexts, generated content and cleaned-up render sections before writing', async () => {
+  for (const fault of ['foreign', 'stale', 'generated', 'unloaded']) {
+    const f = fixture({ mode: 'preview' }); f.select();
+    if (fault === 'foreign') f.context.sourcePath = 'Embedded.md';
+    if (fault === 'stale') f.context.getSectionInfo = () => ({ text: 'old content', lineStart: 0, lineEnd: 0 });
+    if (fault === 'generated') f.preview.querySelector('p').append(' generated');
+    if (fault === 'unloaded') f.children[0].cleanup();
+    f.commands[0].callback(); await settle();
+    assert.equal(f.files.size, 1, fault); assert.equal(f.source.content, 'Before **rich words** after.\n', fault);
+  }
+});
+
+test('editor context menu freezes selection before menu focus changes; repeated session capture is blocked', async () => {
+  const f = fixture(); const items = [];
+  f.events.find(event => event.name === 'editor-menu').callback({ addItem: callback => {
+    const item = { setTitle: title => { item.title = title; return item; }, setIcon: () => item,
+      onClick: click => { item.click = click; return item; } }; callback(item); items.push(item);
+  } }, f.view.editor, f.view);
+  assert.equal(items[0].title, 'Keep clipping');
+  f.view.editor.getCursor = () => ({ ch: 0 }); items[0].click(); await settle();
+  f.view.editor.getCursor = f.cursor; f.commands[0].callback(); await settle();
+  assert.equal(f.files.size, 2); assert.match(Notice.messages.at(-1), /already attempted/);
+});
+
+test('legacy article retention is invoked before saving a clipping', async () => {
+  const f = fixture({ stream: true }); f.commands[0].callback(); await settle();
+  assert.deepEqual(f.retained, [f.source]); assert.equal(f.files.size, 2);
+});
+
+test('required Select uses note-specific choices and validated writes, with verified readback', async () => {
+  const f = fixture({ required: true }); f.commands[0].callback(); await settle();
+  assert.equal(f.files.size, 2); assert.equal(Modal.latest.title, 'Complete clipping');
+  const row = Setting.rows.find(row => row.name === 'topic');
+  assert.deepEqual(row.dropdown.options, { '': 'Choose…', 1: 'One', 2: 'Two' });
+  row.change('2'); await row.buttons[0].click(); await settle();
+  assert.equal(f.values.get('topic'), 'Two'); assert.equal(Modal.latest.closed, true);
+  assert.match(Notice.messages.at(-1), /clipping complete/);
+});
+
+test('closing required fields retains destination and reports incomplete without a status property', async () => {
+  const f = fixture({ required: true }); f.commands[0].callback(); await settle(); Modal.latest.close(); await settle();
+  assert.equal(f.files.size, 2); assert.match(Notice.messages.at(-1), /clipping incomplete/);
+  assert.ok([...f.files.values()].every(file => !file.content.includes('incomplete:')));
+});
+
+test('a failed field write is not resubmitted and already saved values remain', async () => {
+  const f = fixture({ required: true }); let writes = 0;
+  f.token.api.setValue = async (_path, name, value) => { writes++; f.values.set(name, value); throw new Error('Disconnected after write'); };
+  f.commands[0].callback(); await settle(); const row = Setting.rows.find(row => row.name === 'topic'); row.change('1');
+  await row.buttons[0].click(); await row.buttons[0].click();
+  assert.equal(writes, 1); assert.equal(f.values.get('topic'), 'One'); Modal.latest.close(); await settle(); assert.equal(f.files.size, 2);
+});
+
+test('Fileclass configuration changes and deleted identities are rejected', async () => {
+  const f = fixture(); const provider = await clippingFileclass(f.plugin.app, f.get, 'clipping', f.controller.signal);
+  f.token.settings.fileClassAlias = 'changed'; assert.throws(provider.check, /configuration changed/);
+  f.token.settings.fileClassAlias = 'kind'; f.files.delete(f.source.path);
+  await assert.rejects(provider.verify(f.source), /deleted or replaced/);
+});
+
+test('unload closes completion and keeps the note; no capture starts after abort', async () => {
+  const f = fixture({ required: true }); f.commands[0].callback(); await settle(); f.controller.abort(); await settle();
+  assert.equal(Modal.latest.closed, true); assert.equal(f.files.size, 2);
+  f.commands[0].callback(); await settle(); assert.equal(f.files.size, 2);
+});
+
+test('unavailable schemas and conflicting binding aliases fail without source or destination writes', async () => {
+  for (const fault of ['missing', 'conflict']) {
+    const f = fixture();
+    if (fault === 'missing') f.token.api.getSchema = async () => null;
+    else f.token.settings.fileClassAlias = 'origin';
+    f.commands[0].callback(); await settle();
+    assert.equal(f.files.size, 1); assert.equal(f.source.content, 'Before **rich words** after.\n');
+  }
+});
+
+test('an empty effective-field cache cannot falsely report complete creation', async () => {
+  const f = fixture({ required: true }); f.token.api.getFields = async () => [];
+  f.commands[0].callback(); await settle();
+  assert.equal(f.files.size, 2); assert.match(Notice.messages.at(-1), /uncertain.*effective fields are not ready/);
+});
+
+test('late mover relocation keeps saved content but cannot report completion with a broken origin', async () => {
+  const f = fixture(); const create = f.plugin.app.vault.create;
+  f.plugin.app.vault.create = async (path, content) => {
+    const file = await create(path, content); f.files.delete(path); file.path = 'Moved/Clipping.md'; f.files.set(file.path, file);
+    f.plugin.app.metadataCache.getFirstLinkpathDest = () => null;
+    return file;
+  };
+  f.commands[0].callback(); await settle();
+  assert.equal(f.files.size, 2); assert.ok(f.files.has('Moved/Clipping.md'));
+  assert.match(Notice.messages.at(-1), /uncertain.*origin no longer resolves/);
+});
+
+test('a changed field definition is rejected before the name-only setter runs', async () => {
+  const f = fixture({ required: true }); let writes = 0;
+  f.token.api.setValue = async () => { writes++; return { ok: true }; };
+  f.commands[0].callback(); await settle(); const row = Setting.rows.find(row => row.name === 'topic'); row.change('1');
+  f.schema.fields[1] = { ...f.schema.fields[1], type: 'Input' };
+  await row.buttons[0].click(); assert.equal(writes, 0); Modal.latest.close(); await settle();
+  assert.equal(f.files.size, 2);
+});
