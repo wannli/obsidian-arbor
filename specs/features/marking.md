@@ -30,8 +30,8 @@ Clipping capture leaves selected words intact; a native paragraph reference may 
 
 The 2026-11-29 discussion selected separate **Keep clipping** and **Link or create note…** actions.
 Quick clipping must not require an intermediate Mark menu.
-This interface is implemented on `feat/link-or-create`, reconciled with `dev` at `6c231d0`.
-Automated checks exercise production adapters and real CodeMirror widgets. Native installation and device proof remain outstanding.
+This interface is integrated into `dev` from `feat/link-or-create`, after reconciliation with `6c231d0`.
+Automated checks exercise production adapters and real CodeMirror widgets. A bounded native desktop check now passes; physical-device and broader integration proof remain outstanding.
 
 ### Classify the captured note
 
@@ -218,8 +218,10 @@ Editing a citation's shape can stop its derived presentation without changing th
 single/list relationships, presets without display filtering, stale selections/indexes, dirty buffers, moves, uncertainty, DOM pills, real CM6 widgets and unload.
 Adapter and DOM tests do not establish Obsidian metadata timing, native layout, Fileclass icons or real device behavior.
 
-`npm run test:typed-notes:host` is an authored, bounded synthetic native-host check, not a recorded pass.
-It requires this branch to be integrated into main-worktree `dev`, rebuilt with `sandbox:update`, and explicitly schema-loaded first.
+`npm run test:typed-notes:host` passed in the main-worktree synthetic sandbox on Obsidian **1.15.1** with unchanged Fileclass **0.2.15**.
+The tested runtime fix is `2f81ec9`; installed `main.js` SHA-256: `406ae991b5fe3d49bfed831e8a6af0a0f4ce19f2ecd8589c287533e74dd1a892`.
+Reproduction requires main-worktree `dev`, `sandbox:update`, a plugin reload, and explicit schema loading first.
+Native diagnosis exposed Modal.open replacing its internal `selection` focus state; Arbor now stores the passage snapshot under a distinct property, covered by the UI regression.
 It exercises native linking/creation controls, same-note classification, non-preset saved relations, field editing, pills in both editor modes,
 narrow desktop geometry, existing-note preservation and unload/reload. Its report goes to `.sandbox/evidence/native-reading/typed-notes-host.json`.
 Do not run it against a personal vault or silently update Fileclass.

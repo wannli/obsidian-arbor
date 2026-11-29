@@ -72,5 +72,6 @@ The nine new assets are also under `schemas/`, with the exact lowercase names ab
 Bundle, create-only loader and source-format compatibility checks cover all twelve schemas.
 The original three had nine declaration tests and 68 pinned-source assertions; that historical result is not native evidence for the expanded bundle.
 See [schema verification](../development/schema-checks.md) for those original checks and the [loading spec](../../specs/features/schema-loading.md) for expanded synthetic coverage.
-Native installation of all twelve awaits coordinated main-worktree `dev` integration and explicit loading; see the [sandbox guide](../development/sandbox.md).
+The integrated main-worktree `dev` sandbox now recognises all twelve on native Obsidian 1.15.1 with unchanged Fileclass 0.2.15; the loader preserved occupied definitions.
+This is not fresh native creation or physical-device proof for the expanded bundle; see the [sandbox guide](../development/sandbox.md).
 This does not change preserved capture/feed/navigation behavior or approve migration of existing notes.

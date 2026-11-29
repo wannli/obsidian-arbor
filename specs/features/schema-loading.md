@@ -98,7 +98,8 @@ Use only a repository-owned synthetic fixture environment.
 Automated checks cover all twelve definitions, including create-only loading and partial failures.
 The expanded bundle also passed the pure parser/value checker against unchanged Fileclass 0.2.15 source at `9a1d7a981bdf409f31724476c65413703a5ad13e`: twelve schemas, 113 assertions.
 That source-only check used a disposable fixture, not installed plugins, dependency upgrades or a live vault.
-Native desktop evidence covers only the original three definitions; the expanded bundle needs integration into `dev` and native verification.
+Native Obsidian 1.15.1 with Fileclass 0.2.15 now recognises all twelve definitions; the explicit command preserved occupied paths.
+The original fresh-creation evidence still covers only the original three. Fresh native creation of the nine added schemas has not been separately established.
 The automated and native desktop checks for the original initial slice passed; the [sandbox record](../../docs/development/sandbox.md) distinguishes source, filesystem-adapter, and actual-host evidence.
 This does not establish mobile, physical e-ink, external-writer race, Automatic Note Mover, or personal-vault behavior.
 The [schema-loading investigation](../../docs/research/261124-fileclass-schema-loading.md) supplies the original pinned implementation evidence.
