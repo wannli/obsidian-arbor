@@ -1,7 +1,7 @@
-import { Modal, Notice, Setting, requestUrl } from 'obsidian';
+import { Modal, Notice, Setting } from 'obsidian';
 import type { Plugin, TFile } from 'obsidian';
 import { readFileclassConfiguration } from './schema-loading.ts';
-import { captureNewArticle } from './article-capture.ts';
+import { normalizeCaptureUrl, saveArticleUrl } from './url-capture.ts';
 
 async function verifyArticleBinding(plugin: Plugin, file: TFile, getFileclass: () => unknown,
   token: unknown, alias: string, articleClass: string, getArticleClass: () => string): Promise<void> {
@@ -10,7 +10,7 @@ async function verifyArticleBinding(plugin: Plugin, file: TFile, getFileclass: (
   const deadline = Date.now() + 2500;
   do {
     if (getFileclass() !== token || readFileclassConfiguration(getFileclass).bindingProperty !== alias ||
-      getArticleClass() !== articleClass ||
+      getArticleClass().trim() !== articleClass ||
       plugin.app.vault.getAbstractFileByPath(file.path) !== file)
       throw new Error('Fileclass configuration or the created note changed.');
     const explanation = await api.explain(file.path);
@@ -23,59 +23,92 @@ async function verifyArticleBinding(plugin: Plugin, file: TFile, getFileclass: (
   throw new Error('Fileclass did not recognise the article within 2.5 seconds.');
 }
 
-/** Integration owner registers this once in src/main.ts; no independent main-file edits. */
+/** Both host entry points share the same local save queue and never request the website. */
 export function registerArticleCapture(plugin: Plugin, getFileclass: () => unknown,
   getArticleClass: () => string): void {
-  plugin.addCommand({ id: 'capture-new-article', name: 'Capture new article URL',
-    callback: () => new CaptureArticleModal(plugin, getFileclass, getArticleClass).open() });
+  const save = async (url: string, open: boolean): Promise<boolean> => {
+    try {
+      normalizeCaptureUrl(url);
+      const token = getFileclass();
+      const articleClass = getArticleClass().trim();
+      const { bindingProperty } = readFileclassConfiguration(getFileclass);
+      const api = (token as { api?: {
+        getSchema?: (name: string) => Promise<unknown>;
+        explain?: (path: string) => Promise<{ fileClasses?: unknown }>;
+      } })?.api;
+      if (!articleClass || !api?.getSchema || !api.explain || !await api.getSchema(articleClass))
+        throw new Error('Load the configured article Fileclass schema before saving.');
+      const check = () => {
+        if (getFileclass() !== token || getArticleClass().trim() !== articleClass
+          || readFileclassConfiguration(getFileclass).bindingProperty !== bindingProperty)
+          throw new Error('Fileclass configuration changed. Save again after it settles.');
+      };
+      check();
+      const result = await saveArticleUrl(plugin.app, url, {
+        bindingProperty, articleClass, checkConfiguration: check,
+        isArticle: async (file) => {
+          check();
+          const explanation = await api.explain!(file.path);
+          check();
+          if (!Array.isArray(explanation?.fileClasses)) throw new Error(`Fileclass membership is unknown for ${file.path}.`);
+          return explanation.fileClasses.includes(articleClass);
+        },
+        verifyBinding: (file) => verifyArticleBinding(plugin, file, getFileclass, token,
+          bindingProperty, articleClass, getArticleClass),
+      });
+      if (result.outcome === 'conflict') {
+        new Notice(`Arbor: multiple articles already use this URL: ${result.files.map((file) => file.path).join(', ')}. Nothing changed.`, 10000);
+        return false;
+      }
+      if (result.outcome === 'unconfirmed') {
+        new Notice(`Arbor: saved ${result.file.path}, but verification is unconfirmed: ${result.message}. The note was kept.`, 10000);
+        return true;
+      }
+      new Notice(`Arbor: ${result.outcome === 'existing' ? 'Already saved' : 'Saved to Inbox'} — ${result.file.path}`);
+      if (open) {
+        try { await plugin.app.workspace.getLeaf(false).openFile(result.file); }
+        catch { new Notice(`Arbor: ${result.file.path} is saved, but could not be opened.`); }
+      }
+      return true;
+    } catch (error) {
+      new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  };
+  plugin.addCommand({ id: 'capture-new-article', name: 'Save URL to Inbox',
+    callback: () => new CaptureArticleModal(plugin, (url) => save(url, true)).open() });
+  plugin.registerEvent(plugin.app.workspace.on('url-menu', (menu, url) => {
+    try { normalizeCaptureUrl(url); } catch { return; }
+    menu.addItem((item) => item.setTitle('Save link to Inbox').setIcon('inbox')
+      .onClick(() => { void save(url, false); }));
+  }));
 }
 
 class CaptureArticleModal extends Modal {
   private url = '';
-  private filename = '';
   private busy = false;
-  constructor(private readonly plugin: Plugin, private readonly getFileclass: () => unknown,
-    private readonly getArticleClass: () => string) {
+  constructor(plugin: Plugin, private readonly save: (url: string) => Promise<boolean>) {
     super(plugin.app);
   }
   onOpen(): void {
-    this.setTitle('Capture new article');
-    new Setting(this.contentEl).setName('Article URL')
-      .addText((text) => text.setPlaceholder('https://example.org/article').onChange((value) => { this.url = value; }));
-    new Setting(this.contentEl).setName('New note name')
-      .setDesc('Choose a unique filename without .md. Existing notes are never changed.')
-      .addText((text) => text.setPlaceholder('Article title').onChange((value) => { this.filename = value; }));
-    new Setting(this.contentEl).addButton((button) => button.setButtonText('Create and extract').setCta()
-      .onClick(async () => {
+    this.setTitle('Save URL to Inbox');
+    new Setting(this.contentEl).setName('URL')
+      .addText((text) => {
+        text.setPlaceholder('https://example.org/article').onChange((value) => { this.url = value; });
+        text.inputEl.type = 'url';
+        text.inputEl.setAttribute('aria-label', 'Article URL');
+        text.inputEl.focus();
+      });
+    new Setting(this.contentEl)
+      .addButton((button) => button.setButtonText('Cancel').onClick(() => { if (!this.busy) this.close(); }))
+      .addButton((button) => button.setButtonText('Save').setCta().onClick(async () => {
         if (this.busy) return;
         this.busy = true;
         button.setDisabled(true);
-        try {
-          const token = this.getFileclass();
-          const articleClass = this.getArticleClass().trim();
-          if (!articleClass) throw new Error('Configure an article class before capturing.');
-          const { bindingProperty } = readFileclassConfiguration(this.getFileclass);
-          const api = (token as { api?: { getSchema?: (name: string) => Promise<unknown> } })?.api;
-          if (!api?.getSchema || !await api.getSchema(articleClass))
-            throw new Error(`Load the ${articleClass} Fileclass schema before capturing.`);
-          const { file, result } = await captureNewArticle(this.plugin.app,
-            { url: this.url, filename: this.filename, bindingProperty, articleClass },
-            async (url, accept) => {
-              const response = await requestUrl({ url, headers: { Accept: accept }, throw: false });
-              return { text: response.text, status: response.status, headers: response.headers };
-            },
-            (file) => verifyArticleBinding(this.plugin, file, this.getFileclass, token, bindingProperty,
-              articleClass, this.getArticleClass));
-          new Notice(`Arbor: ${file.path} — ${result.outcome}${'reason' in result ? `: ${result.reason}` : ''}`);
-          this.close();
-        } catch (error) {
-          new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`);
-        } finally {
-          this.busy = false;
-          button.setDisabled(false);
-        }
+        try { if (await this.save(this.url)) this.close(); }
+        finally { this.busy = false; button.setDisabled(false); }
       }));
-    this.contentEl.createEl('p', { text: 'This first slice creates a new, explicitly named article. It does not scan for duplicate URLs or replace existing notes.' });
+    this.contentEl.createEl('p', { text: 'Save the URL as an article with an automatic filename. Article text can be fetched later; saving works offline.' });
   }
   onClose(): void { this.contentEl.empty(); }
 }
