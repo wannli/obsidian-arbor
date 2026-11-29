@@ -1,6 +1,7 @@
 import { MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder, requestUrl } from 'obsidian';
 import type { App, TFile, WorkspaceLeaf } from 'obsidian';
 import { registerArticleCapture } from './article-capture-command.ts';
+import { registerArticleExtraction } from './article-extraction-command.ts';
 import { FeedHost } from './feed-host.ts';
 import { isArticle } from './reading/article.ts';
 import { NativeReadingView } from './reading/native-view.ts';
@@ -38,6 +39,7 @@ export default class ArborPlugin extends Plugin {
     }
     this.registerView(queueViewType, (leaf) => new QueueView(leaf, this.queues));
     registerArticleCapture(this, this.getFileclass, () => this.articleClass);
+    registerArticleExtraction(this, this.getFileclass, () => this.articleClass);
     this.addCommand({ id: 'add-feed', name: 'Add feed subscription', callback: () => new AddFeedModal(this.app, this.feeds).open() });
     this.addCommand({ id: 'refresh-feeds', name: 'Refresh feeds', callback: () => { void this.refreshFeeds(); } });
     this.addCommand({ id: 'open-reading-queues' , name: 'Open reading queues', callback: async () => {
