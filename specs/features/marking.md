@@ -38,7 +38,12 @@ A clipping can gain another Fileclass type while retaining clipping membership, 
 The added semantic type becomes primary for type presentation and contextual editing.
 For example, classifying a clipping as Book makes that same note represent the book itself.
 It does not create a second Book note or a separate relationship named Book.
-The exact Fileclass binding order and primary-type behavior still need a verified contract.
+The user approved a conservative initial classification rule: place the semantic type first and retain clipping membership.
+Before writing, reject classification when participating schemas define conflicting fields at the same name and path.
+Explain the conflicting fields instead of silently choosing a definition or changing validation.
+Inspect configured global membership as well; do not claim primary presentation when Fileclass resolves another class first.
+Equivalent shared fields need a precise comparison and tests; their mere presence in both schemas is not automatically a conflict.
+Binding order and saved Fileclass recognition must be verified before reporting successful classification.
 
 The captured note remains editable as ordinary Markdown.
 Choosing an existing destination does not authorize quotation insertion, origin replacement, or merging.
@@ -115,7 +120,8 @@ This is bundle inspection, not a native-host or multiple-type runtime test.
 - File candidates may fall back to all files when a configured Base is unavailable or fails.
 - There is no public primary-class setter or binding-write method in this inspected API.
 
-Primary-type ordering and degraded candidate behavior require an explicit contract before implementation.
+The conservative primary-type rule above is approved; its binding-write and conflict-comparison mechanics still need implementation and tests.
+Degraded destination-candidate behavior still needs an explicit interaction contract.
 Do not treat a candidate list as proof that destination-type constraints are enforced.
 
 ### Remaining interaction decisions and proof
