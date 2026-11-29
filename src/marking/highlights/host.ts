@@ -319,7 +319,24 @@ export function registerClippingHighlights(
       for (const clean of section.clean) clean();
     });
     context.addChild(child);
-    void paint(section);
+    if (element.isConnected) void paint(section);
+    else {
+      // Native reading mode post-processes detached sections before attaching them.
+      // Index equality is not a render event: paint once attachment makes offsets usable.
+      const Observer = element.ownerDocument.defaultView?.MutationObserver;
+      if (!Observer) return;
+      const observer = new Observer(() => {
+        if (!valid() || !sections.has(section)) {
+          observer.disconnect();
+          return;
+        }
+        if (!element.isConnected) return;
+        observer.disconnect();
+        void paint(section);
+      });
+      observer.observe(element.ownerDocument, { childList: true, subtree: true });
+      section.clean.push(() => observer.disconnect());
+    }
   }, 100);
   plugin.registerEvent(plugin.app.vault.on('create', request));
   plugin.registerEvent(

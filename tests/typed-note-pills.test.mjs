@@ -49,7 +49,10 @@ const wait = async () => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-async function previewFixture(t, { multi = false, hyperlink = false, overlap } = {}) {
+async function previewFixture(
+  t,
+  { multi = false, hyperlink = false, overlap, detached = false } = {},
+) {
   const f = noteFixture();
   const service = await f.service();
   await service.classify(f.clipping, 'Book');
@@ -73,7 +76,7 @@ async function previewFixture(t, { multi = false, hyperlink = false, overlap } =
     : hyperlink
       ? '<p>Before <a href="https://example.test">rich words</a> after. </p>'
       : '<p>Before <strong>rich words</strong> after. </p>';
-  f.app.doc.body.append(root);
+  if (!detached) f.app.doc.body.append(root);
   const events = [],
     processors = [],
     edits = [],
@@ -111,6 +114,10 @@ async function previewFixture(t, { multi = false, hyperlink = false, overlap } =
     f.dispose();
   });
   await wait();
+  if (detached) {
+    f.app.doc.body.append(root);
+    await wait();
+  }
   return {
     ...f,
     root,
@@ -189,6 +196,13 @@ test('reading type pill is inline after the highlighted fragment, edits its owne
   );
   assert.equal(f.edits.length, 4);
   assert.equal(f.source.content, before);
+});
+
+test('reading sections processed off-document paint on attachment without an index change', async (t) => {
+  const f = await previewFixture(t, { multi: true, detached: true });
+  assert.equal(f.root.querySelectorAll('.arbor-clipped').length, 2);
+  assert.equal(f.root.querySelectorAll('.arbor-note-type').length, 1);
+  assert.ok(f.root.querySelectorAll('p')[1].querySelector('.arbor-note-type'));
 });
 
 test('overlapping captured owners keep separate type controls and named relationship groups at their own fragment ends', async (t) => {

@@ -72,11 +72,11 @@ try {
         if(!links.some(link=>link.includes(destination.basename))||links.some(link=>link.includes(control.basename)||link.includes(other.basename)))throw Error('Native candidate view did not select the intended multi-type fixture for '+field+'. No filtering guarantee is inferred from fallback results.');
       }
       await mode('preview');
-      const group=()=>[...leaf.view.containerEl.querySelectorAll('.arbor-note-group')].find(el=>el.dataset.notePath===clipping.path);
+      const group=()=>[...leaf.view.containerEl.querySelectorAll('.markdown-preview-view .arbor-note-group')].find(el=>el.dataset.notePath===clipping.path&&el.getClientRects().length);
       await wait(group,'inline clipping pill');
       if(group().querySelector('.arbor-note-type')?.textContent!==plugin.clippingClass||group().querySelectorAll('button').length!==1||group().textContent.includes(clipping.basename))throw Error('Captured title/Edit row was not removed.');
       const inline=group().closest('.arbor-note-pills');if(!inline.closest('p')?.textContent.includes(ending)||!inline.previousElementSibling?.matches('.arbor-clipped'))throw Error('Type pill is not inline at the final matched fragment.');
-      const firstParagraph=[...leaf.view.containerEl.querySelectorAll('p')].find(el=>el.textContent.includes(opening));if(firstParagraph?.querySelector('.arbor-note-pills')||leaf.view.containerEl.querySelectorAll('.arbor-note-type').length!==1)throw Error('Multi-paragraph capture duplicated or misplaced the type control.');
+      const firstParagraph=[...leaf.view.containerEl.querySelectorAll('.markdown-preview-view p')].find(el=>el.textContent.includes(opening));if(firstParagraph?.querySelector('.arbor-note-pills')||leaf.view.containerEl.querySelectorAll('.markdown-preview-view .arbor-note-type').length!==1)throw Error('Multi-paragraph capture duplicated or misplaced the type control.');
       group().querySelector('.arbor-note-type').click();
       const edit=await wait(()=>modal(clipping.basename),'captured-owner editor');
       select(edit,'Classify captured note',semantic);click(row(edit,'Classify captured note'),'Classify');
