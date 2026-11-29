@@ -6,6 +6,8 @@ import { PendingArticleExtractor } from './pending-article-extraction.ts';
 import { FeedHost } from './feed-host.ts';
 import { isArticle } from './reading/article.ts';
 import { NativeReadingView } from './reading/native-view.ts';
+import { createReadingPosition } from './reading/position-host.ts';
+import { ReadingPositionView } from './reading/position-view.ts';
 import { createReadingQueues } from './state-host.ts';
 import { QueueView, queueViewType } from './queue-view.ts';
 import { queueLabels, readingStates } from './reading-state.ts';
@@ -20,6 +22,10 @@ export default class ArborPlugin extends Plugin {
   private loading = false;
   private resultModal?: SchemaResults;
   private readonly reading = new NativeReadingView();
+  private readonly positionLifetime = new AbortController();
+  private readonly position = createReadingPosition(this.app, () => this.getFileclass(), () => this.articleClass, this.positionLifetime.signal);
+  private readonly positionView = new ReadingPositionView(this.position,
+    (error) => { if (!this.lifetime.signal.aborted) new Notice(`Arbor reading position: ${error instanceof Error ? error.message : String(error)}`); });
   private readonly seen = new Map<WorkspaceLeaf, TFile>();
   private readingTurn = 0;
   private pendingExtraction?: PendingArticleExtractor;
@@ -50,6 +56,10 @@ export default class ArborPlugin extends Plugin {
     });
     registerArticleCapture(this, this.getFileclass, () => this.articleClass,
       (file) => { void this.extractPending(file, true); });
+    this.addCommand({ id: 'return-to-dog-ear', name: 'Return to dog-ear', callback: () => this.returnToDogEar() });
+    this.registerObsidianProtocolHandler('arbor', (params) => {
+      if (params.view === 'dog-ear' && (!params.vault || params.vault === this.app.vault.getName())) void this.returnToDogEar();
+    });
     this.addCommand({ id: 'extract-current-article', name: 'Extract current article', callback: () => {
       const file = this.app.workspace.getActiveFile();
       if (!file) { new Notice('Open a pending article first.'); return; }
@@ -105,11 +115,33 @@ export default class ArborPlugin extends Plugin {
   }
 
   onunload(): void {
+    // Obsidian's unload hook is synchronous. Drain already-captured writes without
+    // starting new sessions; process termination can still interrupt this best effort.
+    this.positionView.dispose();
+    void this.position.drain().catch(() => {}).finally(() => this.positionLifetime.abort());
     this.lifetime.abort();
     this.readingTurn++;
     this.reading.dispose();
     this.seen.clear();
     this.resultModal?.close();
+  }
+
+  private async returnToDogEar(): Promise<void> {
+    try {
+      this.positionView.flush();
+      const target = await this.position.target();
+      if (this.lifetime.signal.aborted) return;
+      if (target.outcome === 'ambiguous') {
+        new Notice(`Multiple dog-eared articles; choose one to open explicitly: ${target.paths.join(', ')}`, 10000);
+        return;
+      }
+      if (target.outcome === 'empty') { new Notice('No dog-eared article or Inbox article found.'); return; }
+      const file = this.app.vault.getFileByPath(target.path);
+      if (!file || !await isArticle(this.getFileclass, file.path, this.articleClass)) throw new Error('The return article is no longer available.');
+      if (!this.lifetime.signal.aborted) await this.app.workspace.getLeaf(false).openFile(file);
+    } catch (error) {
+      if (!this.lifetime.signal.aborted) new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   private async extractPending(file: TFile, automatic: boolean): Promise<void> {
@@ -129,6 +161,7 @@ export default class ArborPlugin extends Plugin {
 
   async setArticleClass(name: string): Promise<void> {
     if (!name.trim()) return;
+    this.positionView.reset();
     this.articleClass = name.trim();
     await this.saveSettings({ articleClass: this.articleClass });
     for (const leaf of this.app.workspace.getLeavesOfType(queueViewType)) {
@@ -147,13 +180,18 @@ export default class ArborPlugin extends Plugin {
   }
 
   private async route(file: TFile | null, attempt = 0): Promise<void> {
+    this.positionView.reconcile(this.app.workspace.getLeavesOfType('markdown'), this.app.workspace.activeLeaf);
     const turn = ++this.readingTurn;
     const leaf = this.app.workspace.activeLeaf;
     if (!leaf || !(leaf.view instanceof MarkdownView) || !file || leaf.view.file !== file) return;
     const view = leaf.view;
     const previous = this.seen.get(leaf);
     // A source-mode choice remains in force for this file in this leaf.
-    if (previous === file) { this.reading.show(leaf, view, file); return; }
+    if (previous === file) {
+      this.reading.show(leaf, view, file);
+      void this.positionView.show(leaf, view, file);
+      return;
+    }
     this.reading.remove(leaf);
     const article = await isArticle(this.getFileclass, file.path, this.articleClass);
     if (this.lifetime.signal.aborted || turn !== this.readingTurn
@@ -187,6 +225,7 @@ export default class ArborPlugin extends Plugin {
     if (view.getMode() !== 'preview') { retry(); return; }
     this.seen.set(leaf, file);
     this.reading.show(leaf, view, file);
+    void this.positionView.show(leaf, view, file);
   }
 
   private getFileclass = (): unknown => {
@@ -311,7 +350,7 @@ class ArborSettings extends PluginSettingTab {
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons work in both reading and editing modes on each article. Save URL to Inbox and the external-link context menu save automatically named articles, then attempt extraction online. Empty pending articles are also extracted when opened; Extract current article starts the same operation explicitly. Existing URL matches stay unchanged. Position persistence, dog-ear, feed expiry/deletion, and marking are not implemented yet.' });
+    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons work in both reading and editing modes on each article. Save URL to Inbox and the external-link context menu save automatically named articles, then attempt extraction online. Empty pending articles are also extracted when opened; Extract current article starts the same operation explicitly. Existing URL matches stay unchanged. Native reading saves text-anchor bookmarks and a dog-ear return pointer. Use Return to dog-ear to resume, or obsidian://arbor?vault=VAULT&view=dog-ear with the vault name URL-encoded. Feed expiry/deletion and marking are not implemented yet.' });
   }
 }
 

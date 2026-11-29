@@ -20,3 +20,31 @@ The single integrated sandbox at `~/worktrees/obsidian-arbor/integration-sandbox
 `node scripts/check-reading-host.mjs` checks the repository-owned vault identity before acting. It creates a temporary article, opens it in a new tab, waits for rendered native preview, clicks the always-visible Next and Previous controls 35 times each, checks movement before boundaries, and removes its file and tab. It ran successfully four consecutive times after the fix. The preceding diagnostic version failed repeatedly before the fix with the newly opened article stranded in source mode; a fresh manual route then entered preview. The test does not access a personal vault or promise physical-device behavior.
 
 No iPad, iPhone or Boox device behavior has been tested. The separate throwaway native-reading prototype used a different sandbox and established only the feasibility of vertical screenful stepping in that environment.
+
+## Position and dog-ear branch: synthetic proof only
+
+`feat/reading-position` adds native-preview bookmark capture/restore, safe pointer handoff, a return command, and a vault-aware URI.
+The [reading contract](../../specs/features/reading.md#reading-position-and-dog-ear-contract) defines behavior and limits.
+
+Automated tests cover:
+
+- Text spanning inline formatting, block separation, and exclusion of properties, embeds, and hidden content.
+- First-match restore, missing anchors, image-only viewports, selection guards, and explicit citation reveals.
+- Debounced capture, navigation/source escape, hidden-page flushing, disposal, and stale asynchronous opens.
+- Verified destination-first handoff, failed cleanup, multiple pointers, and newest-Inbox fallback.
+- Atomic byte conflicts, dirty buffers, file replacement, reclassification, dependency changes, and aborted writes.
+- Preservation of Markdown body bytes, unrelated YAML values, reading state, and extraction state.
+
+These are synthetic DOM and mocked-vault checks, not native Obsidian evidence.
+This branch has not rebuilt or installed the canonical sandbox. Sandbox commands require integration into `dev` in the main worktree.
+
+After integration, verify in the canonical synthetic vault:
+
+1. Scroll a long article, close it immediately, reopen it, and verify the saved quotation and restored passage.
+2. Repeat after plugin reload and a cold application restart.
+3. Open a second article and verify the new pointer before the previous pointer disappears.
+4. Use **Return to dog-ear** and its vault-aware URI. Test zero, one, and multiple pointers.
+5. Open a native block citation and confirm it takes precedence over the bookmark.
+6. Keep a divergent source buffer open in another pane; confirm Arbor preserves it and reports a blocked write.
+7. Rename the article, remove the anchor text, and test late images/reflow without claiming exact pixel restoration.
+8. Repeat relevant input and lifecycle checks on physical iPad, iPhone, and Boox before claiming device support.
