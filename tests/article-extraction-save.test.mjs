@@ -24,7 +24,7 @@ function fixture(content = initial) {
       return true;
     },
   };
-  return { state, created: { initial, url, bindingProperty: 'kind', store } };
+  return { state, created: { initial, url, bindingProperty: 'kind', articleClass: 'article', store } };
 }
 
 test('writes only the new empty article body, verifies it, then marks complete', async () => {
@@ -58,6 +58,18 @@ test('never adopts existing writing, different Fileclass binding, source, or sta
     assert.equal(state.content, changed);
     assert.equal(state.writes.length, 0);
   }
+});
+
+test('accepts the configured Fileclass role and rejects a role mismatch', async () => {
+  const { state, created } = fixture(initial.replace('kind: article', 'kind: essay'));
+  created.initial = state.content;
+  created.articleClass = 'essay';
+  assert.equal((await extractIntoNewArticle(created, getter)).outcome, 'complete');
+  assert.match(state.content, /kind: essay/);
+  const mismatch = fixture(initial);
+  mismatch.created.articleClass = 'essay';
+  assert.equal((await extractIntoNewArticle(mismatch.created, getter)).outcome, 'conflict');
+  assert.equal(mismatch.state.writes.length, 0);
 });
 
 test('does not touch a note changed between creation and the first read', async () => {

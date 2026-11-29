@@ -14,6 +14,8 @@ export interface NewArticlePlaceholder {
   initial: string;
   /** Fileclass's configured binding property, not an Arbor-owned type field. */
   bindingProperty: string;
+  /** Configured Fileclass role for articles (initially `article`). */
+  articleClass: string;
   url: string;
   store: CreatedArticleStore;
 }
@@ -29,7 +31,7 @@ function errorMessage(error: unknown): string {
 }
 
 /** Verify only a simple, explicit YAML placeholder; never infer eligibility from type alone. */
-function placeholder(initial: string, bindingProperty: string, url: string): { body: string; status: (value: 'failed' | 'complete') => string } {
+function placeholder(initial: string, bindingProperty: string, articleClass: string, url: string): { body: string; status: (value: 'failed' | 'complete') => string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(initial);
   if (!match) throw new Error('The new article must have YAML frontmatter.');
   const yaml = match[1];
@@ -39,7 +41,8 @@ function placeholder(initial: string, bindingProperty: string, url: string): { b
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
     typeof bindingProperty !== 'string' || !bindingProperty.trim() ||
     Object.getPrototypeOf(data) !== Object.prototype ||
-    data[bindingProperty] !== 'article' || data.extraction !== 'pending' || data.url !== url)
+    !articleClass.trim() || data[bindingProperty] !== articleClass ||
+    data.extraction !== 'pending' || data.url !== url)
     throw new Error('The new note is not a pending Fileclass article for this URL.');
   if (initial.slice(match[0].length).trim())
     throw new Error('The article already contains writing.');
@@ -65,7 +68,7 @@ export async function extractIntoNewArticle(
   created: NewArticlePlaceholder, get: ArticleGetter,
 ): Promise<NewArticleExtractionResult> {
   let contract: ReturnType<typeof placeholder>;
-  try { contract = placeholder(created.initial, created.bindingProperty, created.url); }
+  try { contract = placeholder(created.initial, created.bindingProperty, created.articleClass, created.url); }
   catch (error) { return { outcome: 'conflict', reason: errorMessage(error) }; }
   let current: string;
   try { current = await created.store.read(); }
