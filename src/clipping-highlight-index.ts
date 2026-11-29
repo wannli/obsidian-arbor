@@ -97,7 +97,17 @@ export class ClippingHighlightIndex {
       references.set(source.path, list); sources.set(source.path, source); clippings.set(path, file);
     }
     check();
+    const same = this.current() && this.sources.size === sources.size && this.clippings.size === clippings.size
+      && [...sources].every(([path, file]) => this.sources.get(path) === file)
+      && [...clippings].every(([path, file]) => this.clippings.get(path) === file)
+      && this.references.size === references.size && [...references].every(([path, list]) => {
+        const previous = new Map((this.references.get(path) ?? []).map(reference => [reference.path, reference]));
+        return previous.size === list.length && list.every(reference => {
+          const old = previous.get(reference.path);
+          return old?.blockId === reference.blockId && old.quotation === reference.quotation;
+        });
+      });
     this.references = references; this.sources = sources; this.clippings = clippings; this.current = current;
-    return true;
+    return !same;
   }
 }

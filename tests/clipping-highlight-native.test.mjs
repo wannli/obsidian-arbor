@@ -61,7 +61,7 @@ function fixture() {
   const plugin={app,registerEditorExtension:extension=>{plugin.extension=extension;},registerMarkdownPostProcessor:callback=>postprocessors.push(callback),registerEvent(){},register:clean=>cleanups.push(clean),addCommand:command=>commands.push(command)};
   const get=()=>token;
   const index=new ClippingHighlightIndex(app,get,()=> 'clipping',controller.signal);
-  const notify=(type,name)=>events.filter(event=>event.type===type&&event.name===name).forEach(event=>event.callback());
+  const notify=(type,name,...args)=>events.filter(event=>event.type===type&&event.name===name).forEach(event=>event.callback(...args));
   return {source,one,files,token,controller,app,plugin,get,index,notify,commands,postprocessors,children,opened};
 }
 
@@ -184,10 +184,40 @@ test('source changes, stale contexts and native render cleanup never leave a gue
   const f=hostFixture();
   try{
     await wait();assert.ok(f.root.querySelector('.arbor-clipped'));
-    f.source.content=f.source.content.replace('rich words','different writing');f.notify('vault','modify');
+    f.source.content=f.source.content.replace('rich words','different writing');f.notify('vault','modify',f.source);
     await wait();assert.equal(f.root.querySelector('.arbor-clipped'),null);
     f.source.content='Before **rich words** after. ^arbor-a\n';f.notify('metadata','changed');await wait();assert.ok(f.root.querySelector('.arbor-clipped'));
     f.children[0].clean();assert.equal(f.root.querySelector('.arbor-clipped'),null);
+  }finally{f.dispose();}
+});
+
+test('bookmark-only metadata updates preserve the same rendered highlight nodes',async()=>{
+  const f=hostFixture(' ');
+  try{
+    f.source.content='---\nkind: article\nbookmark: old\n---\n\nBefore **rich words** after. ^arbor-a\n';
+    f.context.getSectionInfo=()=>{const line=f.source.content.split('\n').findIndex(line=>line.startsWith('Before '));return{text:f.source.content,lineStart:line,lineEnd:line};};
+    await wait();const mark=f.root.querySelector('.arbor-clipped');assert.ok(mark);
+    f.source.content=f.source.content.replace('bookmark: old','bookmark: new\ndog_ear: true');
+    f.notify('vault','modify',f.source);f.notify('metadata','changed',f.source);f.notify('metadata','resolved');
+    assert.equal(f.root.querySelector('.arbor-clipped'),mark,'the bookmark event must not remove the visible mark');
+    await wait();assert.equal(f.root.querySelector('.arbor-clipped'),mark,'a settled bookmark write must not replace the mark either');
+    const lazy=document.createElement('div');lazy.innerHTML='<p>Before <strong>rich words</strong> after. </p>';f.root.append(lazy);
+    f.postprocessors[0](lazy,f.context);await settle();
+    assert.ok(lazy.querySelector('.arbor-clipped'),'newly-rendered sections use the changed frontmatter offsets');
+  }finally{f.dispose();}
+});
+
+test('source link metadata and clipping quotation changes still invalidate old marks',async()=>{
+  const f=hostFixture(' ');
+  try{
+    f.source.content='---\nkind: article\naliases: old\n---\n\nBefore **rich words** after. ^arbor-a\n';
+    f.context.getSectionInfo=()=>({text:f.source.content,lineStart:5,lineEnd:5});
+    await wait();const mark=f.root.querySelector('.arbor-clipped');assert.ok(mark);
+    f.source.content=f.source.content.replace('aliases: old','aliases: changed');f.notify('vault','modify',f.source);
+    await settle();assert.equal(f.root.querySelector('.arbor-clipped'),null,'non-position metadata cannot use the position-only fast path');
+    await wait();assert.ok(f.root.querySelector('.arbor-clipped'));
+    f.one.content=f.one.content.replace('rich words','a different quotation');f.notify('vault','modify',f.one);
+    assert.equal(f.root.querySelector('.arbor-clipped'),null);await wait();assert.equal(f.root.querySelector('.arbor-clipped'),null);
   }finally{f.dispose();}
 });
 

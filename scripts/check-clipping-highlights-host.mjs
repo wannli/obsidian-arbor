@@ -60,6 +60,29 @@ try {
       plugin.clippingHighlights.refresh();
       await wait(highlighted);
       if (await app.vault.read(source) !== before) throw Error('Highlight refresh changed article bytes.');
+      // Exercise the real bookmark-only metadata path, sampling actual presentation frames.
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const root = leaf.view.previewMode.containerEl;
+      const stableMarks = [...root.querySelectorAll('.arbor-clipped')];
+      const oldBookmark = app.metadataCache.getFileCache(source)?.frontmatter?.bookmark;
+      let bookmarkFrames = 0, bookmarkFlickerFrames = 0, sampling = true, frame;
+      const sample = () => {
+        if (!sampling) return;
+        bookmarkFrames++;
+        if (!highlighted()) bookmarkFlickerFrames++;
+        frame = requestAnimationFrame(sample);
+      };
+      frame = requestAnimationFrame(sample);
+      try {
+        for (const bookmark of ['First saved quotation', 'Second saved quotation']) {
+          await app.fileManager.processFrontMatter(source, fm => { fm.bookmark = bookmark; });
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+      } finally {
+        sampling = false; cancelAnimationFrame(frame);
+        await app.fileManager.processFrontMatter(source, fm => { if (oldBookmark === undefined) delete fm.bookmark; else fm.bookmark = oldBookmark; });
+      }
+      if (!bookmarkFrames || bookmarkFlickerFrames || stableMarks.some(mark => !mark.isConnected)) throw Error('Bookmark changes made reading-mode clipping highlights flicker: ' + bookmarkFlickerFrames + '/' + bookmarkFrames + ' frames.');
       const marked = highlighted();
       const highlightBackground = getComputedStyle(marked[0]).backgroundColor;
       if (['transparent', 'rgba(0, 0, 0, 0)'].includes(highlightBackground)) throw Error('Clipping marks have no visible highlight background.');
@@ -80,7 +103,7 @@ try {
       await openSource(); await wait(highlighted);
       return { expectedClippings: 2, highlightedClippings: 2, nativeTrailingWhitespace: true,
         sourceBytesPreserved: true, clickOpensClipping: true, reopeningRestoresHighlights: true, highlightBackground,
-        editorHighlights: 2, editorHighlightBackground,
+        editorHighlights: 2, editorHighlightBackground, bookmarkFrames, bookmarkFlickerFrames,
         highlightTexts: highlighted().map(mark => mark.textContent) };
     } finally {
       if (leaf) leaf.detach();
@@ -94,7 +117,7 @@ try {
   assert.equal(result.highlightedClippings, result.expectedClippings);
   assert.equal(host.errors.length, 0, 'No captured app errors during native highlight checks');
   const report = { time: new Date().toISOString(), artifactSha256, ...result, errors: host.errors,
-    scope: 'Native desktop reading-mode and editor highlight visibility, paragraph-ID whitespace, reading-mode click/open/reopen, and source-byte preservation; not mobile or a full editor interaction proof' };
+    scope: 'Native desktop reading-mode and editor highlight visibility, paragraph-ID whitespace, bookmark-only updates without highlight flicker, reading-mode click/open/reopen, and source-byte preservation on refresh; not mobile or a full editor interaction proof' };
   await host.save('clipping-highlights-host.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } finally { host.close(); }

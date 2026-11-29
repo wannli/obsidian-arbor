@@ -1,4 +1,4 @@
-import { MarkdownRenderChild, MarkdownView, Notice, SuggestModal, editorInfoField } from 'obsidian';
+import { MarkdownRenderChild, MarkdownView, Notice, SuggestModal, editorInfoField, getFrontMatterInfo, parseYaml } from 'obsidian';
 import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
 import { ClippingHighlightIndex } from './clipping-highlight-index.ts';
 import { clippingHighlights } from './clipping-highlights.ts';
@@ -6,6 +6,19 @@ import { clippingEditorExtension } from './clipping-highlight-editor.ts';
 import { clippingPreviewCss, decorateClippingParagraph, hasClippingSelection, sameClippingParagraphText } from './clipping-highlight-preview.ts';
 
 interface Section { element: HTMLElement; context: MarkdownPostProcessorContext; clean: (() => void)[]; turn: number }
+
+/** Only reading-position metadata may change without invalidating source passages or link resolution. */
+function sameClippingSource(previous: string, next: string): boolean {
+  if (previous === next) return true;
+  const before = getFrontMatterInfo(previous), after = getFrontMatterInfo(next);
+  if (!before.exists || !after.exists || previous.slice(before.contentStart) !== next.slice(after.contentStart)) return false;
+  try {
+    const a: unknown = parseYaml(before.frontmatter), b: unknown = parseYaml(after.frontmatter);
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return false;
+    const entries = (value: object) => Object.entries(value).filter(([key]) => key !== 'bookmark' && key !== 'dog_ear').sort(([a], [b]) => a.localeCompare(b));
+    return JSON.stringify(entries(a)) === JSON.stringify(entries(b));
+  } catch { return false; }
+}
 
 /** Compose a read-only reverse index with the two native presentation adapters. */
 export function registerClippingHighlights(plugin: Plugin, getFileclass: () => unknown, getClass: () => string,
@@ -96,8 +109,8 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
     refreshing = true;
     const turn = revision;
     try {
-      await index.refresh();
-      if (valid() && turn === revision) { errorMessage = ''; notify(); }
+      const changed = await index.refresh();
+      if (valid() && turn === revision) { errorMessage = ''; if (changed) notify(); }
     } catch (error) {
       if (!valid() || turn !== revision) return;
       index.clear(); notify();
@@ -115,6 +128,25 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
     timer = setTimeout(() => { void refresh(); }, 100);
     // Fileclass may recognise a newly-created/reclassified clipping after its native metadata event.
     retry = setTimeout(() => { void refresh(); }, 1000);
+  };
+  const changes = new Map<TFile, number>();
+  let changeTurn = 0;
+  const fileChanged = async (file?: TFile) => {
+    const previous = file && snapshots.get(file.path);
+    if (!file || !previous || index.has(file.path)) { request(); return; }
+    const path = file.path, turn = ++changeTurn, currentRevision = revision;
+    changes.set(file, turn);
+    try {
+      const [before, after] = await Promise.all([previous, plugin.app.vault.read(file)]);
+      if (!valid() || changes.get(file) !== turn || revision !== currentRevision) return;
+      if (file.path !== path || plugin.app.vault.getFileByPath(path) !== file || !sameClippingSource(before, after)) { request(); return; }
+      // Native preview retains its paragraph nodes for position-only updates. Keep their marks too.
+      // New sections and editor offsets must still use the latest frontmatter length.
+      snapshots.set(path, Promise.resolve(after)); derived.delete(path);
+      for (const section of sections) if (section.context.sourcePath === path && !section.clean.length) void paint(section);
+      for (const update of editorSubscribers) update();
+    } catch { if (valid() && changes.get(file) === turn) request(); }
+    finally { if (changes.get(file) === turn) changes.delete(file); }
   };
   const installDocument = (doc: Document) => {
     if (documents.has(doc)) return;
@@ -145,11 +177,12 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
     context.addChild(child); void paint(section);
   }, 100);
   plugin.registerEvent(plugin.app.vault.on('create', request));
-  plugin.registerEvent(plugin.app.vault.on('modify', request));
+  plugin.registerEvent(plugin.app.vault.on('modify', file => { void fileChanged(plugin.app.vault.getFileByPath(file.path) ?? undefined); }));
   plugin.registerEvent(plugin.app.vault.on('delete', request));
   plugin.registerEvent(plugin.app.vault.on('rename', request));
-  plugin.registerEvent(plugin.app.metadataCache.on('changed', request));
-  plugin.registerEvent(plugin.app.metadataCache.on('resolved', request));
+  plugin.registerEvent(plugin.app.metadataCache.on('changed', file => { void fileChanged(file); }));
+  // Resolution is not evidence that a saved quotation changed. Publish only a changed reverse index.
+  plugin.registerEvent(plugin.app.metadataCache.on('resolved', () => { void refresh(); }));
   plugin.registerEvent(plugin.app.workspace.on('file-open', request));
   plugin.addCommand({ id: 'refresh-clipping-highlights', name: 'Refresh clipping highlights', callback: request });
   plugin.addCommand({ id: 'open-clippings-in-note', name: 'Open clippings in current note', callback: () => {
@@ -173,7 +206,7 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
     for (const update of editorSubscribers) update();
     editorSubscribers.clear();
     for (const section of sections) { section.turn++; for (const clean of section.clean) clean(); }
-    sections.clear(); snapshots.clear(); derived.clear();
+    sections.clear(); snapshots.clear(); derived.clear(); changes.clear();
     for (const clean of documents.values()) clean(); documents.clear();
     for (const picker of pickers) picker.close(); pickers.clear();
   };
