@@ -248,7 +248,7 @@ class LinkPassageModal extends Modal {
     private readonly ui: TypedNoteUI,
     private readonly service: TypedNoteService,
     private readonly source: TFile,
-    private readonly selection: ClippingSelection,
+    private readonly passageSelection: ClippingSelection,
     private readonly guard: () => void,
     private linkSource: boolean,
     private readonly changed: () => void,
@@ -295,7 +295,7 @@ class LinkPassageModal extends Modal {
                     await this.service.linkPassage(
                       this.source,
                       choice.file,
-                      this.selection,
+                      this.passageSelection,
                       this.guard,
                     );
                     this.ui.notice(

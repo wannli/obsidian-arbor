@@ -29,9 +29,10 @@ const bundle = await build({
       export function parseLinktext(text) {const at=text.indexOf('#');return at<0?{path:text,subpath:''}:{path:text.slice(0,at),subpath:text.slice(at)};}
       export class MarkdownView {}
       export class Notice { static messages=[]; constructor(text) {Notice.messages.push(text);} }
+      // Native Modal.open owns selection for focus restoration; subclasses must not reuse it.
       export class Modal {
         static opened=[]; constructor(app){this.app=app;this.contentEl=app.doc.createElement('div');}
-        setTitle(title){this.title=title;} open(){Modal.opened.push(this);this.app.doc.body.append(this.contentEl);this.onOpen?.();}
+        setTitle(title){this.title=title;} open(){this.selection={win:this.app.doc.defaultView,range:null,focusEl:null,focusVisible:false};Modal.opened.push(this);this.app.doc.body.append(this.contentEl);this.onOpen?.();}
         close(){if(this.didClose)return;this.didClose=true;this.onClose?.();this.contentEl.remove();}
         onClose(){this.contentEl.empty();}
       }

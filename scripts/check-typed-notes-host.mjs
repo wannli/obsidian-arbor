@@ -49,6 +49,11 @@ try {
     const header = type => '---\\n' + JSON.stringify(alias) + ': ' + JSON.stringify(type) + '\\n';
     const modal = title => [...document.querySelectorAll('.modal')].find(el => el.querySelector('.modal-title')?.textContent === title);
     const row = (root, name) => [...root.querySelectorAll('.setting-item')].find(el => el.querySelector('.setting-item-name')?.textContent === name);
+    const close = root => {
+      const control = root.querySelector('.modal-close-button, .modal-close') ?? [...root.querySelectorAll('.modal-header-button')].find(el => el.querySelector('.lucide-x'));
+      if (!control) throw Error('Native modal close control is unavailable.');
+      control.click();
+    };
     const click = (root, text) => { const button = [...root.querySelectorAll('button')].find(button => button.textContent.trim() === text); if (!button) throw Error('Missing native button: ' + text); button.click(); };
     const select = (root, name, value) => { const input = row(root, name)?.querySelector('select'); if (!input) throw Error('Missing native selector: ' + name); input.value = value; input.dispatchEvent(new Event('change', {bubbles:true})); };
     const text = (root, name, value) => { const input = row(root, name)?.querySelector('input'); if (!input) throw Error('Missing native field: ' + name); input.value = value; input.dispatchEvent(new Event('input', {bubbles:true})); };
@@ -89,7 +94,7 @@ try {
       click(edit, 'Other fields…'); const other = await wait(() => modal('Other fields'), 'other fields');
       await wait(() => row(other, 'Summary'), 'summary field');text(other, 'Summary', 'Saved in native host');click(row(other, 'Summary'), 'Save');
       await wait(async () => await api.getValue(clipping.path, 'summary') === 'Saved in native host', 'Fileclass field write');
-      other.querySelector('.modal-close-button')?.click();edit.querySelector('.modal-close-button')?.click();
+      close(other);close(edit);
       await wait(() => pills()?.querySelector('[data-relationship="written_by"]'), 'saved non-preset relationship pills');
       const group = pills();
       if (group.querySelector('.arbor-note-type')?.textContent !== semantic) throw Error('Pill does not use actual primary Fileclass.');
@@ -135,7 +140,7 @@ try {
         narrowWidth:innerWidth,pillBackground,unloadCleanup:true,artifactScope:'native desktop synthetic DOM/command flow; no physical touch, mover timing, filter guarantee or cross-device proof'};
     } finally {
       if (createEvent) app.vault.offref(createEvent);
-      for (const dialog of [...document.querySelectorAll('.modal')]) if (/^(Link or create note|Create typed note|Other fields|Relationship destinations|Arbor typed clipping)/.test(dialog.querySelector('.modal-title')?.textContent ?? '')) dialog.querySelector('.modal-close-button')?.click();
+      for (const dialog of [...document.querySelectorAll('.modal')]) if (/^(Link or create note|Create typed note|Other fields|Relationship destinations|Arbor typed clipping)/.test(dialog.querySelector('.modal-title')?.textContent ?? '')) close(dialog);
       if (leaf) leaf.detach();if(original) await app.workspace.revealLeaf(original);
       for (const file of created.reverse()) {if(app.vault.getFileByPath(file.path)!==file)throw Error('Fixture identity changed; refusing cleanup: '+file.path);await app.vault.delete(file);}
     }

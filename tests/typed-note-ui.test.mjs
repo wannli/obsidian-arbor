@@ -54,6 +54,11 @@ test('link-or-create picker saves only the optional source reference; existing d
   const f = setup(t),
     before = f.person.content;
   const parent = await openLink(f);
+  assert.equal(
+    parent.selection.snapshot,
+    undefined,
+    'native modal selection is focus state, not the passage snapshot',
+  );
   pick(latest().getSuggestions('Alias')[0]);
   await settle();
   assert.equal(parent.didClose, true);
