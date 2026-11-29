@@ -5,7 +5,7 @@ status: desktop-native-proof-in-integration-sandbox
 
 # Native reading slice: current verification
 
-This slice uses Obsidian's own Markdown reading mode for Fileclass-confirmed articles. A pane action shows or hides Previous/Next screenful buttons. A separate command opens the same note in Markdown source mode. It does not implement durable position, dog-ear handoff, queue navigation, or Mark.
+This slice uses Obsidian's own Markdown reading mode for Fileclass-confirmed articles. Previous/Next screenful buttons are always available on those article panes. A separate command opens the same note in Markdown source mode. It does not implement durable position, dog-ear handoff, queue navigation, or Mark.
 
 `npm run check` passed typechecking, 31 automated tests and a browser-targeted bundle in the independent reading worktree. The tests cover Fileclass membership and screenful clamping, not host view lifecycle or device input.
 
@@ -17,6 +17,6 @@ A separate repository-owned synthetic vault on bwd loaded Fileclass 0.2.15 and A
 
 The single integrated sandbox at `~/worktrees/obsidian-arbor/integration-sandbox/.sandbox/vault` rendered native preview content in Obsidian 1.15.1. A fresh synthetic article sometimes stayed in source mode even though Fileclass recognised it. Instrumentation showed Arbor requested preview before Obsidian's outer `openFile` transition settled; the native request returned with the view still in source mode. Arbor had already recorded the file as handled, so subsequent events could not restore reading mode. The integration fix records the file only after preview is observed and retries a bounded number of times while the same file and leaf remain active.
 
-`node scripts/check-reading-host.mjs` checks the repository-owned vault identity before acting. It creates a temporary article, opens it in a new tab, waits for rendered native preview, clicks Next and Previous 35 times each, checks movement before boundaries, and removes its file and tab. It ran successfully four consecutive times after the fix. The preceding diagnostic version failed repeatedly before the fix with the newly opened article stranded in source mode; a fresh manual route then entered preview. The test does not access a personal vault or promise physical-device behavior.
+`node scripts/check-reading-host.mjs` checks the repository-owned vault identity before acting. It creates a temporary article, opens it in a new tab, waits for rendered native preview, clicks the always-visible Next and Previous controls 35 times each, checks movement before boundaries, and removes its file and tab. It ran successfully four consecutive times after the fix. The preceding diagnostic version failed repeatedly before the fix with the newly opened article stranded in source mode; a fresh manual route then entered preview. The test does not access a personal vault or promise physical-device behavior.
 
 No iPad, iPhone or Boox device behavior has been tested. The separate throwaway native-reading prototype used a different sandbox and established only the feasibility of vertical screenful stepping in that environment.

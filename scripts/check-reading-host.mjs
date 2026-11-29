@@ -73,11 +73,10 @@ try {
       const root = view.previewMode.containerEl;
       const actions = () => [...view.containerEl.querySelectorAll('[aria-label]')];
       const button = (name) => actions().find((element) => element.getAttribute('aria-label') === name);
-      await waitFor(() => button('Show page buttons') || button('Hide page buttons'));
-      const enabledBefore = !!button('Hide page buttons');
-      if (!enabledBefore) button('Show page buttons').click();
-      try {
-        const viewport = await waitFor(() => [root, ...root.querySelectorAll('*')].find((element) =>
+      await waitFor(() => button('Next screenful') && button('Previous screenful'));
+      if (button('Next screenful').hidden || button('Previous screenful').hidden)
+        throw new Error('Page controls are unexpectedly hidden.');
+      const viewport = await waitFor(() => [root, ...root.querySelectorAll('*')].find((element) =>
           /auto|scroll/.test(getComputedStyle(element).overflowY)
           && element.clientHeight > 100 && element.scrollHeight > element.clientHeight));
         let next = 0, previous = 0;
@@ -98,7 +97,6 @@ try {
           previous++;
         }
         return { next, previous, finalTop: viewport.scrollTop, mode: view.getMode() };
-      } finally { if (!enabledBefore) button('Hide page buttons')?.click(); }
     } finally {
       const wasActive = app.workspace.activeLeaf === leaf;
       leaf?.detach();

@@ -16,7 +16,7 @@ export default class ArborPlugin extends Plugin {
   private readonly lifetime = new AbortController();
   private loading = false;
   private resultModal?: SchemaResults;
-  private readonly reading = new NativeReadingView(() => { void this.togglePageButtons(); });
+  private readonly reading = new NativeReadingView();
   private readonly seen = new Map<WorkspaceLeaf, TFile>();
   private readingTurn = 0;
 
@@ -31,7 +31,6 @@ export default class ArborPlugin extends Plugin {
       if ('articleClass' in saved && typeof saved.articleClass === 'string' && saved.articleClass.trim()) {
         this.articleClass = saved.articleClass.trim();
       }
-      if ('pageButtons' in saved && saved.pageButtons === true) this.reading.togglePages();
     }
     this.registerView(queueViewType, (leaf) => new QueueView(leaf, this.queues));
     registerArticleCapture(this, this.getFileclass, () => this.articleClass);
@@ -53,8 +52,6 @@ export default class ArborPlugin extends Plugin {
     });
     this.addCommand({ id: 'load-supplied-schemas', name: 'Load supplied Fileclass schemas',
       callback: () => this.loadSchemas() });
-    this.addCommand({ id: 'toggle-page-buttons', name: 'Toggle reading page buttons',
-      callback: () => this.togglePageButtons() });
     this.addCommand({ id: 'open-as-markdown', name: 'Open article as Markdown source',
       checkCallback: (checking) => {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
@@ -88,11 +85,6 @@ export default class ArborPlugin extends Plugin {
       await this.saveData({ ...(saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}), ...patch });
     });
     return this.saving;
-  }
-
-  private async togglePageButtons(): Promise<void> {
-    this.reading.togglePages();
-    await this.saveSettings({ pageButtons: this.reading.pagesEnabled });
   }
 
   async setArticleClass(name: string): Promise<void> {
@@ -222,7 +214,7 @@ class ArborSettings extends PluginSettingTab {
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Toggle vertical screenful buttons with the reading command or pane action. Manual capture creates a new, explicitly named article only. Position persistence, dog-ear, feeds, and marking are not implemented yet.' });
+    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons appear on each article. Manual capture creates a new, explicitly named article only. Position persistence, dog-ear, feeds, and marking are not implemented yet.' });
   }
 }
 

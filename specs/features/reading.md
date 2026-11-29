@@ -10,7 +10,7 @@ status: consolidated-draft
 Targets are desktop, iPad, iPhone, and Android Boox. One architecture must account for different pane sizes, touch/keyboard input, and e-ink constraints; device success requires actual device evidence.
 
 A quiet, Obsidian-native reading view of the same Markdown file, not a second document.
-Native Obsidian Markdown reading mode is the default for `article`; an optional pagination switch shows Previous/Next buttons that step vertically by a screenful with overlap. These buttons stay within the article and never advance to another note. Horizontal book columns are not part of this selected interaction.
+Native Obsidian Markdown reading mode is the default for `article`. Previous/Next buttons are always available there and step vertically by a screenful with overlap. These buttons stay within the article and never advance to another note. Horizontal book columns are not part of this selected interaction.
 Notes recognised by Fileclass as `article` open in native reading mode by default. Other notes use normal Markdown opening unless reading mode is explicitly requested.
 Open as Markdown source switches the current note to Obsidian's native source editor without immediately forcing it back into reading mode.
 Switching views does not change type, state, or file location and does not create a copy.
@@ -47,7 +47,7 @@ Actual mobile, e-ink, and cross-device claims require relevant device evidence; 
 
 ## Open details
 
-The earlier [view architecture investigation](../../docs/research/261125-reader-view-options.md) recommended a dedicated file view for horizontal book pages. The later [native-host prototype](../../docs/research/261125-native-reading-feasibility.md) found that ordinary native flow supports vertical screenful stepping while forcing horizontal columns breaks native paragraph navigation. Wannes selected native reading mode by default with optional vertical screenful buttons. The prototype remains throwaway evidence, not a verified production implementation.
+The earlier [view architecture investigation](../../docs/research/261125-reader-view-options.md) recommended a dedicated file view for horizontal book pages. The later [native-host prototype](../../docs/research/261125-native-reading-feasibility.md) found that ordinary native flow supports vertical screenful stepping while forcing horizontal columns breaks native paragraph navigation. Wannes selected native reading mode by default with always-available vertical screenful buttons; no pagination switch is needed. The prototype remains throwaway evidence, not a verified production implementation.
 Native opening/escape, durable position, selection mapping, and device behavior still need implementation and isolated-host proof.
 
 See [opening/navigation integration](../../docs/planning/open-seams.md#opening-and-navigation-integration).
