@@ -1,5 +1,6 @@
 import { MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder, getFrontMatterInfo, parseYaml, requestUrl } from 'obsidian';
 import { registerClipping } from './clipping-host.ts';
+import { registerClippingHighlights } from './clipping-highlight-host.ts';
 import type { App, TFile, WorkspaceLeaf } from 'obsidian';
 import { registerArticleCapture } from './article-capture-command.ts';
 import { registerArticleExtraction } from './article-extraction-command.ts';
@@ -30,6 +31,7 @@ export default class ArborPlugin extends Plugin {
   private readonly seen = new Map<WorkspaceLeaf, TFile>();
   private readingTurn = 0;
   private pendingExtraction?: PendingArticleExtractor;
+  private clippingHighlights?: ReturnType<typeof registerClippingHighlights>;
 
   articleClass = 'article';
   clippingClass = 'clipping';
@@ -69,6 +71,7 @@ export default class ArborPlugin extends Plugin {
       void this.extractPending(file, false);
     } });
     registerArticleExtraction(this, this.getFileclass, () => this.articleClass);
+    this.clippingHighlights = registerClippingHighlights(this, this.getFileclass, () => this.clippingClass, this.lifetime.signal);
     registerClipping(this, this.getFileclass, () => this.clippingClass, () => this.articleClass, async file => {
       const info = getFrontMatterInfo(await this.app.vault.read(file));
       const properties = info.exists ? parseYaml(info.frontmatter) : {};
@@ -127,6 +130,7 @@ export default class ArborPlugin extends Plugin {
   onunload(): void {
     // Obsidian's unload hook is synchronous. Drain already-captured writes without
     // starting new sessions; process termination can still interrupt this best effort.
+    this.clippingHighlights?.dispose();
     this.positionView.dispose();
     void this.position.drain().catch(() => {}).finally(() => this.positionLifetime.abort());
     this.lifetime.abort();
@@ -172,6 +176,7 @@ export default class ArborPlugin extends Plugin {
   async setClippingClass(name: string): Promise<void> {
     if (!name.trim()) return;
     this.clippingClass = name.trim();
+    this.clippingHighlights?.refresh();
     await this.saveSettings({ clippingClass: this.clippingClass });
   }
 

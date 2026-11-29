@@ -17,6 +17,8 @@ const bundled = await build({
       export class TFolder {}
       export class MarkdownView {}
       export class MarkdownRenderChild {}
+      export class SuggestModal {}
+      export const editorInfoField = {};
       export function parseLinktext(text) {
         const at = text.indexOf('#');
         return at < 0 ? {path: text, subpath: ''} : {path: text.slice(0, at), subpath: text.slice(at)};
@@ -39,7 +41,7 @@ const bundled = await build({
         addCommand(command) { this.commands.set(command.id, command); }
         registerObsidianProtocolHandler(name, handler) { this.protocols.set(name, handler); }
         registerEvent() {} registerView() {} addSettingTab() {}
-        registerMarkdownPostProcessor() {} register() {}
+        registerMarkdownPostProcessor() {} registerEditorExtension() {} register() {}
       }
     `, resolveDir: root }));
   } }],
@@ -63,6 +65,7 @@ async function fixture(values) {
     },
     metadataCache: { on: () => ({}) },
     vault: {
+      on: () => ({}),
       getName: () => 'Synthetic Vault',
       getAbstractFileByPath: path => files.find(({ file }) => file.path === path)?.file ?? null,
       getFileByPath: path => files.find(({ file }) => file.path === path)?.file ?? null,

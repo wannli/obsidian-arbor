@@ -141,3 +141,58 @@ These tests do not certify actual Obsidian behavior or Automatic Note Mover even
 Native desktop selection, command-palette selection lifetime, header focus, source-save synchronization, real Fileclass forms, and mover behavior still need sandbox checks.
 Touch selection, narrow layouts, popouts, and physical iPad/iPhone/Boox remain unverified.
 The feature worktree must not generate or update the sandbox. Integrate into `dev` in the main worktree before native-host verification.
+
+## Derived clipping highlights
+
+The user approved visual source-passage highlights derived from saved clippings, in reading mode and the editor.
+The `feat/clipping-highlights` branch implements this direction without source edits or separate highlight records.
+
+### Matching and updates
+
+Fileclass supplies clipping membership using Arbor's configured clipping class.
+The saved clipping's native `origin` resolves its source note and paragraph ID.
+Its first top-level quotation supplies the snapshot text; personal writing and later quotations are not indexed.
+Source matching uses the same bounded Markdown projection as clipping capture.
+The passage must occur exactly once within the uniquely identified source paragraph.
+Missing IDs, repeated quotations within that paragraph, duplicate IDs, unsupported content and stale render contexts produce no highlight.
+Equal text in another paragraph is never a fallback.
+Clipping edits change only this derived presentation; source edits never rewrite the quotation.
+
+The reverse index exists only in memory.
+Vault and metadata events refresh it after create, edit, rename, move, delete or reclassification.
+A short delayed recheck allows Fileclass's index to settle after native metadata events.
+Refresh clears stale indicators rather than displaying unverified matches.
+Source and clipping identities are checked so replacements cannot inherit an old match.
+A Fileclass reload or clipping-class change invalidates the presentation.
+**Arbor: Refresh clipping highlights** explicitly repeats the read-only lookup.
+
+### Native interactions
+
+Reading mode decorates only exact, source-backed paragraph text, preserving inline formatting.
+Click a highlighted passage to open its clipping. Ctrl/Cmd/Shift-click requests a new tab.
+A focused reading-mode highlight also opens with Enter.
+Text dragging and active selections do not open notes or trigger a repaint.
+Updates deferred during selection apply after the selection collapses.
+Existing source hyperlinks retain their original destinations; Arbor does not create nested links.
+
+The editor uses Obsidian's host-provided CodeMirror 6 with read-only decorations.
+Ordinary clicks still place the caret, and text remains editable.
+Ctrl/Cmd-click opens a clipping in a new tab; keyboard-focused highlight activation uses Enter.
+Decorations recompute against the current editor buffer, including unsaved edits, without issuing document changes.
+Overlapping passages offer the clippings that cover the clicked segment rather than choosing arbitrarily.
+
+**Arbor: Open clippings in current note** provides command-palette access in both modes, including passages inside source links.
+A single match opens directly; multiple matches use a searchable native picker with note names and paths.
+Highlights use native theme colors plus an underline, not a separate theme or styling preference.
+Per-document preview styles support popouts and are removed on unload.
+Pending reads, render children, editor subscriptions, selection listeners, timers and open pickers are invalidated or cleaned up on unload.
+
+### Verification limits
+
+Automated tests cover source/quotation mapping, original CRLF editor offsets, duplicate and overlapping matches, identity races, and index updates.
+DOM tests cover text selection, keyboard/click activation, preserved source hyperlinks, popout cleanup and delayed-read cancellation.
+Tests instantiate real CodeMirror 6 editors to check decorations, ordinary caret clicks, modifier-click navigation and edit-driven removal without document changes.
+These are simulated Obsidian adapters, not native desktop or device evidence.
+
+The branch must be integrated into main-worktree `dev` before sandbox installation.
+Native Obsidian reading/live-preview/source modes, lazy rendering, Fileclass event timing, narrow panes, theme contrast, touch selection, and physical iPad/iPhone/Boox still need verification.
