@@ -164,6 +164,16 @@ The full unattended native smoke was attempted but still fails on reading-contro
 Local evidence: `.sandbox/evidence/native-reading/clipping-centred-installed.{json,png}` and `clipping-centred-deployment.json`.
 This proves installation, reload, command removal, alias-aware Base creation, approved schema setup and visible editor choices, not a reliable complete relationship-flow smoke or physical-device behavior.
 
+### Inline grey relationship pills
+
+Runtime `d032240` replaces the separate label/destination rows with one grey phrase pill per destination, inline beside the purple owner type.
+The native reading view was checked with the actual **written by Truth** and **related to Zen** relationships.
+Both share their type pill's vertical position, use a neutral grey background distinct from the type colour, and have no standalone label or vertical rule.
+All 33 inspected Markdown/Base files retained their hashes; installed artifacts match `dist/`.
+Evidence: `.sandbox/evidence/native-reading/inline-grey-relationships.{json,png}`.
+The shared reading/CM6 renderer and navigation regressions pass in the **342-test** automated suite.
+This focused native check does not replace the still-outstanding reliable full enrichment smoke or physical-device proof.
+
 ### Historical typed-note desktop evidence, not current-model proof
 
 The old scenario passed on **Obsidian 1.15.1**, unchanged **Fileclass 0.2.15**, runtime commit `2f81ec9`.
