@@ -32,19 +32,15 @@ export const notePillTheme = {
   },
   '.arbor-note-group': {
     display: 'inline-flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
     gap: '0.2em',
     minWidth: '0',
     maxWidth: '100%',
   },
   '.arbor-note-row': {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    gap: '0.25em 0.5em',
-    minWidth: '0',
-    maxWidth: '100%',
+    display: 'contents',
   },
   'a.arbor-note-pill, button.arbor-note-pill': {
     display: 'inline-block',
@@ -69,23 +65,21 @@ export const notePillTheme = {
     backgroundColor: 'var(--tag-background-hover)',
     color: 'var(--tag-color-hover)',
   },
+  'a.arbor-note-relationship': {
+    backgroundColor: 'var(--background-modifier-hover)',
+    color: 'var(--text-muted)',
+    borderColor: 'var(--background-modifier-border)',
+  },
+  'a.arbor-note-relationship:hover': {
+    backgroundColor: 'var(--background-modifier-active-hover)',
+    color: 'var(--text-normal)',
+  },
   '.arbor-note-pill:focus-visible': {
     outline: '2px solid var(--interactive-accent)',
     outlineOffset: '2px',
   },
   '.arbor-note-relations': {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.2em',
-    paddingInlineStart: '0.5em',
-    borderInlineStart: '1px solid var(--background-modifier-border)',
-    minWidth: '0',
-    maxWidth: '100%',
-  },
-  '.arbor-relationship-label': {
-    color: 'var(--text-muted)',
-    fontSize: 'var(--font-ui-smaller)',
-    overflowWrap: 'anywhere',
+    display: 'contents',
   },
 };
 const kebab = (name: string) => name.replace(/[A-Z]/gu, (letter) => '-' + letter.toLowerCase());
@@ -126,7 +120,7 @@ export function renderNotePills(
   };
   const link = (parent: HTMLElement, text: string, path?: string) => {
     const pill = doc.createElement('a');
-    pill.className = 'arbor-note-pill';
+    pill.className = 'arbor-note-pill arbor-note-relationship';
     pill.textContent = text;
     if (path) {
       pill.setAttribute('href', path);
@@ -170,11 +164,9 @@ export function renderNotePills(
       const values = doc.createElement('span');
       values.className = 'arbor-note-row';
       values.dataset.relationship = field.name;
-      const label = doc.createElement('span');
-      label.className = 'arbor-relationship-label';
-      label.textContent = `${field.label}:`;
-      values.append(label);
-      field.links.forEach((value) => link(values, value.text, value.path));
+      field.links.forEach((value) =>
+        link(values, `${field.label.toLocaleLowerCase()} ${value.text}`, value.path),
+      );
       relations.append(values);
     }
     if (relations.childElementCount) group.append(relations);

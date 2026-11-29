@@ -19,13 +19,15 @@ const {
   clippingEditorExtension,
   clippingHighlights,
   notePillCss,
+  notePillTheme,
+  renderNotePills,
   visibleText,
 } = await bundleTest(
   `
   export {registerClippingHighlights} from './src/marking/highlights/host.ts';
   export {clippingEditorExtension} from './src/marking/highlights/editor.ts';
   export {clippingHighlights} from './src/marking/highlights/derive.ts';
-  export {notePillCss} from './src/marking/highlights/note-pills.ts';
+  export {notePillCss,notePillTheme,renderNotePills} from './src/marking/highlights/note-pills.ts';
   export {visibleText} from './src/reading/visible-text.ts';`,
   {
     platform: 'browser',
@@ -157,8 +159,8 @@ test('reading type pill is inline after the highlighted fragment, edits its owne
     [...pills.querySelectorAll('[data-relationship]')].map((el) => el.dataset.relationship),
     ['written_by'],
   );
-  assert.equal(pills.querySelector('.arbor-relationship-label').textContent, 'Written by:');
-  assert.equal(pills.querySelector('.arbor-note-relations a').textContent, 'Person');
+  assert.equal(pills.querySelector('.arbor-relationship-label'), null);
+  assert.equal(pills.querySelector('.arbor-note-relations a').textContent, 'written by Person');
   assert.equal(
     visibleText(f.root).text.trim(),
     'Before rich words after.',
@@ -206,6 +208,66 @@ test('reading type pill is inline after the highlighted fragment, edits its owne
   assert.equal(f.source.content, before);
 });
 
+test('each saved destination is one grey inline relationship phrase beside its purple owner type', () => {
+  const opened = [],
+    provider = {
+      note: () => ({
+        path: 'Clip.md',
+        name: 'Clip',
+        type: 'clipping',
+        relationships: [
+          { name: 'written_by', label: 'Written by', links: [{ text: 'Truth', path: 'Truth.md' }] },
+          {
+            name: 'related_to',
+            label: 'Related to',
+            links: [
+              { text: 'Zen', path: 'Zen.md' },
+              { text: 'Mindfulness', path: 'Mindfulness.md' },
+              { text: 'Missing', link: '[[Missing]]' },
+            ],
+          },
+        ],
+      }),
+      open: (path, newTab) => opened.push({ path, newTab }),
+      edit() {},
+    };
+  const root = renderNotePills(document, ['Clip.md'], provider);
+  const pills = [...root.querySelectorAll('.arbor-note-relationship')];
+  assert.deepEqual(
+    pills.map((p) => p.textContent),
+    ['written by Truth', 'related to Zen', 'related to Mindfulness', 'related to Missing'],
+  );
+  assert.equal(root.querySelector('.arbor-relationship-label'), null);
+  assert.equal(root.querySelectorAll('button').length, 1);
+  assert.equal(root.querySelector('button').textContent, 'clipping');
+  assert.equal(notePillTheme['.arbor-note-group'].flexDirection, 'row');
+  assert.equal(notePillTheme['.arbor-note-group'].flexWrap, 'wrap');
+  assert.equal(notePillTheme['.arbor-note-relations'].display, 'contents');
+  assert.equal(notePillTheme['.arbor-note-row'].display, 'contents');
+  assert.equal(
+    notePillTheme['a.arbor-note-relationship'].backgroundColor,
+    'var(--background-modifier-hover)',
+  );
+  assert.equal(
+    notePillTheme['a.arbor-note-pill, button.arbor-note-pill'].backgroundColor,
+    'var(--tag-background)',
+  );
+  pills[0].dispatchEvent(
+    new dom.window.KeyboardEvent('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  pills[1].click();
+  assert.deepEqual(opened, [
+    { path: 'Truth.md', newTab: true },
+    { path: 'Zen.md', newTab: false },
+  ]);
+  assert.equal(pills[3].hasAttribute('href'), false);
+});
+
 test('reading sections processed off-document paint on attachment without an index change', async (t) => {
   const f = await previewFixture(t, { multi: true, detached: true });
   assert.equal(f.root.querySelectorAll('.arbor-clipped').length, 2);
@@ -251,8 +313,11 @@ test('overlapping captured owners keep separate type controls and named relation
     assert.equal(new Set(groups.map((g) => g.getAttribute('aria-label'))).size, 2);
     const owner = f.root.querySelector('[data-note-path="Clip.md"]'),
       other = f.root.querySelector('[data-note-path="Other clip.md"]');
-    assert.equal(owner.querySelector('.arbor-relationship-label').textContent, 'Written by:');
-    assert.equal(other.querySelector('.arbor-relationship-label').textContent, 'Supports:');
+    assert.equal(owner.querySelector('.arbor-note-relationship').textContent, 'written by Person');
+    assert.equal(
+      other.querySelector('.arbor-note-relationship').textContent,
+      'supports [[Missing]]',
+    );
     assert.equal(owner.querySelector('[data-relationship="supports"]'), null);
     assert.equal(other.querySelector('[data-relationship="written_by"]'), null);
     const root = owner.closest('.arbor-note-pills'),
@@ -467,6 +532,11 @@ test('real CM6 inline widgets expose keyboard/editor type pills, preserve source
   try {
     const widget = parent.querySelector('.arbor-note-pills');
     assert.ok(widget);
+    assert.equal(
+      widget.querySelector('.arbor-note-relationship').textContent,
+      'written by A long related person name',
+    );
+    assert.equal(widget.querySelector('.arbor-relationship-label'), null);
     assert.equal(view.state.doc.toString(), source);
     const link = widget.querySelector('.arbor-note-pill');
     link.focus();

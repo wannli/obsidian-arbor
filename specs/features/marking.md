@@ -166,8 +166,12 @@ Passage clicks in reading mode and modified editor clicks still open captured no
 Ordinary editor clicks keep caret behavior. Source hyperlinks keep their native destination and do not contain nested interactive controls.
 When a fragment ends inside a native source hyperlink, its control follows that link boundary to avoid nesting a button inside the anchor.
 
-Saved relationship destinations remain grouped with their captured owner, with labels such as **Written by:** and **Related to:**.
-Each owner has a distinct nested group and accessible identity; relationships never become a detached article-level flat list.
+Each saved relationship destination is one grey pill containing the complete phrase, such as **written by Truth** or **related to Zen**.
+Place these pills inline beside the captured owner's purple type pill, not in a separate row below it.
+There is no separate field label, colon, destination-only purple pill or vertical grouping rule.
+The whole grey pill opens its destination, retaining keyboard, modified-click and selection safeguards.
+MultiFile values each get their own complete relationship pill; saved values outside action presets remain visible.
+Each owner retains a distinct nested group and accessible identity; relationships never become a detached article-level flat list.
 Overlaps ending at the same point keep separate owner groups at that point. Different endpoints retain their own inline positions.
 Relationships can wrap within an owner's group on narrow panes; no visibility setting removes them.
 
