@@ -5,7 +5,6 @@ import { pinFileclass, fileclassMembership } from '../../platform/fileclass.ts';
 import { clippingQuotation } from './derive.ts';
 import type { ClippingReference } from './derive.ts';
 
-
 /** Parse only native paragraph links. No external URLs, fuzzy origins or name-based recovery. */
 export function clippingOriginLink(origin: unknown): { path: string; blockId: string } | undefined {
   if (typeof origin !== 'string') return;
@@ -15,9 +14,15 @@ export function clippingOriginLink(origin: unknown): { path: string; blockId: st
   if (!link) return;
   try {
     const parsed = parseLinktext(wiki ? link : decodeURIComponent(link));
-    if (!/^#\^[a-zA-Z0-9-]+$/u.test(parsed.subpath) || /^(?:[a-z][\w+.-]*:|\/\/)/iu.test(parsed.path)) return;
+    if (
+      !/^#\^[a-zA-Z0-9-]+$/u.test(parsed.subpath) ||
+      /^(?:[a-z][\w+.-]*:|\/\/)/iu.test(parsed.path)
+    )
+      return;
     return { path: parsed.path, blockId: parsed.subpath.slice(2) };
-  } catch { return; }
+  } catch {
+    return;
+  }
 }
 
 /** Ephemeral reverse index. Fileclass owns membership; ordinary clipping files own quotation and origin. */
@@ -27,22 +32,42 @@ export class ClippingHighlightIndex {
   private sources = new Map<string, TFile>();
   private clippings = new Map<string, TFile>();
   private current = () => false;
-  constructor(private readonly app: App, private readonly getPlugin: () => unknown, private readonly getClass: () => string,
-    private readonly signal: AbortSignal) {}
+  constructor(
+    private readonly app: App,
+    private readonly getPlugin: () => unknown,
+    private readonly getClass: () => string,
+    private readonly signal: AbortSignal,
+  ) {}
 
   forSource(path: string): readonly ClippingReference[] {
     if (!this.current() || this.app.vault.getFileByPath(path) !== this.sources.get(path)) return [];
-    return (this.references.get(path) ?? []).filter(reference => this.has(reference.path));
+    return (this.references.get(path) ?? []).filter((reference) => this.has(reference.path));
   }
-  has(path: string): boolean { return this.current() && !!this.clippings.get(path) && this.app.vault.getFileByPath(path) === this.clippings.get(path); }
-  clear(): void { this.generation++; this.references.clear(); this.sources.clear(); this.clippings.clear(); this.current = () => false; }
+  has(path: string): boolean {
+    return (
+      this.current() &&
+      !!this.clippings.get(path) &&
+      this.app.vault.getFileByPath(path) === this.clippings.get(path)
+    );
+  }
+  clear(): void {
+    this.generation++;
+    this.references.clear();
+    this.sources.clear();
+    this.clippings.clear();
+    this.current = () => false;
+  }
 
   async refresh(): Promise<boolean> {
     // The previous publication is intentionally invalidated while we inspect. Capture
     // its eligibility first; the old closure otherwise sees the new generation.
     const previousCurrent = this.current();
     const generation = ++this.generation;
-    const session = pinFileclass(this.getPlugin, ['getSchema', 'listNotes', 'explain'], this.signal);
+    const session = pinFileclass(
+      this.getPlugin,
+      ['getSchema', 'listNotes', 'explain'],
+      this.signal,
+    );
     const { api } = session;
     const className = this.getClass().trim();
     if (!className) throw new Error('Fileclass clipping lookup is unavailable.');
@@ -58,12 +83,23 @@ export class ClippingHighlightIndex {
       return value;
     };
     const references = new Map<string, ClippingReference[]>();
-    const sources = new Map<string, TFile>(), clippings = new Map<string, TFile>();
+    const sources = new Map<string, TFile>(),
+      clippings = new Map<string, TFile>();
     const current = () => {
-      try { check(); return true; }
-      catch { return false; }
+      try {
+        check();
+        return true;
+      } catch {
+        return false;
+      }
     };
-    if (!await inspect(() => api.getSchema(className))) { check(); this.references.clear(); this.sources.clear(); this.clippings.clear(); return true; }
+    if (!(await inspect(() => api.getSchema(className)))) {
+      check();
+      this.references.clear();
+      this.sources.clear();
+      this.clippings.clear();
+      return true;
+    }
     const notes = await inspect(() => api.listNotes(className, { columns: ['origin'] }));
     const seen = new Set<string>();
     for (const note of notes) {
@@ -75,7 +111,8 @@ export class ClippingHighlightIndex {
       const explanation = await inspect(() => api.explain(path));
       if (fileclassMembership(explanation, className) !== 'member') continue;
       const content = await inspect(() => this.app.vault.read(file));
-      if (file.path !== path || this.app.vault.getFileByPath(path) !== file) throw new Error('A clipping moved during lookup.');
+      if (file.path !== path || this.app.vault.getFileByPath(path) !== file)
+        throw new Error('A clipping moved during lookup.');
       const properties = tryFrontmatterProperties(content);
       const origin = clippingOriginLink(properties?.origin);
       if (!origin) continue;
@@ -85,20 +122,34 @@ export class ClippingHighlightIndex {
       if (!quotation) continue;
       const list = references.get(source.path) ?? [];
       list.push({ path, quotation, blockId: origin.blockId });
-      references.set(source.path, list); sources.set(source.path, source); clippings.set(path, file);
+      references.set(source.path, list);
+      sources.set(source.path, source);
+      clippings.set(path, file);
     }
     check();
-    const same = previousCurrent && this.sources.size === sources.size && this.clippings.size === clippings.size
-      && [...sources].every(([path, file]) => this.sources.get(path) === file)
-      && [...clippings].every(([path, file]) => this.clippings.get(path) === file)
-      && this.references.size === references.size && [...references].every(([path, list]) => {
-        const previous = new Map((this.references.get(path) ?? []).map(reference => [reference.path, reference]));
-        return previous.size === list.length && list.every(reference => {
-          const old = previous.get(reference.path);
-          return old?.blockId === reference.blockId && old.quotation === reference.quotation;
-        });
+    const same =
+      previousCurrent &&
+      this.sources.size === sources.size &&
+      this.clippings.size === clippings.size &&
+      [...sources].every(([path, file]) => this.sources.get(path) === file) &&
+      [...clippings].every(([path, file]) => this.clippings.get(path) === file) &&
+      this.references.size === references.size &&
+      [...references].every(([path, list]) => {
+        const previous = new Map(
+          (this.references.get(path) ?? []).map((reference) => [reference.path, reference]),
+        );
+        return (
+          previous.size === list.length &&
+          list.every((reference) => {
+            const old = previous.get(reference.path);
+            return old?.blockId === reference.blockId && old.quotation === reference.quotation;
+          })
+        );
       });
-    this.references = references; this.sources = sources; this.clippings = clippings; this.current = current;
+    this.references = references;
+    this.sources = sources;
+    this.clippings = clippings;
+    this.current = current;
     return !same;
   }
 }

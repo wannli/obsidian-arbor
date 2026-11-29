@@ -12,23 +12,36 @@ export function sameFile(app: App, file: TFile): boolean {
 }
 
 /** Guarded writes retain exact bytes, file identity and explicit open-editor policies. */
-export function guardedNoteStore(app: App, file: TFile, options: {
-  editorPolicy: 'forbid' | 'matching';
-  check?: () => void;
-}): GuardedNoteStore {
+export function guardedNoteStore(
+  app: App,
+  file: TFile,
+  options: {
+    editorPolicy: 'forbid' | 'matching';
+    check?: () => void;
+  },
+): GuardedNoteStore {
   const check = options.check ?? (() => {});
   const allowEditing = options.editorPolicy === 'matching';
   const editors = (): (Editor | undefined)[] => {
     const result: (Editor | undefined)[] = [];
-    app.workspace.iterateAllLeaves(leaf => {
-      const view = leaf.view as typeof leaf.view & { file?: TFile; getMode?: () => string; editor?: Editor };
-      if (view.getViewType() === 'markdown' && view.file === file && view.getMode?.() === 'source') {
+    app.workspace.iterateAllLeaves((leaf) => {
+      const view = leaf.view as typeof leaf.view & {
+        file?: TFile;
+        getMode?: () => string;
+        editor?: Editor;
+      };
+      if (
+        view.getViewType() === 'markdown' &&
+        view.file === file &&
+        view.getMode?.() === 'source'
+      ) {
         result.push(view.editor);
       }
     });
     return result;
   };
-  const matches = (bytes: string) => editors().every(editor => allowEditing && editor?.getValue() === bytes);
+  const matches = (bytes: string) =>
+    editors().every((editor) => allowEditing && editor?.getValue() === bytes);
   return {
     async read() {
       check();
@@ -47,7 +60,7 @@ export function guardedNoteStore(app: App, file: TFile, options: {
       if (!sameFile(app, file) || !matches(expected)) return false;
       const mismatch = new Error('The note changed before the atomic write.');
       try {
-        await app.vault.process(file, current => {
+        await app.vault.process(file, (current) => {
           check();
           if (!sameFile(app, file) || !matches(expected) || current !== expected) throw mismatch;
           return replacement;
@@ -57,7 +70,7 @@ export function guardedNoteStore(app: App, file: TFile, options: {
         throw error;
       }
       check();
-      if (!sameFile(app, file) || await app.vault.read(file) !== replacement) {
+      if (!sameFile(app, file) || (await app.vault.read(file)) !== replacement) {
         throw new Error('The saved note could not be confirmed after the write.');
       }
       check();
@@ -66,8 +79,13 @@ export function guardedNoteStore(app: App, file: TFile, options: {
       if (allowEditing) {
         const deadline = Date.now() + 1500;
         while (!matches(replacement)) {
-          if (!sameFile(app, file) || Date.now() >= deadline || editors().some(editor =>
-            !editor || ![expected, replacement].includes(editor.getValue()))) {
+          if (
+            !sameFile(app, file) ||
+            Date.now() >= deadline ||
+            editors().some(
+              (editor) => !editor || ![expected, replacement].includes(editor.getValue()),
+            )
+          ) {
             throw new Error('The saved note could not be confirmed in every open editor.');
           }
           await delay(25);

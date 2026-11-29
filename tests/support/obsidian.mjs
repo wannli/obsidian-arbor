@@ -11,10 +11,14 @@ export class MarkdownView {}
 
 export class Notice {
   static messages = [];
-  constructor(message) { Notice.messages.push(message); }
+  constructor(message) {
+    Notice.messages.push(message);
+  }
 }
 
 export function parseLinktext(text) {
   const at = text.indexOf('#');
-  return at < 0 ? { path: text, subpath: '' } : { path: text.slice(0, at), subpath: text.slice(at) };
+  return at < 0
+    ? { path: text, subpath: '' }
+    : { path: text.slice(0, at), subpath: text.slice(at) };
 }

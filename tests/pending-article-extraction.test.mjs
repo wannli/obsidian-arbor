@@ -2,107 +2,212 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 const window = new JSDOM('', { url: 'https://example.org/' }).window;
-globalThis.window = window; globalThis.document = window.document; globalThis.DOMParser = window.DOMParser;
+globalThis.window = window;
+globalThis.document = window.document;
+globalThis.DOMParser = window.DOMParser;
 const { PendingArticleExtractor } = await import('../src/capture/pending.ts');
-const initial = '---\nkind: article\nurl: https://example.org/article\nreading: later\nextraction: pending\ncustom: keep\n---\n';
-const html = { status: 200, headers: { 'content-type': 'text/html' }, text: '<title>Extracted article</title><article><h1>Extracted article</h1><p>' + 'A useful passage about reading and preserving personal notes. '.repeat(10) + '</p></article>' };
+const initial =
+  '---\nkind: article\nurl: https://example.org/article\nreading: later\nextraction: pending\ncustom: keep\n---\n';
+const html = {
+  status: 200,
+  headers: { 'content-type': 'text/html' },
+  text:
+    '<title>Extracted article</title><article><h1>Extracted article</h1><p>' +
+    'A useful passage about reading and preserving personal notes. '.repeat(10) +
+    '</p></article>',
+};
 function fixture() {
   const file = { path: 'Saved.md', extension: 'md', content: initial };
   const files = new Map([[file.path, file]]);
   const controller = new AbortController();
-  const state = { requests: 0, writes: 0, online: true, leaves: [], get: async () => html, beforeProcess: null };
+  const state = {
+    requests: 0,
+    writes: 0,
+    online: true,
+    leaves: [],
+    get: async () => html,
+    beforeProcess: null,
+  };
   const app = {
-    workspace: { iterateAllLeaves: fn => state.leaves.forEach(fn) },
+    workspace: { iterateAllLeaves: (fn) => state.leaves.forEach(fn) },
     vault: {
-      getAbstractFileByPath: path => files.get(path), read: async f => f.content,
-      process: async (f, update) => { state.beforeProcess?.(); f.content = update(f.content); state.writes++;
-        for (const {view} of state.leaves) if(view.file===f&&view.editor) view.editor.value=f.content;
-        return f.content; },
+      getAbstractFileByPath: (path) => files.get(path),
+      read: async (f) => f.content,
+      process: async (f, update) => {
+        state.beforeProcess?.();
+        f.content = update(f.content);
+        state.writes++;
+        for (const { view } of state.leaves)
+          if (view.file === f && view.editor) view.editor.value = f.content;
+        return f.content;
+      },
     },
   };
-  const token = { settings: { classFilesPath: 'Classes/', fileClassAlias: 'kind' }, api: {
-    version: '1.1', listFileClasses: async () => [], getSchema: async () => ({}),
-    explain: async () => ({ fileClasses: ['article'] }),
-  } };
-  const dependencies = { app, getFileclass: () => token, articleClass: () => 'article', signal: controller.signal,
-    online: () => state.online, get: async (...args) => { state.requests++; return state.get(...args); } };
+  const token = {
+    settings: { classFilesPath: 'Classes/', fileClassAlias: 'kind' },
+    api: {
+      version: '1.1',
+      listFileClasses: async () => [],
+      getSchema: async () => ({}),
+      explain: async () => ({ fileClasses: ['article'] }),
+    },
+  };
+  const dependencies = {
+    app,
+    getFileclass: () => token,
+    articleClass: () => 'article',
+    signal: controller.signal,
+    online: () => state.online,
+    get: async (...args) => {
+      state.requests++;
+      return state.get(...args);
+    },
+  };
   const extractor = new PendingArticleExtractor(dependencies);
   return { file, files, state, controller, token, dependencies, extractor };
 }
 
 test('extracts an existing pending placeholder in place, preserving metadata and sharing concurrent triggers', async () => {
   const f = fixture();
-  let release; f.state.get = () => new Promise(resolve => { release = resolve; });
-  const first = f.extractor.run(f.file), second = f.extractor.run(f.file);
+  let release;
+  f.state.get = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  const first = f.extractor.run(f.file),
+    second = f.extractor.run(f.file);
   assert.equal(first, second);
-  while (!release) await new Promise(resolve => setImmediate(resolve));
+  while (!release) await new Promise((resolve) => setImmediate(resolve));
   release(html);
   assert.equal((await first).outcome, 'complete');
-  assert.equal(f.state.requests, 1); assert.equal(f.files.size, 1);
-  assert.match(f.file.content, /extraction: complete/); assert.match(f.file.content, /reading: later\n/);
-  assert.match(f.file.content, /custom: keep/); assert.match(f.file.content, /useful passage/);
-  assert.equal((await f.extractor.run(f.file)).outcome, 'skipped'); assert.equal(f.state.requests, 1);
+  assert.equal(f.state.requests, 1);
+  assert.equal(f.files.size, 1);
+  assert.match(f.file.content, /extraction: complete/);
+  assert.match(f.file.content, /reading: later\n/);
+  assert.match(f.file.content, /custom: keep/);
+  assert.match(f.file.content, /useful passage/);
+  assert.equal((await f.extractor.run(f.file)).outcome, 'skipped');
+  assert.equal(f.state.requests, 1);
 });
 
 test('offline and transport failures retain pending status and can be retried explicitly', async () => {
-  const f = fixture(); f.state.online = false;
-  assert.equal((await f.extractor.run(f.file)).outcome, 'deferred'); assert.equal(f.state.requests, 0);
-  f.state.online = true; f.state.get = async () => { throw Error('network unavailable'); };
+  const f = fixture();
+  f.state.online = false;
   assert.equal((await f.extractor.run(f.file)).outcome, 'deferred');
-  assert.equal(f.file.content, initial); assert.equal(f.state.writes, 0);
+  assert.equal(f.state.requests, 0);
+  f.state.online = true;
+  f.state.get = async () => {
+    throw Error('network unavailable');
+  };
+  assert.equal((await f.extractor.run(f.file)).outcome, 'deferred');
+  assert.equal(f.file.content, initial);
+  assert.equal(f.state.writes, 0);
   f.state.get = async () => html;
   assert.equal((await f.extractor.run(f.file)).outcome, 'complete');
 });
 
 test('writing, completed notes, invalid URLs, and wrong Fileclass membership cannot authorize retrieval', async () => {
-  for (const change of [s => s + '\nPersonal writing', s => s.replace('pending', 'complete'), s => s.replace('https://example.org/article', 'file:///private')]) {
-    const f = fixture(); f.file.content = change(initial);
+  for (const change of [
+    (s) => s + '\nPersonal writing',
+    (s) => s.replace('pending', 'complete'),
+    (s) => s.replace('https://example.org/article', 'file:///private'),
+  ]) {
+    const f = fixture();
+    f.file.content = change(initial);
     assert.notEqual((await f.extractor.run(f.file)).outcome, 'complete');
-    assert.equal(f.state.requests, 0); assert.equal(f.state.writes, 0);
+    assert.equal(f.state.requests, 0);
+    assert.equal(f.state.writes, 0);
   }
-  const f = fixture(); f.token.api.explain = async () => ({ fileClasses: ['feed'] });
+  const f = fixture();
+  f.token.api.explain = async () => ({ fileClasses: ['feed'] });
   f.file.content = initial.replace('kind: article', 'kind: feed');
-  assert.equal((await f.extractor.run(f.file)).outcome, 'skipped'); assert.equal(f.state.requests, 0);
+  assert.equal((await f.extractor.run(f.file)).outcome, 'skipped');
+  assert.equal(f.state.requests, 0);
 });
 
 test('edits, deletion, reclassification, or unload during retrieval prevent body and status writes', async () => {
-  for (const mutate of [f => {f.file.content += '\nMy writing';}, f => f.files.delete(f.file.path),
-    f => { f.token.settings.fileClassAlias = 'changed'; },
-    f => { f.token.settings.classFilesPath = 'Different/'; },
-    f => { f.token.api.explain = async () => ({ fileClasses: ['feed'] }); }, f => f.controller.abort()]) {
-    const f = fixture(); f.state.get = async () => { mutate(f); return html; };
-    assert.notEqual((await f.extractor.run(f.file)).outcome, 'complete'); assert.equal(f.state.writes, 0);
+  for (const mutate of [
+    (f) => {
+      f.file.content += '\nMy writing';
+    },
+    (f) => f.files.delete(f.file.path),
+    (f) => {
+      f.token.settings.fileClassAlias = 'changed';
+    },
+    (f) => {
+      f.token.settings.classFilesPath = 'Different/';
+    },
+    (f) => {
+      f.token.api.explain = async () => ({ fileClasses: ['feed'] });
+    },
+    (f) => f.controller.abort(),
+  ]) {
+    const f = fixture();
+    f.state.get = async () => {
+      mutate(f);
+      return html;
+    };
+    assert.notEqual((await f.extractor.run(f.file)).outcome, 'complete');
+    assert.equal(f.state.writes, 0);
   }
 });
 
 test('unchanged source editors are synchronised, while unsaved editor content blocks extraction', async () => {
-  const f = fixture(); const editor = { value: initial, getValue() { return this.value; } };
-  f.state.leaves.push({ view: { file: f.file, editor, getViewType: () => 'markdown', getMode: () => 'source' } });
+  const f = fixture();
+  const editor = {
+    value: initial,
+    getValue() {
+      return this.value;
+    },
+  };
+  f.state.leaves.push({
+    view: { file: f.file, editor, getViewType: () => 'markdown', getMode: () => 'source' },
+  });
   assert.equal((await f.extractor.run(f.file)).outcome, 'complete');
   assert.equal(editor.value, f.file.content);
-  const other = fixture(); editor.value = initial + '\nUnsaved writing';
-  other.state.leaves.push({ view: { file: other.file, editor, getViewType: () => 'markdown', getMode: () => 'source' } });
+  const other = fixture();
+  editor.value = initial + '\nUnsaved writing';
+  other.state.leaves.push({
+    view: { file: other.file, editor, getViewType: () => 'markdown', getMode: () => 'source' },
+  });
   assert.equal((await other.extractor.run(other.file)).outcome, 'conflict');
-  assert.equal(other.state.requests, 0); assert.equal(other.file.content, initial);
+  assert.equal(other.state.requests, 0);
+  assert.equal(other.file.content, initial);
 });
 
 test('editor changes inside the atomic callback are protected', async () => {
-  const f = fixture(); const editor = { value: initial, getValue() { return this.value; } };
-  f.state.leaves.push({ view: { file: f.file, editor, getViewType: () => 'markdown', getMode: () => 'source' } });
-  f.state.beforeProcess = () => { editor.value += '\nTyped during extraction'; };
-  assert.equal((await f.extractor.run(f.file)).outcome, 'conflict'); assert.equal(f.state.writes, 0);
-  assert.equal(f.file.content, initial); assert.match(editor.value, /Typed during extraction/);
+  const f = fixture();
+  const editor = {
+    value: initial,
+    getValue() {
+      return this.value;
+    },
+  };
+  f.state.leaves.push({
+    view: { file: f.file, editor, getViewType: () => 'markdown', getMode: () => 'source' },
+  });
+  f.state.beforeProcess = () => {
+    editor.value += '\nTyped during extraction';
+  };
+  assert.equal((await f.extractor.run(f.file)).outcome, 'conflict');
+  assert.equal(f.state.writes, 0);
+  assert.equal(f.file.content, initial);
+  assert.match(editor.value, /Typed during extraction/);
 });
 
 test('temporary Fileclass index invalidation after the body write is rechecked before completion', async () => {
-  const f = fixture(); let missing = 2;
-  f.token.api.explain = async () => f.state.writes === 1 && missing-- > 0 ? null : { fileClasses: ['article'] };
+  const f = fixture();
+  let missing = 2;
+  f.token.api.explain = async () =>
+    f.state.writes === 1 && missing-- > 0 ? null : { fileClasses: ['article'] };
   assert.equal((await f.extractor.run(f.file)).outcome, 'complete');
-  assert.equal(f.state.requests, 1); assert.match(f.file.content, /extraction: complete/);
+  assert.equal(f.state.requests, 1);
+  assert.match(f.file.content, /extraction: complete/);
 });
 
 test('HTTP failures become failed only on the unchanged pending note', async () => {
-  const f = fixture(); f.state.get = async () => ({ ...html, status: 403 });
+  const f = fixture();
+  f.state.get = async () => ({ ...html, status: 403 });
   assert.equal((await f.extractor.run(f.file)).outcome, 'failed');
   assert.match(f.file.content, /extraction: failed/);
 });

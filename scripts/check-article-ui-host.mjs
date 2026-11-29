@@ -59,4 +59,6 @@ try {
 })()
 `);
   console.log(JSON.stringify(result));
-} finally { host.close(); }
+} finally {
+  host.close();
+}

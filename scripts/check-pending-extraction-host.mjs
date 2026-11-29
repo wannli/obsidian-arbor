@@ -6,8 +6,12 @@ const host = await connect({ timeout: 25_000 });
 const { evaluate } = host;
 
 let requests = 0;
-const html = '<title>Pending extraction proof</title><article><h1>Pending extraction proof</h1><p>' +
-  'A synthetic article confirms that saved URL capture and pending-note extraction share safe persistence. '.repeat(12) + '</p></article>';
+const html =
+  '<title>Pending extraction proof</title><article><h1>Pending extraction proof</h1><p>' +
+  'A synthetic article confirms that saved URL capture and pending-note extraction share safe persistence. '.repeat(
+    12,
+  ) +
+  '</p></article>';
 const server = createServer((request, response) => {
   requests++;
   response.writeHead(200, { 'content-type': 'text/html' });
@@ -104,5 +108,5 @@ try {
   console.log(JSON.stringify({ ...result, requests }));
 } finally {
   host.close();
-  await new Promise(resolve => server.close(resolve));
+  await new Promise((resolve) => server.close(resolve));
 }

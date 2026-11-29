@@ -9,10 +9,14 @@ const features = new Set(['capture', 'feeds', 'reading', 'states', 'marking', 's
 
 async function sources(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
-  return (await Promise.all(entries.map(entry => {
-    const path = resolve(directory, entry.name);
-    return entry.isDirectory() ? sources(path) : entry.name.endsWith('.ts') ? [path] : [];
-  }))).flat();
+  return (
+    await Promise.all(
+      entries.map((entry) => {
+        const path = resolve(directory, entry.name);
+        return entry.isDirectory() ? sources(path) : entry.name.endsWith('.ts') ? [path] : [];
+      }),
+    )
+  ).flat();
 }
 
 test('shared modules do not import features and features do not import peer adapters', async () => {
@@ -24,8 +28,10 @@ test('shared modules do not import features and features do not import peer adap
       const specifier = match[1];
       if (!specifier.startsWith('.')) continue;
       const target = relative(root, resolve(dirname(path), specifier)).split('/')[0];
-      if ((owner === 'platform' && features.has(target)) ||
-          (features.has(owner) && features.has(target) && owner !== target)) {
+      if (
+        (owner === 'platform' && features.has(target)) ||
+        (features.has(owner) && features.has(target) && owner !== target)
+      ) {
         violations.push(`${relative(root, path)} -> ${specifier}`);
       }
     }
@@ -34,11 +40,25 @@ test('shared modules do not import features and features do not import peer adap
 });
 
 test('pure cores have no Obsidian runtime dependency', async () => {
-  const pure = ['capture/url.ts', 'capture/extraction.ts', 'capture/extraction-save.ts',
-    'feeds/parser.ts', 'states/states.ts', 'schemas/loading.ts',
-    'marking/clipping.ts', 'marking/selection.ts', 'marking/inline-projection.ts',
-    'marking/highlights/derive.ts', 'reading/position.ts', 'reading/bookmark.ts', 'reading/screenful.ts',
-    'platform/note/frontmatter.ts', 'platform/note/filenames.ts', 'platform/urls.ts', 'platform/async.ts'];
+  const pure = [
+    'capture/url.ts',
+    'capture/extraction.ts',
+    'capture/extraction-save.ts',
+    'feeds/parser.ts',
+    'states/states.ts',
+    'schemas/loading.ts',
+    'marking/clipping.ts',
+    'marking/selection.ts',
+    'marking/inline-projection.ts',
+    'marking/highlights/derive.ts',
+    'reading/position.ts',
+    'reading/bookmark.ts',
+    'reading/screenful.ts',
+    'platform/note/frontmatter.ts',
+    'platform/note/filenames.ts',
+    'platform/urls.ts',
+    'platform/async.ts',
+  ];
   for (const name of pure) {
     const source = await readFile(resolve(root, name), 'utf8');
     assert.doesNotMatch(source, /import\s+(?!type\b)[^;]*from\s*['"]obsidian['"]/u, name);

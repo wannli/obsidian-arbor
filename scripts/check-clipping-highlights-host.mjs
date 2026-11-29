@@ -5,11 +5,17 @@ import { connect, safe } from './support/host.mjs';
 
 // Actual native renderer proof, confined to create-only, per-run synthetic fixtures.
 const suffix = Date.now();
-const paths = [`Arbor highlight source ${suffix}.md`, `Arbor highlight first ${suffix}.md`, `Arbor highlight second ${suffix}.md`];
+const paths = [
+  `Arbor highlight source ${suffix}.md`,
+  `Arbor highlight first ${suffix}.md`,
+  `Arbor highlight second ${suffix}.md`,
+];
 for (const path of paths) await safe(new URL(`../.sandbox/vault/${path}`, import.meta.url));
 const artifact = new URL('../.sandbox/vault/.obsidian/plugins/arbor/main.js', import.meta.url);
 await safe(artifact);
-const artifactSha256 = createHash('sha256').update(await readFile(artifact)).digest('hex');
+const artifactSha256 = createHash('sha256')
+  .update(await readFile(artifact))
+  .digest('hex');
 const host = await connect();
 try {
   const result = await host.evaluate(`(async () => {
@@ -116,8 +122,16 @@ try {
   })()`);
   assert.equal(result.highlightedClippings, result.expectedClippings);
   assert.equal(host.errors.length, 0, 'No captured app errors during native highlight checks');
-  const report = { time: new Date().toISOString(), artifactSha256, ...result, errors: host.errors,
-    scope: 'Native desktop reading-mode and editor highlight visibility, paragraph-ID whitespace, bookmark-only updates without highlight flicker, reading-mode click/open/reopen, and source-byte preservation on refresh; not mobile or a full editor interaction proof' };
+  const report = {
+    time: new Date().toISOString(),
+    artifactSha256,
+    ...result,
+    errors: host.errors,
+    scope:
+      'Native desktop reading-mode and editor highlight visibility, paragraph-ID whitespace, bookmark-only updates without highlight flicker, reading-mode click/open/reopen, and source-byte preservation on refresh; not mobile or a full editor interaction proof',
+  };
   await host.save('clipping-highlights-host.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
-} finally { host.close(); }
+} finally {
+  host.close();
+}

@@ -21,7 +21,10 @@ test('sandbox containment refuses symlinked read targets, evidence directories, 
   await assert.rejects(assertSandboxPath(repository, linkedNote), /sandbox symlink/u);
   const linkedEvidence = join(repository, '.sandbox/evidence');
   await symlink(unrelated, linkedEvidence);
-  await assert.rejects(assertSandboxPath(repository, join(linkedEvidence, 'screenshot.png')), /sandbox symlink/u);
+  await assert.rejects(
+    assertSandboxPath(repository, join(linkedEvidence, 'screenshot.png')),
+    /sandbox symlink/u,
+  );
   await rm(linkedEvidence);
   await mkdir(linkedEvidence);
   const linkedScreenshot = join(linkedEvidence, 'screenshot.png');

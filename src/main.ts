@@ -35,31 +35,70 @@ export default class ArborPlugin extends Plugin {
     },
     clippingClassChanged: () => this.clippingHighlights?.refresh(),
   });
-  private readonly position = createReadingPosition(this.app, () => this.getFileclass(), () => this.articleClass, this.positionLifetime.signal);
-  private readonly positionView = new ReadingPositionView(this.position,
-    (error) => { if (!this.lifetime.signal.aborted) notify(errorMessage(error), undefined, 'Arbor reading position'); });
-  private readonly router = new ReadingRouter(this.app, () => this.getFileclass(), () => this.articleClass,
-    this.lifetime.signal, new NativeReadingView(), this.positionView);
-  private readonly readingCommands = new ReadingCommands(this.app, () => this.getFileclass(), () => this.articleClass,
-    this.lifetime.signal, this.position, this.positionView, this.router);
+  private readonly position = createReadingPosition(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+    this.positionLifetime.signal,
+  );
+  private readonly positionView = new ReadingPositionView(this.position, (error) => {
+    if (!this.lifetime.signal.aborted)
+      notify(errorMessage(error), undefined, 'Arbor reading position');
+  });
+  private readonly router = new ReadingRouter(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+    this.lifetime.signal,
+    new NativeReadingView(),
+    this.positionView,
+  );
+  private readonly readingCommands = new ReadingCommands(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+    this.lifetime.signal,
+    this.position,
+    this.positionView,
+    this.router,
+  );
   private pendingExtraction?: PendingArticleExtractor;
   private readonly extractionJobs = new Map<TFile, Promise<unknown>>();
   private clippingHighlights?: ReturnType<typeof registerClippingHighlights>;
 
-  get articleClass(): string { return this.configurationState.articleClass; }
-  get clippingClass(): string { return this.configurationState.clippingClass; }
-  readonly queues = createReadingQueues(this.app, () => this.getFileclass(), () => this.articleClass);
-  private readonly feeds = new FeedHost(this.app, () => this.getFileclass(), () => this.articleClass,
-    (url) => httpGet(url, 'application/rss+xml, application/atom+xml, application/xml, text/xml'), this.lifetime.signal);
+  get articleClass(): string {
+    return this.configurationState.articleClass;
+  }
+  get clippingClass(): string {
+    return this.configurationState.clippingClass;
+  }
+  readonly queues = createReadingQueues(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+  );
+  private readonly feeds = new FeedHost(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+    (url) => httpGet(url, 'application/rss+xml, application/atom+xml, application/xml, text/xml'),
+    this.lifetime.signal,
+  );
   private readonly feedCommands = new FeedCommands(this.app, this.feeds);
-  private readonly schemaCommands = new SchemaCommands(this.app, () => this.getFileclass(), this.lifetime.signal);
+  private readonly schemaCommands = new SchemaCommands(
+    this.app,
+    () => this.getFileclass(),
+    this.lifetime.signal,
+  );
 
   /** Narrow host-check seam: no mutable feature internals are exposed. */
   readonly testing = {
     hasRouted: (leaf: WorkspaceLeaf, file: TFile): boolean => this.router.hasSeen(leaf, file),
     isExtractionPending: (file: TFile): boolean => this.extractionJobs.has(file),
     highlightsReady: (): boolean => !!this.clippingHighlights,
-    refreshClippingHighlights: (): void => { this.clippingHighlights?.refresh(); },
+    refreshClippingHighlights: (): void => {
+      this.clippingHighlights?.refresh();
+    },
   };
 
   async onload(): Promise<void> {
@@ -67,24 +106,53 @@ export default class ArborPlugin extends Plugin {
     if (this.lifetime.signal.aborted) return;
     registerStateCommands(this, this.queues);
     this.pendingExtraction = new PendingArticleExtractor({
-      app: this.app, getFileclass: this.getFileclass, articleClass: () => this.articleClass,
-      signal: this.lifetime.signal, online: () => navigator.onLine !== false,
+      app: this.app,
+      getFileclass: this.getFileclass,
+      articleClass: () => this.articleClass,
+      signal: this.lifetime.signal,
+      online: () => navigator.onLine !== false,
       get: httpGet,
     });
-    registerArticleCapture(this, this.getFileclass, () => this.articleClass,
-      (file) => { void this.extractPending(file, true); });
+    registerArticleCapture(
+      this,
+      this.getFileclass,
+      () => this.articleClass,
+      (file) => {
+        void this.extractPending(file, true);
+      },
+    );
     this.readingCommands.register(this);
-    this.addCommand({ id: 'extract-current-article', name: 'Extract current article', callback: () => {
-      const file = this.app.workspace.getActiveFile();
-      if (!file) { notify('Open a pending article first.'); return; }
-      void this.extractPending(file, false);
-    } });
-    this.clippingHighlights = registerClippingHighlights(this, this.getFileclass, () => this.clippingClass, this.lifetime.signal);
-    registerClipping(this, this.getFileclass, () => this.clippingClass, () => this.articleClass,
-      (file) => retainClippedArticle(this.app, this.queues, file), this.lifetime.signal);
+    this.addCommand({
+      id: 'extract-current-article',
+      name: 'Extract current article',
+      callback: () => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file) {
+          notify('Open a pending article first.');
+          return;
+        }
+        void this.extractPending(file, false);
+      },
+    });
+    this.clippingHighlights = registerClippingHighlights(
+      this,
+      this.getFileclass,
+      () => this.clippingClass,
+      this.lifetime.signal,
+    );
+    registerClipping(
+      this,
+      this.getFileclass,
+      () => this.clippingClass,
+      () => this.articleClass,
+      (file) => retainClippedArticle(this.app, this.queues, file),
+      this.lifetime.signal,
+    );
     this.feedCommands.register(this);
     this.schemaCommands.register(this);
-    this.router.register(this, (file) => { void this.extractPending(file, true); });
+    this.router.register(this, (file) => {
+      void this.extractPending(file, true);
+    });
     this.addSettingTab(new ArborSettings(this.app, this));
   }
 
@@ -101,8 +169,11 @@ export default class ArborPlugin extends Plugin {
     if (!job) return;
     this.extractionJobs.set(file, job);
     let result;
-    try { result = await job; }
-    finally { if (this.extractionJobs.get(file) === job) this.extractionJobs.delete(file); }
+    try {
+      result = await job;
+    } finally {
+      if (this.extractionJobs.get(file) === job) this.extractionJobs.delete(file);
+    }
     if (this.lifetime.signal.aborted) return;
     if (!automatic || ['complete', 'failed', 'uncertain'].includes(result.outcome))
       notify(`${file.path} — ${result.outcome}${'reason' in result ? `: ${result.reason}` : ''}`);
@@ -110,10 +181,22 @@ export default class ArborPlugin extends Plugin {
 
   private getFileclass = (): unknown => getFileclassPlugin(this.app);
 
-  setClippingClass(name: string): Promise<void> { return this.configurationState.setClippingClass(name); }
-  setArticleClass(name: string): Promise<void> { return this.configurationState.setArticleClass(name); }
-  configuration(): { folder: string; bindingProperty: string } { return readFileclassConfiguration(this.getFileclass); }
-  addFeedDialog(): void { this.feedCommands.addFeedDialog(); }
-  refreshFeeds(): Promise<void> { return this.feedCommands.refreshFeeds(); }
-  loadSchemas(): Promise<void> { return this.schemaCommands.loadSchemas(); }
+  setClippingClass(name: string): Promise<void> {
+    return this.configurationState.setClippingClass(name);
+  }
+  setArticleClass(name: string): Promise<void> {
+    return this.configurationState.setArticleClass(name);
+  }
+  configuration(): { folder: string; bindingProperty: string } {
+    return readFileclassConfiguration(this.getFileclass);
+  }
+  addFeedDialog(): void {
+    this.feedCommands.addFeedDialog();
+  }
+  refreshFeeds(): Promise<void> {
+    return this.feedCommands.refreshFeeds();
+  }
+  loadSchemas(): Promise<void> {
+    return this.schemaCommands.loadSchemas();
+  }
 }

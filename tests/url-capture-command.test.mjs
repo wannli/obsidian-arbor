@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 
-const { registerArticleCapture, Modal, Notice } = await bundleTest("export {registerArticleCapture} from './src/capture/commands.ts'; export {Modal, Notice} from 'obsidian';", {
-  platform: 'browser',
-  obsidian: `
+const { registerArticleCapture, Modal, Notice } = await bundleTest(
+  "export {registerArticleCapture} from './src/capture/commands.ts'; export {Modal, Notice} from 'obsidian';",
+  {
+    platform: 'browser',
+    obsidian: `
       export {Notice} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
       export class Modal {
         static latest;
@@ -27,8 +29,9 @@ const { registerArticleCapture, Modal, Notice } = await bundleTest("export {regi
           callback(button); this.buttons.push(button); return this;
         }
       }
-    `
-});
+    `,
+  },
+);
 
 function fixture(explain = async () => ({ fileClasses: ['essay'] }), onSaved = () => {}) {
   Notice.messages = [];
@@ -37,37 +40,72 @@ function fixture(explain = async () => ({ fileClasses: ['essay'] }), onSaved = (
   const opened = [];
   const events = [];
   const commands = [];
-  const token = { settings: { classFilesPath: 'Schemas', fileClassAlias: 'kind' }, api: {
-    version: '1.1', listFileClasses: async () => [], getSchema: async () => ({}),
-    explain,
-  } };
+  const token = {
+    settings: { classFilesPath: 'Schemas', fileClassAlias: 'kind' },
+    api: {
+      version: '1.1',
+      listFileClasses: async () => [],
+      getSchema: async () => ({}),
+      explain,
+    },
+  };
   const plugin = {
-    addCommand: command => commands.push(command), registerEvent: event => events.push(event),
+    addCommand: (command) => commands.push(command),
+    registerEvent: (event) => events.push(event),
     app: {
       workspace: {
-        on: (name, callback) => ({ name, callback }), getActiveFile: () => ({ path: 'Reading.md' }),
-        getLeaf: () => ({ openFile: async file => opened.push(file.path) }),
+        on: (name, callback) => ({ name, callback }),
+        getActiveFile: () => ({ path: 'Reading.md' }),
+        getLeaf: () => ({ openFile: async (file) => opened.push(file.path) }),
       },
       fileManager: { getNewFileParent: () => root },
       vault: {
         getMarkdownFiles: () => [...files.values()],
-        getAbstractFileByPath: path => path === '' ? root : files.get(path),
-        read: async file => file.content,
-        create: async (path, content) => { const file = { path, content }; files.set(path, file); return file; },
+        getAbstractFileByPath: (path) => (path === '' ? root : files.get(path)),
+        read: async (file) => file.content,
+        create: async (path, content) => {
+          const file = { path, content };
+          files.set(path, file);
+          return file;
+        },
       },
     },
   };
-  registerArticleCapture(plugin, () => token, () => 'essay', onSaved);
+  registerArticleCapture(
+    plugin,
+    () => token,
+    () => 'essay',
+    onSaved,
+  );
   return { files, opened, events, commands };
 }
-const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+};
 function linkMenu(f, url) {
   const items = [];
-  f.events.find(event => event.name === 'url-menu').callback({ addItem(callback) {
-    const item = { setTitle: title => { item.title = title; return item; }, setIcon: () => item,
-      onClick: click => { item.click = click; return item; } };
-    callback(item); items.push(item);
-  } }, url);
+  f.events
+    .find((event) => event.name === 'url-menu')
+    .callback(
+      {
+        addItem(callback) {
+          const item = {
+            setTitle: (title) => {
+              item.title = title;
+              return item;
+            },
+            setIcon: () => item,
+            onClick: (click) => {
+              item.click = click;
+              return item;
+            },
+          };
+          callback(item);
+          items.push(item);
+        },
+      },
+      url,
+    );
   return items;
 }
 
@@ -76,9 +114,15 @@ test('manual capture asks only for a URL and opens the automatically named saved
   f.commands[0].callback();
   const modal = Modal.latest;
   assert.equal(modal.title, 'Save URL to Inbox');
-  assert.deepEqual(modal.settings.filter(setting => setting.change).map(setting => setting.name), ['URL']);
+  assert.deepEqual(
+    modal.settings.filter((setting) => setting.change).map((setting) => setting.name),
+    ['URL'],
+  );
   modal.settings[0].change('https://example.org/article');
-  await modal.settings.flatMap(setting => setting.buttons).find(button => button.title === 'Save').click();
+  await modal.settings
+    .flatMap((setting) => setting.buttons)
+    .find((button) => button.title === 'Save')
+    .click();
   assert.equal(modal.closed, true);
   assert.deepEqual(f.opened, ['example.org - article.md']);
   assert.match(f.files.get('example.org - article.md').content, /extraction: pending/);
@@ -107,20 +151,28 @@ test('unsupported links have no save action; invalid manual input keeps the dial
   f.commands[0].callback();
   const modal = Modal.latest;
   modal.settings[0].change('not a URL');
-  await modal.settings.flatMap(setting => setting.buttons).find(button => button.title === 'Save').click();
+  await modal.settings
+    .flatMap((setting) => setting.buttons)
+    .find((button) => button.title === 'Save')
+    .click();
   assert.notEqual(modal.closed, true);
   assert.equal(f.files.size, 0);
   assert.ok(Notice.messages.length);
 });
 
 test('schema definitions and untyped notes do not block URL capture when Fileclass explains them as null', async () => {
-  const f = fixture(async path => path.startsWith('Classes/') || path === 'Welcome.md' ? null : { fileClasses: ['essay'] });
+  const f = fixture(async (path) =>
+    path.startsWith('Classes/') || path === 'Welcome.md' ? null : { fileClasses: ['essay'] },
+  );
   f.files.set('Classes/clipping.md', { path: 'Classes/clipping.md', content: 'Schema definition' });
   f.files.set('Welcome.md', { path: 'Welcome.md', content: 'Untyped note' });
   f.commands[0].callback();
   const modal = Modal.latest;
   modal.settings[0].change('https://example.org/article');
-  await modal.settings.flatMap(setting => setting.buttons).find(button => button.title === 'Save').click();
+  await modal.settings
+    .flatMap((setting) => setting.buttons)
+    .find((button) => button.title === 'Save')
+    .click();
   assert.equal(modal.closed, true, Notice.messages.join('\n'));
   assert.deepEqual(f.opened, ['example.org - article.md']);
   assert.equal(f.files.get('Classes/clipping.md').content, 'Schema definition');
@@ -133,7 +185,10 @@ test('malformed membership responses still block a potentially duplicate URL sav
   f.commands[0].callback();
   const modal = Modal.latest;
   modal.settings[0].change('https://example.org/article');
-  await modal.settings.flatMap(setting => setting.buttons).find(button => button.title === 'Save').click();
+  await modal.settings
+    .flatMap((setting) => setting.buttons)
+    .find((button) => button.title === 'Save')
+    .click();
   assert.notEqual(modal.closed, true);
   assert.equal(f.files.size, 1);
   assert.match(Notice.messages.at(-1), /membership is unknown/);
@@ -141,14 +196,19 @@ test('malformed membership responses still block a potentially duplicate URL sav
 
 test('successful manual and link saves hand the saved identity to the shared extraction hook', async () => {
   const triggered = [];
-  const f = fixture(undefined, file => triggered.push(file));
+  const f = fixture(undefined, (file) => triggered.push(file));
   f.commands[0].callback();
   const modal = Modal.latest;
   modal.settings[0].change('https://example.org/article');
-  await modal.settings.flatMap(setting => setting.buttons).find(button => button.title === 'Save').click();
+  await modal.settings
+    .flatMap((setting) => setting.buttons)
+    .find((button) => button.title === 'Save')
+    .click();
   assert.equal(triggered[0], f.files.get('example.org - article.md'));
-  linkMenu(f, 'https://example.org/article')[0].click(); await settle();
-  assert.equal(triggered.length, 2); assert.equal(triggered[1], triggered[0]);
+  linkMenu(f, 'https://example.org/article')[0].click();
+  await settle();
+  assert.equal(triggered.length, 2);
+  assert.equal(triggered[1], triggered[0]);
   assert.equal(f.files.size, 1);
 });
 
@@ -156,7 +216,10 @@ test('cancelling manual capture creates nothing', () => {
   const f = fixture();
   f.commands[0].callback();
   const modal = Modal.latest;
-  modal.settings.flatMap(setting => setting.buttons).find(button => button.title === 'Cancel').click();
+  modal.settings
+    .flatMap((setting) => setting.buttons)
+    .find((button) => button.title === 'Cancel')
+    .click();
   assert.equal(modal.closed, true);
   assert.equal(f.files.size, 0);
 });

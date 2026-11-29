@@ -33,31 +33,48 @@ export type NewArticleExtractionResult =
   | { outcome: 'uncertain'; reason: string };
 
 /** Verify only a simple, explicit YAML placeholder; never infer eligibility from type alone. */
-export function pendingPlaceholder(initial: string, bindingProperty: string, articleClass: string, expectedUrl?: string): { url: string; body: string; status: (value: 'failed' | 'complete') => string } {
+export function pendingPlaceholder(
+  initial: string,
+  bindingProperty: string,
+  articleClass: string,
+  expectedUrl?: string,
+): { url: string; body: string; status: (value: 'failed' | 'complete') => string } {
   const frontmatter = splitFrontmatter(initial);
   if (!frontmatter.exists) throw new Error('The new article must have YAML frontmatter.');
   const yaml = frontmatter.yaml;
   const data = frontmatterProperties(initial);
   const url = expectedUrl ?? data.url;
-  if (!data || typeof data !== 'object' || Array.isArray(data) ||
-    typeof bindingProperty !== 'string' || !bindingProperty.trim() ||
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    Array.isArray(data) ||
+    typeof bindingProperty !== 'string' ||
+    !bindingProperty.trim() ||
     Object.getPrototypeOf(data) !== Object.prototype ||
-    !articleClass.trim() || data[bindingProperty] !== articleClass ||
-    data.extraction !== 'pending' || typeof url !== 'string' || data.url !== url)
+    !articleClass.trim() ||
+    data[bindingProperty] !== articleClass ||
+    data.extraction !== 'pending' ||
+    typeof url !== 'string' ||
+    data.url !== url
+  )
     throw new Error('The new note is not a pending Fileclass article for this URL.');
   normalizeHttpUrl(url);
-  if (frontmatter.body.trim())
-    throw new Error('The article already contains writing.');
+  if (frontmatter.body.trim()) throw new Error('The article already contains writing.');
   // Do not re-serialize unrelated metadata or guess at nested/complex status declarations.
-  const lines = [...yaml.matchAll(/^extraction:[ \t]*(?:pending|"pending"|'pending')[ \t]*(?:#[^\r\n]*)?\r?$/gm)];
-  if (lines.length !== 1) throw new Error('The pending extraction field must be a simple root YAML property.');
+  const lines = [
+    ...yaml.matchAll(/^extraction:[ \t]*(?:pending|"pending"|'pending')[ \t]*(?:#[^\r\n]*)?\r?$/gm),
+  ];
+  if (lines.length !== 1)
+    throw new Error('The pending extraction field must be a simple root YAML property.');
   const body = initial + (initial.endsWith('\n') ? '' : '\n') + '\n';
   return {
     url,
     body,
     status(value) {
-      const prefix = frontmatter.prefix.replace(/^extraction:[ \t]*(?:pending|"pending"|'pending')(?=[ \t]*(?:#[^\r\n]*)?\r?$)/m,
-        `extraction: ${value}`);
+      const prefix = frontmatter.prefix.replace(
+        /^extraction:[ \t]*(?:pending|"pending"|'pending')(?=[ \t]*(?:#[^\r\n]*)?\r?$)/m,
+        `extraction: ${value}`,
+      );
       return prefix + frontmatter.body;
     },
   };
@@ -68,54 +85,103 @@ export function pendingPlaceholder(initial: string, bindingProperty: string, art
  * Every write is conditional on exact bytes and followed by a read; never repeat an uncertain write.
  */
 export async function extractIntoNewArticle(
-  created: NewArticlePlaceholder, get: ArticleGetter,
+  created: NewArticlePlaceholder,
+  get: ArticleGetter,
 ): Promise<NewArticleExtractionResult> {
   let contract: ReturnType<typeof pendingPlaceholder>;
-  try { contract = pendingPlaceholder(created.initial, created.bindingProperty, created.articleClass, created.url); }
-  catch (error) { return { outcome: 'conflict', reason: errorMessage(error) }; }
+  try {
+    contract = pendingPlaceholder(
+      created.initial,
+      created.bindingProperty,
+      created.articleClass,
+      created.url,
+    );
+  } catch (error) {
+    return { outcome: 'conflict', reason: errorMessage(error) };
+  }
   let current: string;
-  try { current = await created.store.read(); }
-  catch (error) { return { outcome: 'uncertain', reason: `Could not inspect the new article: ${errorMessage(error)}` }; }
+  try {
+    current = await created.store.read();
+  } catch (error) {
+    return {
+      outcome: 'uncertain',
+      reason: `Could not inspect the new article: ${errorMessage(error)}`,
+    };
+  }
   if (current !== created.initial)
-    return { outcome: 'conflict', reason: 'The pending article changed since inspection; nothing was replaced.' };
+    return {
+      outcome: 'conflict',
+      reason: 'The pending article changed since inspection; nothing was replaced.',
+    };
 
   let extracted: Awaited<ReturnType<typeof extractArticle>>;
-  try { extracted = await extractArticle(created.url, get); }
-  catch (error) {
+  try {
+    extracted = await extractArticle(created.url, get);
+  } catch (error) {
     if (error instanceof ArticleRetrievalUnavailable)
-      return { outcome: 'deferred', reason: `Retrieval unavailable; the article remains pending: ${error.message}` };
+      return {
+        outcome: 'deferred',
+        reason: `Retrieval unavailable; the article remains pending: ${error.message}`,
+      };
     // An extraction failure is a verified failure only if the original placeholder is unchanged.
     const failure = contract.status('failed');
     try {
-      if (!await created.store.replaceIfUnchanged(created.initial, failure))
-        return { outcome: 'conflict', reason: 'The article changed during extraction; failure status was not written.' };
-      if (await created.store.read() !== failure)
-        return { outcome: 'uncertain', reason: 'The extraction failed, but its saved status could not be verified.' };
+      if (!(await created.store.replaceIfUnchanged(created.initial, failure)))
+        return {
+          outcome: 'conflict',
+          reason: 'The article changed during extraction; failure status was not written.',
+        };
+      if ((await created.store.read()) !== failure)
+        return {
+          outcome: 'uncertain',
+          reason: 'The extraction failed, but its saved status could not be verified.',
+        };
     } catch (writeError) {
-      return { outcome: 'uncertain', reason: `The extraction failed and its status write is uncertain: ${errorMessage(writeError)}` };
+      return {
+        outcome: 'uncertain',
+        reason: `The extraction failed and its status write is uncertain: ${errorMessage(writeError)}`,
+      };
     }
     return { outcome: 'failed', reason: errorMessage(error) };
   }
 
   const savedBody = contract.body + extracted.markdown.trim() + '\n';
   try {
-    if (!await created.store.replaceIfUnchanged(created.initial, savedBody))
-      return { outcome: 'conflict', reason: 'The article changed during extraction; nothing was replaced.' };
-    if (await created.store.read() !== savedBody)
-      return { outcome: 'uncertain', reason: 'The article body could not be verified after saving; status remains pending.' };
+    if (!(await created.store.replaceIfUnchanged(created.initial, savedBody)))
+      return {
+        outcome: 'conflict',
+        reason: 'The article changed during extraction; nothing was replaced.',
+      };
+    if ((await created.store.read()) !== savedBody)
+      return {
+        outcome: 'uncertain',
+        reason: 'The article body could not be verified after saving; status remains pending.',
+      };
   } catch (error) {
-    return { outcome: 'uncertain', reason: `Article body write is uncertain; status was not advanced: ${errorMessage(error)}` };
+    return {
+      outcome: 'uncertain',
+      reason: `Article body write is uncertain; status was not advanced: ${errorMessage(error)}`,
+    };
   }
 
   // Only advance after confirmed body persistence, and only if the saved body is still unchanged.
   const complete = contract.status('complete') + savedBody.slice(created.initial.length);
   try {
-    if (!await created.store.replaceIfUnchanged(savedBody, complete))
-      return { outcome: 'conflict', reason: 'The saved article changed; completion status was not written.' };
-    if (await created.store.read() !== complete)
-      return { outcome: 'uncertain', reason: 'The saved article or completion status could not be verified.' };
+    if (!(await created.store.replaceIfUnchanged(savedBody, complete)))
+      return {
+        outcome: 'conflict',
+        reason: 'The saved article changed; completion status was not written.',
+      };
+    if ((await created.store.read()) !== complete)
+      return {
+        outcome: 'uncertain',
+        reason: 'The saved article or completion status could not be verified.',
+      };
   } catch (error) {
-    return { outcome: 'uncertain', reason: `Completion status write is uncertain: ${errorMessage(error)}` };
+    return {
+      outcome: 'uncertain',
+      reason: `Completion status write is uncertain: ${errorMessage(error)}`,
+    };
   }
   return { outcome: 'complete', title: extracted.title };
 }

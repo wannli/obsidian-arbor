@@ -40,5 +40,11 @@ export function bookmarkAt(text: string, offset: number): string {
     cursor = end + 1;
     if (count >= MIN_DISTINCT_WORDS - 1 && text.indexOf(marker) === text.lastIndexOf(marker)) break;
   }
-  return marker || text.slice(start, start + MAX_BOOKMARK_LENGTH).trim().replace(/[\uD800-\uDBFF]$/u, '');
+  return (
+    marker ||
+    text
+      .slice(start, start + MAX_BOOKMARK_LENGTH)
+      .trim()
+      .replace(/[\uD800-\uDBFF]$/u, '')
+  );
 }

@@ -9,13 +9,21 @@ globalThis.DOMParser = window.DOMParser;
 const { extractIntoNewArticle } = await import('../src/capture/extraction-save.ts');
 const url = 'https://example.org/story';
 const initial = `---\nkind: article\nurl: ${url}\nreading: inbox\nextraction: pending\ncustom: keep-me\n---\n`;
-const prose = 'International law helps people cooperate and protect shared values across countries. '.repeat(5);
-const getter = async () => ({ status: 200, headers: { 'content-type': 'text/html' },
-  text: `<html><title>A useful article</title><article><h1>A useful article</h1><p>${prose}</p></article></html>` });
+const prose =
+  'International law helps people cooperate and protect shared values across countries. '.repeat(5);
+const getter = async () => ({
+  status: 200,
+  headers: { 'content-type': 'text/html' },
+  text: `<html><title>A useful article</title><article><h1>A useful article</h1><p>${prose}</p></article></html>`,
+});
 function fixture(content = initial) {
   const state = { content, writes: [], reads: 0, onWrite: null, onRead: null };
   const store = {
-    async read() { state.reads++; if (state.onRead) return state.onRead(state); return state.content; },
+    async read() {
+      state.reads++;
+      if (state.onRead) return state.onRead(state);
+      return state.content;
+    },
     async replaceIfUnchanged(expected, replacement) {
       state.writes.push({ expected, replacement });
       if (state.onWrite) return state.onWrite(state, expected, replacement);
@@ -24,7 +32,10 @@ function fixture(content = initial) {
       return true;
     },
   };
-  return { state, created: { initial, url, bindingProperty: 'kind', articleClass: 'article', store } };
+  return {
+    state,
+    created: { initial, url, bindingProperty: 'kind', articleClass: 'article', store },
+  };
 }
 
 test('writes only the new empty article body, verifies it, then marks complete', async () => {
@@ -91,7 +102,9 @@ test('refuses a race during extraction without replacing the editor content', as
 
 test('an extraction failure writes failed only to an unchanged empty placeholder', async () => {
   const { state, created } = fixture();
-  const result = await extractIntoNewArticle(created, async () => { throw new Error('HTTP unavailable'); });
+  const result = await extractIntoNewArticle(created, async () => {
+    throw new Error('HTTP unavailable');
+  });
   assert.deepEqual(result, { outcome: 'failed', reason: 'HTTP unavailable' });
   assert.match(state.content, /extraction: failed/);
   assert.doesNotMatch(state.content, /International law/);
@@ -100,7 +113,7 @@ test('an extraction failure writes failed only to an unchanged empty placeholder
 
 test('does not mark complete when body verification fails', async () => {
   const { state, created } = fixture();
-  state.onRead = (s) => s.reads === 2 ? initial : s.content;
+  state.onRead = (s) => (s.reads === 2 ? initial : s.content);
   const result = await extractIntoNewArticle(created, getter);
   assert.equal(result.outcome, 'uncertain');
   assert.match(state.content, /extraction: pending/);
@@ -111,7 +124,10 @@ test('does not mark complete when body verification fails', async () => {
 test('does not overwrite edits made after body verification', async () => {
   const { state, created } = fixture();
   state.onWrite = (s, expected, replacement) => {
-    if (s.writes.length === 2) { s.content += '\nNew edit'; return false; }
+    if (s.writes.length === 2) {
+      s.content += '\nNew edit';
+      return false;
+    }
     assert.equal(s.content, expected);
     s.content = replacement;
     return true;

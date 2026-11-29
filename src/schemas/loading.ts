@@ -26,7 +26,6 @@ export interface SchemaEnvironment {
   getFileclass(): unknown;
 }
 
-
 export interface SchemaFileResult {
   name: string;
   path: string;
@@ -50,8 +49,11 @@ async function ensureFolder(vault: SchemaVault, path: string, check: () => void)
     check();
     if (kind === 'folder') continue;
     if (kind) throw new Error(`Folder path is occupied by a file: ${parent}`);
-    try { await vault.createFolder(parent); }
-    catch (error) { if (await vault.kind(parent) !== 'folder') throw error; }
+    try {
+      await vault.createFolder(parent);
+    } catch (error) {
+      if ((await vault.kind(parent)) !== 'folder') throw error;
+    }
   }
 }
 
@@ -63,7 +65,11 @@ export async function loadSuppliedSchemas(
 ): Promise<SchemaLoadReport> {
   const report: SchemaLoadReport = { files: [] };
   try {
-    const current = pinFileclass(environment.getFileclass, ['listFileClasses', 'getSchema'], signal);
+    const current = pinFileclass(
+      environment.getFileclass,
+      ['listFileClasses', 'getSchema'],
+      signal,
+    );
     const check = () => {
       if (signal?.aborted) throw new Error('Loading cancelled. Saved schema files were kept.');
       current.check();
@@ -85,24 +91,49 @@ export async function loadSuppliedSchemas(
         report.files.push({ name: asset.name, path, outcome: 'created', ready: false });
       } catch (error) {
         // A provider can write and then reject. Do not claim a newly appeared file was untouched.
-        report.files.push({ name: asset.name, path, outcome: 'failed', ready: false,
-          message: `${message(error)}. Creation was not confirmed; any file at this path was kept.` });
+        report.files.push({
+          name: asset.name,
+          path,
+          outcome: 'failed',
+          ready: false,
+          message: `${message(error)}. Creation was not confirmed; any file at this path was kept.`,
+        });
       }
     }
     const deadline = Date.now() + 5_000;
     while (report.files.some((file) => file.outcome === 'created' && !file.ready)) {
       check();
-      const names = await current.read(() => current.api.listFileClasses(), Math.max(0, deadline - Date.now()));
+      const names = await current.read(
+        () => current.api.listFileClasses(),
+        Math.max(0, deadline - Date.now()),
+      );
       check();
       for (const file of report.files) {
-        if (file.outcome !== 'created' || file.ready || !names.some(({ name }) => name === file.name)) continue;
-        const schema = await current.read(() => current.api.getSchema(file.name), Math.max(0, deadline - Date.now()));
+        if (
+          file.outcome !== 'created' ||
+          file.ready ||
+          !names.some(({ name }) => name === file.name)
+        )
+          continue;
+        const schema = await current.read(
+          () => current.api.getSchema(file.name),
+          Math.max(0, deadline - Date.now()),
+        );
         check();
         const expected = bundle.find(({ name }) => name === file.name)!;
-        file.ready = await environment.vault.kind(file.path) === 'file'
-          && schema?.name === file.name && schema.fields.length === expected.fields.length
-          && expected.fields.every((field) => schema.fields.some((actual) =>
-            actual.id === field.id && actual.name === field.name && actual.type === field.type && actual.path === field.path));
+        file.ready =
+          (await environment.vault.kind(file.path)) === 'file' &&
+          schema?.name === file.name &&
+          schema.fields.length === expected.fields.length &&
+          expected.fields.every((field) =>
+            schema.fields.some(
+              (actual) =>
+                actual.id === field.id &&
+                actual.name === field.name &&
+                actual.type === field.type &&
+                actual.path === field.path,
+            ),
+          );
       }
       if (report.files.every((file) => file.outcome !== 'created' || file.ready)) break;
       if (Date.now() >= deadline) break;

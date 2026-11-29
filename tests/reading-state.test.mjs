@@ -4,13 +4,16 @@ import { parse, stringify } from 'yaml';
 import { ReadingQueues, readingStates } from '../src/states/states.ts';
 
 function fixture() {
-  const file = { path: 'Article.md', article: true,
-    text: '---\nkind: article\nreading: inbox\nextraction: complete\nstatus: feed\ncustom:\n  nested: [one, two]\n---\n# My writing\n\nUnchanged **body**.\n' };
+  const file = {
+    path: 'Article.md',
+    article: true,
+    text: '---\nkind: article\nreading: inbox\nextraction: complete\nstatus: feed\ncustom:\n  nested: [one, two]\n---\n# My writing\n\nUnchanged **body**.\n',
+  };
   const frontmatter = () => parse(file.text.split('---\n')[1]);
   let writes = 0;
   const environment = {
     articles: async () => [{ path: file.path, values: frontmatter() }],
-    resolve: (path) => path === file.path ? file : null,
+    resolve: (path) => (path === file.path ? file : null),
     path: (file) => file.path,
     isArticle: async (file) => file.article,
     async setState(file, state) {
@@ -22,22 +25,33 @@ function fixture() {
     },
     read: async () => frontmatter(),
   };
-  return { file, frontmatter, environment, queues: new ReadingQueues(environment), writes: () => writes };
+  return {
+    file,
+    frontmatter,
+    environment,
+    queues: new ReadingQueues(environment),
+    writes: () => writes,
+  };
 }
 
 test('every explicit queue-to-queue transition preserves body and unrelated YAML values', async () => {
-  for (const from of readingStates) for (const to of readingStates) {
-    const f = fixture();
-    await f.queues.move(f.file.path, from);
-    const before = f.frontmatter();
-    const body = f.file.text.split('---\n')[2];
-    assert.deepEqual(await f.queues.move(f.file.path, to), { outcome: 'saved', path: 'Article.md', state: to });
-    assert.deepEqual(f.frontmatter(), { ...before, reading: to });
-    assert.equal(f.file.text.split('---\n')[2], body);
-    assert.equal(f.file.path, 'Article.md');
-    assert.equal((await f.queues.list(to)).length, 1);
-    if (from !== to) assert.deepEqual(await f.queues.list(from), []);
-  }
+  for (const from of readingStates)
+    for (const to of readingStates) {
+      const f = fixture();
+      await f.queues.move(f.file.path, from);
+      const before = f.frontmatter();
+      const body = f.file.text.split('---\n')[2];
+      assert.deepEqual(await f.queues.move(f.file.path, to), {
+        outcome: 'saved',
+        path: 'Article.md',
+        state: to,
+      });
+      assert.deepEqual(f.frontmatter(), { ...before, reading: to });
+      assert.equal(f.file.text.split('---\n')[2], body);
+      assert.equal(f.file.path, 'Article.md');
+      assert.equal((await f.queues.list(to)).length, 1);
+      if (from !== to) assert.deepEqual(await f.queues.list(from), []);
+    }
 });
 
 test('lists use explicit state only, explain titles, and sort deterministically', async () => {
@@ -46,17 +60,33 @@ test('lists use explicit state only, explain titles, and sort deterministically'
     { path: 'Folder/Z.md', values: { reading: 'inbox', title: ' A ' } },
     { path: 'Other/A.md', values: { reading: 'inbox', title: 'A' } },
     { path: 'Fallback.md', values: { reading: 'inbox', title: '' } },
-    ...[undefined, null, '', 'unknown', ['inbox'], 'Inbox'].map((reading, i) => ({ path: `${i}.md`, values: { reading, status: 'inbox' } })),
+    ...[undefined, null, '', 'unknown', ['inbox'], 'Inbox'].map((reading, i) => ({
+      path: `${i}.md`,
+      values: { reading, status: 'inbox' },
+    })),
   ];
-  assert.deepEqual((await f.queues.list('inbox')).map(({ title }) => title), ['A', 'A', 'Fallback']);
-  assert.deepEqual((await f.queues.list('inbox')).slice(0, 2).map(({ path }) => path), ['Folder/Z.md', 'Other/A.md']);
+  assert.deepEqual(
+    (await f.queues.list('inbox')).map(({ title }) => title),
+    ['A', 'A', 'Fallback'],
+  );
+  assert.deepEqual(
+    (await f.queues.list('inbox')).slice(0, 2).map(({ path }) => path),
+    ['Folder/Z.md', 'Other/A.md'],
+  );
   assert.equal(f.writes(), 0);
 });
 
 test('moving a file does not change its queue and in-flight moves follow file identity', async () => {
   const f = fixture();
-  f.environment.isArticle = async () => { f.file.path = 'Moved/Article.md'; return true; };
-  assert.deepEqual(await f.queues.move('Article.md', 'later'), { outcome: 'saved', path: 'Moved/Article.md', state: 'later' });
+  f.environment.isArticle = async () => {
+    f.file.path = 'Moved/Article.md';
+    return true;
+  };
+  assert.deepEqual(await f.queues.move('Article.md', 'later'), {
+    outcome: 'saved',
+    path: 'Moved/Article.md',
+    state: 'later',
+  });
   assert.equal((await f.queues.list('later'))[0].path, 'Moved/Article.md');
 });
 
@@ -80,7 +110,10 @@ test('unknown or absent state stays unqueued until explicitly changed', async ()
 test('write-then-reject is unconfirmed, kept, and never retried or rolled back', async () => {
   const f = fixture();
   const set = f.environment.setState;
-  f.environment.setState = async (...args) => { await set(...args); throw new Error('Synthetic uncertainty'); };
+  f.environment.setState = async (...args) => {
+    await set(...args);
+    throw new Error('Synthetic uncertainty');
+  };
   const result = await f.queues.move('Article.md', 'done');
   assert.equal(result.outcome, 'unconfirmed');
   assert.match(result.message, /Check the note/u);
@@ -92,13 +125,17 @@ test('a rejected or unverifiable write never claims success', async () => {
   const f = fixture();
   f.environment.setState = async () => {};
   assert.equal((await f.queues.move('Article.md', 'done')).outcome, 'unconfirmed');
-  f.environment.setState = async () => { throw new Error('Schema rejected value'); };
+  f.environment.setState = async () => {
+    throw new Error('Schema rejected value');
+  };
   assert.match((await f.queues.move('Article.md', 'done')).message, /Schema rejected/u);
   assert.equal(f.frontmatter().reading, 'inbox');
 });
 
 test('missing Fileclass is a list error, not an empty queue', async () => {
   const f = fixture();
-  f.environment.articles = async () => { throw new Error('Enable Fileclass'); };
+  f.environment.articles = async () => {
+    throw new Error('Enable Fileclass');
+  };
   await assert.rejects(f.queues.list('inbox'), /Enable Fileclass/u);
 });

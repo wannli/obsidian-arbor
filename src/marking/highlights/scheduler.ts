@@ -17,12 +17,19 @@ export class HighlightScheduler {
   private stopped = false;
   private readonly options: HighlightRefreshOptions;
 
-  constructor(options: HighlightRefreshOptions) { this.options = options; }
-  private valid(): boolean { return !this.stopped && this.options.valid(); }
+  constructor(options: HighlightRefreshOptions) {
+    this.options = options;
+  }
+  private valid(): boolean {
+    return !this.stopped && this.options.valid();
+  }
 
   refresh = async (): Promise<void> => {
     if (!this.valid()) return;
-    if (this.refreshing) { this.queued = true; return; }
+    if (this.refreshing) {
+      this.queued = true;
+      return;
+    }
     this.refreshing = true;
     const turn = this.options.revision();
     try {
@@ -38,21 +45,31 @@ export class HighlightScheduler {
       this.options.report(error);
     } finally {
       this.refreshing = false;
-      if (this.queued) { this.queued = false; void this.refresh(); }
+      if (this.queued) {
+        this.queued = false;
+        void this.refresh();
+      }
     }
   };
 
   request = (): void => {
     if (!this.valid()) return;
-    clearTimeout(this.timer); clearTimeout(this.retry);
-    this.options.clear(); this.options.publish();
-    this.timer = setTimeout(() => { void this.refresh(); }, 100);
-    this.retry = setTimeout(() => { void this.refresh(); }, 1000);
+    clearTimeout(this.timer);
+    clearTimeout(this.retry);
+    this.options.clear();
+    this.options.publish();
+    this.timer = setTimeout(() => {
+      void this.refresh();
+    }, 100);
+    this.retry = setTimeout(() => {
+      void this.refresh();
+    }, 1000);
   };
 
   dispose(): void {
     this.stopped = true;
     this.queued = false;
-    clearTimeout(this.timer); clearTimeout(this.retry);
+    clearTimeout(this.timer);
+    clearTimeout(this.retry);
   }
 }

@@ -2,18 +2,23 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 
-const { ReadingRouter, MarkdownView, drainPositionBeforeStop } = await bundleTest(`
+const { ReadingRouter, MarkdownView, drainPositionBeforeStop } = await bundleTest(
+  `
   export { ReadingRouter } from './src/reading/router.ts';
   export { drainPositionBeforeStop } from './src/reading/commands.ts';
   export { MarkdownView } from 'obsidian';
-`, { obsidian: 'export class MarkdownView {} export class Notice {}' });
+`,
+  { obsidian: 'export class MarkdownView {} export class Notice {}' },
+);
 
 function deferred() {
   let resolve;
-  const promise = new Promise(done => { resolve = done; });
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
-const settle = () => new Promise(resolve => setImmediate(resolve));
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 function fixture({ explain = async () => ({ fileClasses: ['article'] }), focused = false } = {}) {
   const lifetime = new AbortController();
@@ -21,12 +26,17 @@ function fixture({ explain = async () => ({ fileClasses: ['article'] }), focused
   const calls = { show: [], remove: [], position: [], modes: [], disposed: 0 };
   let mode = 'source';
   const view = Object.assign(new MarkdownView(), {
-    file, getMode: () => mode, editor: { hasFocus: () => focused },
+    file,
+    getMode: () => mode,
+    editor: { hasFocus: () => focused },
   });
   const leaf = {
     view,
     getViewState: () => ({ type: 'markdown', state: { file: file.path, mode } }),
-    async setViewState(state) { calls.modes.push(state.state.mode); mode = state.state.mode; },
+    async setViewState(state) {
+      calls.modes.push(state.state.mode);
+      mode = state.state.mode;
+    },
   };
   view.leaf = leaf;
   const workspace = { activeLeaf: leaf, getLeavesOfType: () => [leaf] };
@@ -34,10 +44,25 @@ function fixture({ explain = async () => ({ fileClasses: ['article'] }), focused
     settings: { classFilesPath: 'Classes', fileClassAlias: 'kind' },
     api: { version: '1.1', explain },
   };
-  const router = new ReadingRouter({ workspace }, () => fileclass, () => 'article', lifetime.signal, {
-    show: (...args) => calls.show.push(args), remove: target => calls.remove.push(target),
-    dispose: () => { calls.disposed++; },
-  }, { reconcile() {}, show: (...args) => { calls.position.push(args); } });
+  const router = new ReadingRouter(
+    { workspace },
+    () => fileclass,
+    () => 'article',
+    lifetime.signal,
+    {
+      show: (...args) => calls.show.push(args),
+      remove: (target) => calls.remove.push(target),
+      dispose: () => {
+        calls.disposed++;
+      },
+    },
+    {
+      reconcile() {},
+      show: (...args) => {
+        calls.position.push(args);
+      },
+    },
+  );
   return { router, file, leaf, view, workspace, lifetime, calls };
 }
 
@@ -51,7 +76,8 @@ test('confirmed articles route to preview, and an explicit Markdown choice survi
   await f.router.route(f.file);
   assert.deepEqual(f.calls.modes, ['preview', 'source']);
   assert.equal(f.view.getMode(), 'source');
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
 });
 
 test('a focused source editor keeps source mode while receiving native controls', async () => {
@@ -61,7 +87,8 @@ test('a focused source editor keeps source mode while receiving native controls'
   assert.deepEqual(f.calls.modes, []);
   assert.equal(f.router.hasSeen(f.leaf, f.file), true);
   assert.equal(f.calls.show.length, 2);
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
 });
 
 test('a stale membership result cannot route a file after the leaf changes', async () => {
@@ -75,13 +102,17 @@ test('a stale membership result cannot route a file after the leaf changes', asy
   assert.deepEqual(f.calls.modes, []);
   assert.deepEqual(f.calls.show, []);
   assert.equal(f.router.hasSeen(f.leaf, f.file), false);
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
 });
 
 test('a newer routing request wins over an older membership result', async () => {
   const older = deferred();
   let inspections = 0;
-  const f = fixture({ explain: () => ++inspections === 1 ? older.promise : Promise.resolve({ fileClasses: ['article'] }) });
+  const f = fixture({
+    explain: () =>
+      ++inspections === 1 ? older.promise : Promise.resolve({ fileClasses: ['article'] }),
+  });
   const first = f.router.route(f.file);
   await settle();
   await f.router.route(f.file);
@@ -90,13 +121,16 @@ test('a newer routing request wins over an older membership result', async () =>
   await first;
   assert.equal(f.calls.show.length, before);
   assert.deepEqual(f.calls.modes, ['preview']);
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
 });
 
-test('new articles retry Fileclass recognition without guessing membership', async t => {
+test('new articles retry Fileclass recognition without guessing membership', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let inspections = 0;
-  const f = fixture({ explain: async () => ({ fileClasses: ++inspections === 1 ? [] : ['article'] }) });
+  const f = fixture({
+    explain: async () => ({ fileClasses: ++inspections === 1 ? [] : ['article'] }),
+  });
   await f.router.route(f.file);
   assert.equal(f.router.hasSeen(f.leaf, f.file), false);
   assert.deepEqual(f.calls.modes, []);
@@ -104,56 +138,77 @@ test('new articles retry Fileclass recognition without guessing membership', asy
   await settle();
   assert.equal(f.router.hasSeen(f.leaf, f.file), true);
   assert.deepEqual(f.calls.modes, ['preview']);
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
 });
 
-test('unknown membership retries only twice and leaves native Markdown untouched', async t => {
+test('unknown membership retries only twice and leaves native Markdown untouched', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let inspections = 0;
-  const f = fixture({ explain: async () => { inspections++; throw new Error('Unavailable'); } });
+  const f = fixture({
+    explain: async () => {
+      inspections++;
+      throw new Error('Unavailable');
+    },
+  });
   await f.router.route(f.file);
-  t.mock.timers.tick(250); await settle();
-  t.mock.timers.tick(750); await settle();
-  t.mock.timers.tick(5000); await settle();
+  t.mock.timers.tick(250);
+  await settle();
+  t.mock.timers.tick(750);
+  await settle();
+  t.mock.timers.tick(5000);
+  await settle();
   assert.equal(inspections, 3);
   assert.deepEqual(f.calls.modes, []);
   assert.deepEqual(f.calls.show, []);
   assert.equal(f.router.hasSeen(f.leaf, f.file), false);
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
 });
 
-test('a recognition retry cannot route after the active leaf changes', async t => {
+test('a recognition retry cannot route after the active leaf changes', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let inspections = 0;
-  const f = fixture({ explain: async () => { inspections++; return null; } });
+  const f = fixture({
+    explain: async () => {
+      inspections++;
+      return null;
+    },
+  });
   await f.router.route(f.file);
   f.workspace.activeLeaf = { view: new MarkdownView() };
-  t.mock.timers.tick(250); await settle();
+  t.mock.timers.tick(250);
+  await settle();
   assert.equal(inspections, 1);
   assert.deepEqual(f.calls.modes, []);
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
 });
 
-test('a host mode transition that finishes in source is retried and confirmed', async t => {
+test('a host mode transition that finishes in source is retried and confirmed', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const f = fixture();
   const accept = f.leaf.setViewState;
   let transitions = 0;
-  f.leaf.setViewState = async state => { if (++transitions > 1) await accept(state); };
+  f.leaf.setViewState = async (state) => {
+    if (++transitions > 1) await accept(state);
+  };
   await f.router.route(f.file);
   assert.equal(f.router.hasSeen(f.leaf, f.file), false);
   t.mock.timers.tick(250);
   await settle();
   assert.equal(transitions, 2);
   assert.equal(f.router.hasSeen(f.leaf, f.file), true);
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
 });
 
 test('unload rejects pending membership and stops routing previously seen articles', async () => {
   const membership = deferred();
   const f = fixture({ explain: () => membership.promise });
   const routing = f.router.route(f.file);
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
   membership.resolve({ fileClasses: ['article'] });
   await routing;
   await f.router.route(f.file);
@@ -166,7 +221,8 @@ test('routing after unload cannot recreate controls for an already seen article'
   const f = fixture();
   await f.router.route(f.file);
   const before = f.calls.show.length;
-  f.lifetime.abort(); f.router.dispose();
+  f.lifetime.abort();
+  f.router.dispose();
   await f.router.route(f.file);
   assert.equal(f.calls.show.length, before);
 });
@@ -175,9 +231,16 @@ test('drain-before-stop disposes capture immediately but leaves the writer alive
   const lifetime = new AbortController();
   const drain = deferred();
   const calls = [];
-  drainPositionBeforeStop({ dispose: () => calls.push('dispose') }, {
-    drain: () => { calls.push('drain'); return drain.promise; },
-  }, lifetime);
+  drainPositionBeforeStop(
+    { dispose: () => calls.push('dispose') },
+    {
+      drain: () => {
+        calls.push('drain');
+        return drain.promise;
+      },
+    },
+    lifetime,
+  );
   assert.deepEqual(calls, ['dispose', 'drain']);
   assert.equal(lifetime.signal.aborted, false);
   drain.resolve();

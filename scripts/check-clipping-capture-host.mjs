@@ -5,11 +5,13 @@ import { connect, safe } from './support/host.mjs';
 
 // Real capture commands and presentation adapters, using only create-only synthetic fixtures.
 const suffix = Date.now();
-const paths = ['preview', 'source'].map(mode => `Arbor multi-paragraph ${mode} ${suffix}.md`);
+const paths = ['preview', 'source'].map((mode) => `Arbor multi-paragraph ${mode} ${suffix}.md`);
 for (const path of paths) await safe(new URL(`../.sandbox/vault/${path}`, import.meta.url));
 const artifact = new URL('../.sandbox/vault/.obsidian/plugins/arbor/main.js', import.meta.url);
 await safe(artifact);
-const artifactSha256 = createHash('sha256').update(await readFile(artifact)).digest('hex');
+const artifactSha256 = createHash('sha256')
+  .update(await readFile(artifact))
+  .digest('hex');
 const host = await connect();
 try {
   const results = await host.evaluate(String.raw`(async () => {
@@ -111,9 +113,21 @@ try {
     }
   })()`);
   assert.equal(results.length, 2);
-  assert.equal(host.errors.length, 0, 'No captured app errors during native multi-paragraph capture');
-  const report = { time: new Date().toISOString(), artifactSha256, results, errors: host.errors,
-    scope: 'Native desktop multi-paragraph command capture from reading/source modes, partial boundaries, preserved source text and formatting, native origin, three-paragraph highlights in reading/live-preview/source modes, and last-paragraph navigation; not touch selection or command-palette focus proof' };
+  assert.equal(
+    host.errors.length,
+    0,
+    'No captured app errors during native multi-paragraph capture',
+  );
+  const report = {
+    time: new Date().toISOString(),
+    artifactSha256,
+    results,
+    errors: host.errors,
+    scope:
+      'Native desktop multi-paragraph command capture from reading/source modes, partial boundaries, preserved source text and formatting, native origin, three-paragraph highlights in reading/live-preview/source modes, and last-paragraph navigation; not touch selection or command-palette focus proof',
+  };
   await host.save('clipping-capture-host.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
-} finally { host.close(); }
+} finally {
+  host.close();
+}

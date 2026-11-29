@@ -14,20 +14,37 @@ export async function bundleTest(contents, { obsidian, configure, ...options } =
     format: 'esm',
     platform: 'node',
     ...options,
-    plugins: [{ name: 'test-host', setup(builder) {
-      // esbuild does not resolve file: URLs itself. Keep explicitly shared fake
-      // classes external so instanceof observes the same constructor in every import.
-      builder.onResolve({ filter: /^file:/ }, ({ path }) => ({ path, external: true }));
-      // Use the real installed parser through Node's loader even when the feature
-      // bundle targets a browser. Inlining YAML's CJS entry into a data: ESM
-      // module otherwise leaves unsupported dynamic require("process") calls.
-      builder.onResolve({ filter: /^yaml$/ }, () => ({ path: import.meta.resolve('yaml'), external: true }));
-      configure?.(builder);
-      if (obsidian !== undefined) {
-        builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'test-host' }));
-        builder.onLoad({ filter: /.*/, namespace: 'test-host' }, () => ({ contents: obsidian, resolveDir: root }));
-      }
-    } }, ...(options.plugins ?? [])],
+    plugins: [
+      {
+        name: 'test-host',
+        setup(builder) {
+          // esbuild does not resolve file: URLs itself. Keep explicitly shared fake
+          // classes external so instanceof observes the same constructor in every import.
+          builder.onResolve({ filter: /^file:/ }, ({ path }) => ({ path, external: true }));
+          // Use the real installed parser through Node's loader even when the feature
+          // bundle targets a browser. Inlining YAML's CJS entry into a data: ESM
+          // module otherwise leaves unsupported dynamic require("process") calls.
+          builder.onResolve({ filter: /^yaml$/ }, () => ({
+            path: import.meta.resolve('yaml'),
+            external: true,
+          }));
+          configure?.(builder);
+          if (obsidian !== undefined) {
+            builder.onResolve({ filter: /^obsidian$/ }, () => ({
+              path: 'obsidian',
+              namespace: 'test-host',
+            }));
+            builder.onLoad({ filter: /.*/, namespace: 'test-host' }, () => ({
+              contents: obsidian,
+              resolveDir: root,
+            }));
+          }
+        },
+      },
+      ...(options.plugins ?? []),
+    ],
   });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}#bundle-${++sequence}`);
+  return import(
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}#bundle-${++sequence}`
+  );
 }

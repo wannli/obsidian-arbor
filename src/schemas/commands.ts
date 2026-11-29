@@ -11,15 +11,23 @@ export class SchemaCommands {
   private loading = false;
   private resultModal?: SchemaResults;
 
-  constructor(private readonly app: App, private readonly getFileclass: () => unknown,
-    private readonly signal: AbortSignal) {}
+  constructor(
+    private readonly app: App,
+    private readonly getFileclass: () => unknown,
+    private readonly signal: AbortSignal,
+  ) {}
 
   register(plugin: Plugin): void {
-    plugin.addCommand({ id: 'load-supplied-schemas', name: 'Load supplied Fileclass schemas',
-      callback: () => this.loadSchemas() });
+    plugin.addCommand({
+      id: 'load-supplied-schemas',
+      name: 'Load supplied Fileclass schemas',
+      callback: () => this.loadSchemas(),
+    });
   }
 
-  dispose(): void { this.resultModal?.close(); }
+  dispose(): void {
+    this.resultModal?.close();
+  }
 
   async loadSchemas(): Promise<void> {
     if (this.loading || this.signal.aborted) return;
@@ -29,10 +37,14 @@ export class SchemaCommands {
       vault: {
         kind: async (path) => {
           const entry = this.app.vault.getAbstractFileByPath(path);
-          return entry ? entry instanceof TFolder ? 'folder' : 'file' : null;
+          return entry ? (entry instanceof TFolder ? 'folder' : 'file') : null;
         },
-        createFolder: async (path) => { await this.app.vault.createFolder(path); },
-        create: async (path, markdown) => { await this.app.vault.create(path, markdown); },
+        createFolder: async (path) => {
+          await this.app.vault.createFolder(path);
+        },
+        create: async (path, markdown) => {
+          await this.app.vault.create(path, markdown);
+        },
       },
     };
     const notice = notify('loading supplied schemas…', 0);

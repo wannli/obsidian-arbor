@@ -7,7 +7,8 @@ import type { SchemaAsset } from './loading.ts';
 /** Isolate trusted Markdown assets from the pure schema loader. */
 export function suppliedSchemas(): readonly SchemaAsset[] {
   return Object.entries({ article, feed, clipping }).map(([name, markdown]) => {
-    if (!splitFrontmatter(markdown).exists) throw new Error(`Bundled schema has no frontmatter: ${name}`);
+    if (!splitFrontmatter(markdown).exists)
+      throw new Error(`Bundled schema has no frontmatter: ${name}`);
     const definition = frontmatterProperties(markdown);
     if (!Array.isArray(definition.fields)) throw new Error(`Bundled schema has no fields: ${name}`);
     return { name, markdown, fields: definition.fields as SchemaAsset['fields'] };

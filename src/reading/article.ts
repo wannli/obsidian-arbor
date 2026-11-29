@@ -1,7 +1,11 @@
 import { pinFileclass, fileclassMembership } from '../platform/fileclass.ts';
 
 /** No folder or legacy YAML `type` inference: Fileclass owns membership. */
-export async function isArticle(getFileclass: () => unknown, path: string, articleClass = 'article'): Promise<boolean> {
+export async function isArticle(
+  getFileclass: () => unknown,
+  path: string,
+  articleClass = 'article',
+): Promise<boolean> {
   try {
     const session = pinFileclass(getFileclass, ['explain']);
     const explanation = await session.read(() => session.api.explain(path));
