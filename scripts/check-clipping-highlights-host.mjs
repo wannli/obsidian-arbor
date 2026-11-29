@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { connect, safe } from '../experiments/native-reading/host.mjs';
+import { connect, safe } from './support/host.mjs';
 
 // Actual native renderer proof, confined to create-only, per-run synthetic fixtures.
 const suffix = Date.now();
@@ -17,7 +17,7 @@ try {
     const plugin = app.plugins.plugins.arbor;
     const fileclass = app.plugins.plugins.fileclass;
     const alias = fileclass.settings.fileClassAlias;
-    if (!alias || !plugin?.clippingHighlights) throw Error('Load Arbor highlights and Fileclass first.');
+    if (!alias || !plugin?.testing.highlightsReady()) throw Error('Load Arbor highlights and Fileclass first.');
     const original = app.workspace.activeLeaf;
     const created = [];
     let leaf;
@@ -57,7 +57,7 @@ try {
       const paragraphs = [...leaf.view.previewMode.containerEl.querySelectorAll('p')];
       if (!paragraphs.some(paragraph => paragraph.textContent.endsWith(' '))) throw Error('The fixture did not exercise native paragraph-ID whitespace.');
       const before = await app.vault.read(source);
-      plugin.clippingHighlights.refresh();
+      plugin.testing.refreshClippingHighlights();
       await wait(highlighted);
       if (await app.vault.read(source) !== before) throw Error('Highlight refresh changed article bytes.');
       // Exercise the real bookmark-only metadata path, sampling actual presentation frames.

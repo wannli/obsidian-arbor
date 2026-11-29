@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
-import { fileURLToPath } from 'node:url';
+import { bundleTest } from './support/bundle.mjs';
 import { JSDOM } from 'jsdom';
 
-const bundle = await build({ stdin: { contents: `export { registerClipping } from './src/clipping-host.ts'; export {clippingFileclass} from './src/clipping-fileclass.ts'; export * from 'obsidian';`, resolveDir: fileURLToPath(new URL('../', import.meta.url)) },
-  bundle: true, write: false, format: 'esm', platform: 'browser', plugins: [{ name: 'host', setup(builder) {
-    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'host' }));
-    builder.onLoad({ filter: /.*/, namespace: 'host' }, () => ({ contents: `
-      export class Notice { static messages = []; constructor(text) { Notice.messages.push(text); } }
+const { registerClipping, clippingFileclass, MarkdownView, Modal, Notice, Setting } = await bundleTest(`export { registerClipping } from './src/clipping-host.ts'; export {clippingFileclass} from './src/clipping-fileclass.ts'; export * from 'obsidian';`, {
+  platform: 'browser',
+  obsidian: `
+
       export function getFrontMatterInfo(content) { const match = /^---\\n([\\s\\S]*?)\\n---/.exec(content); return {exists: !!match, frontmatter: match?.[1] ?? ''}; }
       export function parseYaml(content) { const raw = /^origin: (.*)$/m.exec(content)?.[1]; return {origin: raw?.startsWith('"') ? JSON.parse(raw) : raw?.startsWith("'") ? raw.slice(1, -1) : raw}; }
-      export function parseLinktext(text) { const at = text.indexOf('#'); return at < 0 ? {path: text, subpath: ''} : {path: text.slice(0, at), subpath: text.slice(at)}; }
-      export class MarkdownView {}
+
+      export {MarkdownView, Notice, parseLinktext} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
       export class MarkdownRenderChild { constructor(el) { this.el = el; } register(fn) { this.cleanup = fn; } }
       export class Modal {
         static latest;
@@ -30,9 +28,8 @@ const bundle = await build({ stdin: { contents: `export { registerClipping } fro
         addToggle(fn) { const toggle = { onChange: cb => { this.change = cb; return toggle; } }; fn(toggle); return this; }
         addButton(fn) { const button = { setButtonText: title => { button.title = title; return button; }, setDisabled: disabled => { button.disabled = disabled; return button; }, onClick: cb => { button.click = cb; return button; } }; this.buttons.push(button); fn(button); return this; }
       }
-    ` }));
-  } }] });
-const { registerClipping, clippingFileclass, MarkdownView, Modal, Notice, Setting } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+    `
+});
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve)); };
 
 function fixture({ mode = 'source', required = false, stream = false } = {}) {
@@ -46,7 +43,7 @@ function fixture({ mode = 'source', required = false, stream = false } = {}) {
     return el;
   };
   const root = { path: '' }, folder = { path: 'Notes' };
-  const source = { path: 'Article.md', content: 'Before **rich words** after.\n' };
+  const source = { path: 'Article.md', extension: 'md', content: 'Before **rich words** after.\n' };
   const files = new Map([[source.path, source]]), values = new Map();
   const commands = [], events = [], children = [], cleanup = [], retained = [];
   let postprocess;
@@ -63,7 +60,7 @@ function fixture({ mode = 'source', required = false, stream = false } = {}) {
   const view = new MarkdownView();
   const preview = doc.getElementById('preview');
   const cursor = side => ({ ch: side === 'from' ? 0 : source.content.trimEnd().replace(/ \^arbor-[a-z0-9]+$/u, '').length });
-  Object.assign(view, { file: source, getMode: () => mode, previewMode: { containerEl: preview, get: () => source.content, rerender() {} },
+  Object.assign(view, { file: source, getViewType: () => 'markdown', getMode: () => mode, previewMode: { containerEl: preview, get: () => source.content, rerender() {} },
     addAction: () => doc.createElement('button'),
     editor: { getValue: () => source.content, listSelections: () => [{}], getCursor: cursor, posToOffset: pos => pos.ch },
   });
@@ -75,7 +72,7 @@ function fixture({ mode = 'source', required = false, stream = false } = {}) {
       vault: { getAbstractFileByPath: path => path === '' ? root : path === 'Notes' ? folder : files.get(path),
         read: async file => file.content,
         process: async (file, update) => { file.content = update(file.content); },
-        create: async (path, content) => { assert.ok(!files.has(path)); const file = { path, content }; files.set(path, file); return file; },
+        create: async (path, content) => { assert.ok(!files.has(path)); const file = { path, content, extension: 'md' }; files.set(path, file); return file; },
       },
     },
     addCommand: command => commands.push(command), registerEvent() {}, registerDomEvent() {}, register: cb => cleanup.push(cb),

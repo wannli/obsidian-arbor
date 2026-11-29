@@ -1,14 +1,14 @@
-import { getFrontMatterInfo, parseYaml, TFile } from 'obsidian';
+import { errorMessage } from './platform/async.ts';
+import { TFile } from 'obsidian';
 import type { App } from 'obsidian';
-import { stringify } from 'yaml';
+import { splitFrontmatter, frontmatterProperties, tryFrontmatterProperties, createFrontmatter } from './platform/note/frontmatter.ts';
 import { feedUrl, parseFeed, recentEntries, safeFeedText } from './feeds.ts';
-import { readFileclassConfiguration } from './schema-loading.ts';
+import { pinFileclass, fileclassMembership, waitForFileclassMembership } from './platform/fileclass.ts';
+import type { FileclassSession } from './platform/fileclass.ts';
+import { guardedNoteStore, sameFile } from './platform/note/guarded-store.ts';
+import { sanitizeNoteName, freeNotePath } from './platform/note/filenames.ts';
 
-type FeedApi = {
-  getSchema(name: string): Promise<unknown>;
-  listNotes(name: string, options: { columns: string[] }): Promise<{ path: string }[]>;
-  explain(path: string): Promise<{ fileClasses?: string[] } | null>;
-};
+type FeedSession = FileclassSession<'getSchema' | 'listNotes' | 'explain'>;
 type Response = { status: number; text: string };
 export type FeedReport = { imported: number; existing: number; suppressed: number; conflicts: string[]; failures: string[] };
 
@@ -19,86 +19,103 @@ export class FeedHost {
     private readonly articleClass: () => string, private readonly get: (url: string) => Promise<Response>,
     private readonly signal: AbortSignal) {}
 
-  private api(): FeedApi {
-    const api = (this.getPlugin() as { api?: Partial<FeedApi> } | null)?.api;
-    if (!api || typeof api.getSchema !== 'function' || typeof api.listNotes !== 'function' || typeof api.explain !== 'function')
-      throw new Error('Enable Fileclass with public API v1 to manage feeds.');
-    return api as FeedApi;
+  private session(): FeedSession {
+    const pinned = pinFileclass(this.getPlugin, ['getSchema', 'listNotes', 'explain'], this.signal);
+    const articleClass = this.articleClass().trim();
+    const check = () => {
+      pinned.check();
+      if (this.articleClass().trim() !== articleClass) throw new Error('Article configuration changed during the feed operation.');
+    };
+    return { ...pinned, check, async read(operation, milliseconds) {
+      check();
+      const result = await pinned.read(operation, milliseconds);
+      check();
+      return result;
+    } };
   }
 
-  private async notes(role: string): Promise<TFile[]> {
-    const api = this.api();
-    if (!await api.getSchema(role)) throw new Error(`Load the ${role} Fileclass schema first.`);
-    const candidates = await api.listNotes(role, { columns: ['url'] });
-    return candidates.map(({ path }) => this.app.vault.getAbstractFileByPath(path))
-      .filter((file): file is TFile => file instanceof TFile && file.extension === 'md');
+  private async notes(current: FeedSession, role: string): Promise<TFile[]> {
+    role = role.trim();
+    if (!await current.read(() => current.api.getSchema(role))) throw new Error(`Load the ${role} Fileclass schema first.`);
+    const candidates = await current.read(() => current.api.listNotes(role, { columns: ['url'] }));
+    const notes: TFile[] = [];
+    for (const { path } of candidates) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile) || file.extension !== 'md') continue;
+      const membership = fileclassMembership(await current.read(() => current.api.explain(path)), role);
+      if (file.path !== path || !sameFile(this.app, file)) throw new Error('A note changed during feed lookup.');
+      // Unknown indexed membership must not permit a duplicate create.
+      if (membership === 'unknown') throw new Error(`Fileclass membership is unknown for ${path}.`);
+      if (membership === 'member') notes.push(file);
+    }
+    return notes;
   }
 
-  private async data(file: TFile): Promise<Record<string, unknown> | null> {
-    if (this.app.vault.getAbstractFileByPath(file.path) !== file) return null;
+  private async data(current: FeedSession, file: TFile, strict = false): Promise<Record<string, unknown> | null> {
+    const unavailable = () => {
+      if (strict) throw new Error(`The known Fileclass note could not be inspected safely: ${file.path}.`);
+      return null;
+    };
+    current.check();
+    const path = file.path;
+    if (!sameFile(this.app, file)) return unavailable();
     const bytes = await this.app.vault.read(file);
-    if (this.app.vault.getAbstractFileByPath(file.path) !== file) return null;
-    const info = getFrontMatterInfo(bytes);
-    if (!info.exists) return null;
-    try {
-      const data: unknown = parseYaml(info.frontmatter);
-      return data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : null;
-    } catch { return null; }
+    current.check();
+    if (file.path !== path || !sameFile(this.app, file)) return unavailable();
+    if (!splitFrontmatter(bytes).exists) return unavailable();
+    return strict ? frontmatterProperties(bytes) : tryFrontmatterProperties(bytes);
   }
 
-  private async matches(role: string, url: string): Promise<TFile[]> {
+  private async matches(current: FeedSession, role: string, url: string): Promise<TFile[]> {
     const matches: TFile[] = [];
-    for (const file of await this.notes(role)) {
-      const data = await this.data(file);
+    for (const file of await this.notes(current, role)) {
+      // This lookup authorizes creates. Unreadable or ambiguous known members
+      // cannot be treated as absent merely because their URL could not be read.
+      const data = await this.data(current, file, true);
       try { if (typeof data?.url === 'string' && feedUrl(data.url) === url) matches.push(file); }
       catch { /* Invalid URLs are not candidates. */ }
     }
     return matches;
   }
 
-  private async verify(file: TFile, role: string, token: unknown, alias: string): Promise<void> {
-    const deadline = Date.now() + 2500;
-    while (!this.signal.aborted && Date.now() <= deadline) {
-      if (this.getPlugin() !== token || readFileclassConfiguration(this.getPlugin).bindingProperty !== alias ||
-        this.app.vault.getAbstractFileByPath(file.path) !== file)
-        throw new Error('Fileclass or the new note changed during recognition.');
-      if ((await this.api().explain(file.path))?.fileClasses?.includes(role)) return;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    throw new Error(`Created ${file.path}, but Fileclass recognition was not verified.`);
+  private async verify(current: FeedSession, file: TFile, role: string): Promise<void> {
+    const check = () => {
+      current.check();
+      if (!sameFile(this.app, file)) throw new Error('The new note changed during recognition.');
+    };
+    if (await waitForFileclassMembership(current, () => file.path, role, {
+      milliseconds: 2500, signal: this.signal, check, retryNonmember: true,
+    }) !== 'member') throw new Error(`Created ${file.path}, but Fileclass recognition was not verified.`);
   }
 
-  private async create(role: string, fields: Record<string, unknown>, name: string, source: TFile | null): Promise<TFile> {
-    const token = this.getPlugin();
-    if (!await this.api().getSchema(role)) throw new Error(`Load the ${role} Fileclass schema first.`);
-    const { bindingProperty: alias } = readFileclassConfiguration(this.getPlugin);
-    if (!alias || ['__proto__', 'prototype', 'constructor', ...Object.keys(fields)].includes(alias))
-      throw new Error('The Fileclass binding property conflicts with feed metadata.');
-    const safe = name.replace(/[^\p{L}\p{N} -]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 60) || 'Feed entry';
+  private async create(current: FeedSession, role: string, fields: Record<string, unknown>, name: string, source: TFile | null): Promise<TFile> {
+    role = role.trim();
+    if (!await current.read(() => current.api.getSchema(role))) throw new Error(`Load the ${role} Fileclass schema first.`);
+    const alias = current.bindingProperty;
+    if (Object.keys(fields).includes(alias)) throw new Error('The Fileclass binding property conflicts with feed metadata.');
+    const safe = sanitizeNoteName(name, { maxLength: 60, fallback: 'Feed entry', replacement: ' ', forbidden: /[^\p{L}\p{N} -]/gu });
     const parent = this.app.fileManager.getNewFileParent(source?.path ?? '', `${safe}.md`);
     if (this.app.vault.getAbstractFileByPath(parent.path) !== parent) throw new Error('The new-note folder is unavailable.');
-    for (let n = 0; n < 100; n++) {
-      if (this.signal.aborted) throw new Error('Feed operation cancelled.');
-      const path = `${parent.path ? `${parent.path}/` : ''}${safe}${n ? ` ${n + 1}` : ''}.md`;
-      if (this.app.vault.getAbstractFileByPath(path)) continue;
-      // Create only. A collision after the check is not permission to overwrite or retry an uncertain write.
-      const file = await this.app.vault.create(path, `---\n${stringify({ [alias]: role, ...fields })}---\n`);
-      await this.verify(file, role, token, alias); // Failure leaves a visible note; no silent rollback.
-      return file;
-    }
-    throw new Error('No unoccupied note name is available.');
+    const path = freeNotePath(safe, stem => `${parent.path ? `${parent.path}/` : ''}${stem}.md`,
+      candidate => !!this.app.vault.getAbstractFileByPath(candidate), 100);
+    current.check();
+    // A racing or uncertain create is never retried, even if it may have persisted.
+    const file = await this.app.vault.create(path, createFrontmatter({ [alias]: role, ...fields }));
+    await this.verify(current, file, role); // Failure leaves a visible note; no silent rollback.
+    return file;
   }
 
   async add(url: string): Promise<{ file: TFile; created: boolean }> {
     if (this.running) throw new Error('A feed operation is already running.');
     this.running = true;
     try {
+      const current = this.session();
       const normalized = feedUrl(url);
-      const matches = await this.matches('feed', normalized);
+      const matches = await this.matches(current, 'feed', normalized);
       if (matches.length > 1) throw new Error('Multiple subscriptions have this URL; resolve the conflict manually.');
       if (matches.length === 1) return { file: matches[0], created: false };
       const host = new URL(normalized).hostname;
-      const file = await this.create('feed', { url: normalized, title: host, prefix: host, enabled: true }, host, null);
+      const file = await this.create(current, 'feed', { url: normalized, title: host, prefix: host, enabled: true }, host, null);
       return { file, created: true };
     } finally { this.running = false; }
   }
@@ -108,12 +125,13 @@ export class FeedHost {
     this.running = true;
     const report: FeedReport = { imported: 0, existing: 0, suppressed: 0, conflicts: [], failures: [] };
     try {
-      const feeds = await this.notes('feed');
-      await this.notes(this.articleClass());
+      const current = this.session();
+      const feeds = await this.notes(current, 'feed');
+      await this.notes(current, this.articleClass());
       const seen = new Set<string>();
       const subscriptions = new Map<string, number>();
       for (const file of feeds) {
-        const data = await this.data(file);
+        const data = await this.data(current, file);
         try {
           if (typeof data?.url === 'string') {
             const url = feedUrl(data.url);
@@ -123,7 +141,7 @@ export class FeedHost {
       }
       for (const subscription of feeds) {
         if (this.signal.aborted) break;
-        const settings = await this.data(subscription);
+        const settings = await this.data(current, subscription);
         if (!settings || settings.enabled === false || typeof settings.url !== 'string') continue;
         let url: string;
         try { url = feedUrl(settings.url); }
@@ -139,7 +157,7 @@ export class FeedHost {
           for (const entry of recentEntries(feed, new Date())) {
             if (this.signal.aborted) break;
             try {
-              const fresh = await this.data(subscription);
+              const fresh = await this.data(current, subscription);
               if (!fresh || fresh.enabled === false || feedUrl(String(fresh.url)) !== url)
                 throw new Error('Subscription changed during refresh.');
               const suppressed = Array.isArray(fresh.deleted_urls) && fresh.deleted_urls.some((value) => {
@@ -147,43 +165,30 @@ export class FeedHost {
               });
               if (suppressed) { report.suppressed++; continue; }
               if (seen.has(entry.url)) { report.existing++; continue; }
-              const matches = await this.matches(this.articleClass(), entry.url);
+              const matches = await this.matches(current, this.articleClass(), entry.url);
               if (matches.length > 1) { seen.add(entry.url); report.conflicts.push(entry.url); continue; }
               if (matches.length) { seen.add(entry.url); report.existing++; continue; }
               const text = safeFeedText(entry.text);
-              const file = await this.create(this.articleClass(), {
+              // Recognition can fail after create persisted but before indexing catches up.
+              // A repeated feed occurrence must not retry that uncertain create.
+              seen.add(entry.url);
+              const file = await this.create(current, this.articleClass(), {
                 url: entry.url, title: entry.title, reading: 'stream', feed: subscription.path,
                 ...(entry.published ? { published: entry.published } : {}),
               }, entry.title, subscription);
-              // Do not create another copy if the content write fails or indexing is delayed.
-              seen.add(entry.url);
               if (text) {
                 // Only this newly created empty note is writable. Refuse edits or open source buffers.
-                const initial = await this.data(file);
+                const initial = await this.data(current, file);
                 if (!initial || initial.url !== entry.url) throw new Error(`Created ${file.path}; content save was not verified.`);
-                const sourceEditorOpen = () => {
-                  let open = false;
-                  this.app.workspace.iterateAllLeaves((leaf) => {
-                    const view = leaf.view as typeof leaf.view & { file?: TFile; getMode?: () => string };
-                    if (view.getViewType() === 'markdown' && view.file === file && view.getMode?.() === 'source') open = true;
-                  });
-                  return open;
-                };
-                if (sourceEditorOpen()) throw new Error(`Created ${file.path}; source editor is open, content not saved.`);
-                const before = await this.app.vault.read(file);
-                const mismatch = new Error(`Created ${file.path}; note changed before content save.`);
-                await this.app.vault.process(file, (current) => {
-                  if (this.app.vault.getAbstractFileByPath(file.path) !== file || sourceEditorOpen() || current !== before) throw mismatch;
-                  return `${current}\n${text}\n`;
-                });
-                if (this.app.vault.getAbstractFileByPath(file.path) !== file ||
-                  await this.app.vault.read(file) !== `${before}\n${text}\n`)
-                  throw new Error(`Created ${file.path}; content persistence was not verified.`);
+                const store = guardedNoteStore(this.app, file, { editorPolicy: 'forbid', check: current.check });
+                const before = await store.read();
+                if (!await store.replaceIfUnchanged(before, `${before}\n${text}\n`))
+                  throw new Error(`Created ${file.path}; note changed before content save.`);
               }
               report.imported++;
-            } catch (error) { report.failures.push(`${entry.url}: ${error instanceof Error ? error.message : String(error)}`); }
+            } catch (error) { report.failures.push(`${entry.url}: ${errorMessage(error)}`); }
           }
-        } catch (error) { report.failures.push(`${subscription.path}: ${error instanceof Error ? error.message : String(error)}`); }
+        } catch (error) { report.failures.push(`${subscription.path}: ${errorMessage(error)}`); }
       }
       return report;
     } finally { this.running = false; }

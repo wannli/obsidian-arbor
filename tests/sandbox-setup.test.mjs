@@ -21,6 +21,7 @@ async function fixture(t) {
   }
   await mkdir(join(project, 'dist'));
   await writeFile(join(project, 'dist/main.js'), 'synthetic Arbor build');
+  await writeFile(join(project, 'dist/styles.css'), '.arbor-clipped { text-decoration: underline; }');
   await writeFile(join(project, 'dist/manifest.json'), '{"id":"arbor","version":"0.0.1"}');
   const vendor = join(project, `.sandbox/vendor/fileclass-${sha}`);
   await mkdir(vendor, { recursive: true });
@@ -35,6 +36,8 @@ test('sandbox bootstrap stays in its repository and preserves edited fixtures on
   await environment.run();
   const settings = JSON.parse(await readFile(join(environment.vault, '.obsidian/plugins/fileclass/data.json')));
   assert.equal(settings.fileClassAlias, 'kind');
+  assert.equal(await readFile(join(environment.vault, '.obsidian/plugins/arbor/styles.css'), 'utf8'),
+    '.arbor-clipped { text-decoration: underline; }');
   assert.equal(settings.enableCanvasEngine, false);
   assert.equal(settings.enableSchemaLog, false);
   assert.equal((await readdir(environment.vault)).includes('Classes'), false, 'loading is explicit, not bootstrap behavior');
@@ -80,13 +83,31 @@ test('explicit update changes only Arbor build artifacts and retains a backup', 
   const fileclassSettings = join(environment.vault, '.obsidian/plugins/fileclass/data.json');
   const originalSettings = await readFile(fileclassSettings, 'utf8');
   await writeFile(join(environment.project, 'dist/main.js'), 'next synthetic build');
+  await writeFile(join(environment.project, 'dist/styles.css'), 'next synthetic stylesheet');
   await environment.run('--update-plugin');
   assert.equal(await readFile(join(environment.vault, '.obsidian/plugins/arbor/main.js'), 'utf8'), 'next synthetic build');
+  assert.equal(await readFile(join(environment.vault, '.obsidian/plugins/arbor/styles.css'), 'utf8'), 'next synthetic stylesheet');
   assert.equal(await readFile(sample, 'utf8'), original);
   assert.equal(await readFile(fileclassSettings, 'utf8'), originalSettings);
   const backups = join(environment.project, '.sandbox/backups');
   const [backup] = await readdir(backups);
   assert.equal(await readFile(join(backups, backup, 'main.js'), 'utf8'), 'synthetic Arbor build');
+  assert.equal(await readFile(join(backups, backup, 'styles.css'), 'utf8'), '.arbor-clipped { text-decoration: underline; }');
+});
+
+test('stylesheet addition supports an older owned build without weakening symlink checks', async (t) => {
+  const environment = await fixture(t);
+  await environment.run();
+  const css = join(environment.vault, '.obsidian/plugins/arbor/styles.css');
+  await rm(css);
+  await environment.run('--update-plugin');
+  assert.match(await readFile(css, 'utf8'), /arbor-clipped/u);
+  await rm(css);
+  const target = join(environment.project, 'unapproved.css');
+  await writeFile(target, 'do not touch');
+  await symlink(target, css);
+  await assert.rejects(environment.run('--update-plugin'), /Refusing sandbox symlink/u);
+  assert.equal(await readFile(target, 'utf8'), 'do not touch');
 });
 
 test('sandbox launcher supplies isolated app identity/environment and rejects an external vault registry', async (t) => {

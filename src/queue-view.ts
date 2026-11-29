@@ -1,3 +1,4 @@
+import { errorMessage } from './platform/async.ts';
 import { ItemView, Menu, Setting } from 'obsidian';
 import type { TFile, WorkspaceLeaf } from 'obsidian';
 import { isReadingState, queueLabels, readingStates } from './reading-state.ts';
@@ -106,13 +107,13 @@ export class QueueView extends ItemView {
     } catch (error) {
       if (!this.closed && generation === this.generation) {
         this.rows.empty();
-        this.rows.createEl('p', { text: error instanceof Error ? error.message : String(error), attr: { role: 'alert' } });
+        this.rows.createEl('p', { text: errorMessage(error), attr: { role: 'alert' } });
       }
     }
   }
 
   private showError(error: unknown): void {
-    if (!this.closed && this.status) this.status.textContent = error instanceof Error ? error.message : String(error);
+    if (!this.closed && this.status) this.status.textContent = errorMessage(error);
   }
 
   private async move(path: string, target: ReadingState): Promise<void> {

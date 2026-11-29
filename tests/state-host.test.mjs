@@ -1,30 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
+import { bundleTest } from './support/bundle.mjs';
 import { parse, stringify } from 'yaml';
-import { fileURLToPath } from 'node:url';
+import { fakeFileclass } from './support/fileclass.mjs';
 
 // Bundle only the adapter against a minimal Obsidian host. Native Fileclass behavior
 // still requires the separate Obsidian proof; this catches our integration contract.
-const root = fileURLToPath(new URL('../', import.meta.url));
-const bundled = await build({
-  stdin: { contents: "export {createReadingQueues} from './src/state-host.ts'; export {TFile} from 'obsidian';", resolveDir: root },
-  write: false, bundle: true, platform: 'node', format: 'esm', external: ['file:*'],
-  plugins: [{ name: 'obsidian-test-host', setup(builder) {
-    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'test' }));
-    builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({
-      contents: `import {parse} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
-        export class TFile { constructor(path) {this.path = path; this.extension = 'md';} }
+const { createReadingQueues, TFile } = await bundleTest("export {createReadingQueues} from './src/state-host.ts'; export {TFile} from 'obsidian';", {
+  external: ['file:*'],
+  obsidian: `import {parse} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
+        export {TFile} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
         export const parseYaml = parse;
         export function getFrontMatterInfo(text) {
           const match = text.match(/^---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/);
           return {exists: !!match, frontmatter: match?.[1] ?? ''};
-        }`,
-      resolveDir: root,
-    }));
-  } }],
+        }`
 });
-const { createReadingQueues, TFile } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 
 function fixture() {
   const file = new TFile('Article.md');
@@ -44,7 +35,7 @@ function fixture() {
       return { ok: true };
     },
   };
-  const plugin = { api }; // No settings/alias access: membership belongs entirely to Fileclass.
+  const plugin = fakeFileclass(api); // Configuration is validated; membership still belongs to Fileclass.
   const app = { vault: {
     getAbstractFileByPath: (path) => file.path === path ? file : null,
     read: async () => content,
@@ -99,7 +90,8 @@ test('replacement files and dependency unloads during inspection cannot authoriz
   assert.equal(replaced.calls.some(([action]) => action === 'set'), false);
   const disabled = fixture();
   disabled.api.explain = async () => { disabled.disable(); return { fileClasses: ['article'] }; };
-  assert.equal((await disabled.queues.move('Article.md', 'done')).outcome, 'unconfirmed');
+  // The pinned read fails before mutation eligibility; no write has started to report as uncertain.
+  await assert.rejects(disabled.queues.move('Article.md', 'done'), /changed/u);
   assert.equal(disabled.calls.some(([action]) => action === 'set'), false);
 });
 

@@ -1,15 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
-import { fileURLToPath } from 'node:url';
+import { bundleTest } from './support/bundle.mjs';
 
-const bundle = await build({
-  stdin: { contents: "export {registerArticleCapture} from './src/article-capture-command.ts'; export {Modal, Notice} from 'obsidian';", resolveDir: fileURLToPath(new URL('../', import.meta.url)) },
-  bundle: true, write: false, format: 'esm', platform: 'browser',
-  plugins: [{ name: 'capture-host', setup(builder) {
-    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'host' }));
-    builder.onLoad({ filter: /.*/, namespace: 'host' }, () => ({ contents: `
-      export class Notice { static messages = []; constructor(text) { Notice.messages.push(text); } }
+const { registerArticleCapture, Modal, Notice } = await bundleTest("export {registerArticleCapture} from './src/article-capture-command.ts'; export {Modal, Notice} from 'obsidian';", {
+  platform: 'browser',
+  obsidian: `
+      export {Notice} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
       export class Modal {
         static latest;
         constructor(app) { this.app = app; this.settings = []; this.contentEl = { settings: this.settings, createEl() {}, empty() {} }; Modal.latest = this; }
@@ -31,10 +27,8 @@ const bundle = await build({
           callback(button); this.buttons.push(button); return this;
         }
       }
-    ` }));
-  } }],
+    `
 });
-const { registerArticleCapture, Modal, Notice } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 
 function fixture(explain = async () => ({ fileClasses: ['essay'] }), onSaved = () => {}) {
   Notice.messages = [];

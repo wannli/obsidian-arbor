@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { connect } from './support/host.mjs';
 import { assertSandboxPath } from './sandbox-paths.mjs';
 
 const args = process.argv.slice(2);
@@ -14,45 +15,8 @@ const vault = fileURLToPath(new URL('vault', root));
 const evidence = new URL('evidence/', root);
 await safe(new URL('vault/', root));
 await safe(evidence);
-const targets = await (await fetch('http://127.0.0.1:19223/json/list')).json();
-const target = targets.find(({ url }) => url === 'app://obsidian.md/index.html');
-assert.ok(target, 'Launch the isolated sandbox app with debugging port 19223 first');
-const socket = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => {
-  socket.addEventListener('open', resolve, { once: true });
-  socket.addEventListener('error', reject, { once: true });
-});
-const pending = new Map();
-const errors = [];
-let sequence = 0;
-socket.addEventListener('message', ({ data }) => {
-  const event = JSON.parse(data);
-  if (event.id) {
-    const request = pending.get(event.id);
-    if (!request) return;
-    pending.delete(event.id);
-    if (event.error) request.reject(new Error(JSON.stringify(event.error)));
-    else request.resolve(event.result);
-  } else if (event.method === 'Runtime.exceptionThrown') {
-    errors.push(event.params.exceptionDetails);
-  } else if (event.method === 'Runtime.consoleAPICalled' && event.params.type === 'error') {
-    errors.push(event.params.args);
-  }
-});
-function call(method, params = {}, sessionId) {
-  return new Promise((resolve, reject) => {
-    const id = ++sequence;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timed out: ${method}`)); }, 15_000);
-    pending.set(id, { resolve: (value) => { clearTimeout(timer); resolve(value); },
-      reject: (error) => { clearTimeout(timer); reject(error); } });
-    socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-  });
-}
-async function evaluate(expression, sessionId) {
-  const result = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
-  if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
-  return result.result.value;
-}
+const host = await connect({ timeout: 15_000 });
+const { call, evaluate, errors } = host;
 async function digest(path) {
   const url = new URL(`vault/${path}`, root);
   await safe(url);
@@ -215,5 +179,5 @@ try {
     if (settingsSession) await call('Emulation.clearDeviceMetricsOverride', {}, settingsSession).catch(() => {});
     await call('Emulation.clearDeviceMetricsOverride').catch(() => {});
   }
-  socket.close();
+  host.close();
 }

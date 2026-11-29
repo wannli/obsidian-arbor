@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { newArticleVaultStore } from '../src/article-extraction-host.ts';
+import { guardedNoteStore } from '../src/platform/note/guarded-store.ts';
 
 function fixture() {
   const file = { path: 'Inbox/new.md', extension: 'md' };
@@ -22,7 +22,7 @@ function fixture() {
     },
     workspace: { iterateAllLeaves(fn) { state.leaves.forEach(fn); } },
   };
-  return { file, index, state, store: newArticleVaultStore(app, file) };
+  return { file, index, state, store: guardedNoteStore(app, file, { editorPolicy: 'forbid' }) };
 }
 
 test('compares inside Vault.process and reads back saved bytes', async () => {

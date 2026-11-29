@@ -1,27 +1,10 @@
-import { Modal, Notice, Setting } from 'obsidian';
+import { errorMessage } from './platform/async.ts';
+import { Modal, Setting } from 'obsidian';
+import { notify } from './platform/notice.ts';
 import type { Plugin, TFile } from 'obsidian';
-import { readFileclassConfiguration } from './schema-loading.ts';
+import { pinFileclass, fileclassMembership, waitForFileclassMembership } from './platform/fileclass.ts';
 import { normalizeCaptureUrl, saveArticleUrl } from './url-capture.ts';
 
-async function verifyArticleBinding(plugin: Plugin, file: TFile, getFileclass: () => unknown,
-  token: unknown, alias: string, articleClass: string, getArticleClass: () => string): Promise<void> {
-  const api = (token as { api?: { explain?: (path: string) => Promise<{ fileClasses?: string[] }> } })?.api;
-  if (typeof api?.explain !== 'function') throw new Error('Fileclass public explanation API is unavailable.');
-  const deadline = Date.now() + 2500;
-  do {
-    if (getFileclass() !== token || readFileclassConfiguration(getFileclass).bindingProperty !== alias ||
-      getArticleClass().trim() !== articleClass ||
-      plugin.app.vault.getAbstractFileByPath(file.path) !== file)
-      throw new Error('Fileclass configuration or the created note changed.');
-    const explanation = await api.explain(file.path);
-    if (getFileclass() !== token || plugin.app.vault.getAbstractFileByPath(file.path) !== file)
-      throw new Error('Fileclass or the created note changed during recognition.');
-    if (explanation?.fileClasses?.includes(articleClass)) return;
-    if (Date.now() >= deadline) break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  } while (true);
-  throw new Error('Fileclass did not recognise the article within 2.5 seconds.');
-}
 
 /** Both host entry points share the same local save queue and never request the website. */
 export function registerArticleCapture(plugin: Plugin, getFileclass: () => unknown,
@@ -29,18 +12,14 @@ export function registerArticleCapture(plugin: Plugin, getFileclass: () => unkno
   const save = async (url: string, open: boolean): Promise<boolean> => {
     try {
       normalizeCaptureUrl(url);
-      const token = getFileclass();
       const articleClass = getArticleClass().trim();
-      const { bindingProperty } = readFileclassConfiguration(getFileclass);
-      const api = (token as { api?: {
-        getSchema?: (name: string) => Promise<unknown>;
-        explain?: (path: string) => Promise<{ fileClasses?: unknown } | null>;
-      } })?.api;
-      if (!articleClass || !api?.getSchema || !api.explain || !await api.getSchema(articleClass))
+      const session = pinFileclass(getFileclass, ['getSchema', 'explain']);
+      const { api, bindingProperty } = session;
+      if (!articleClass || !await session.read(() => api.getSchema(articleClass)))
         throw new Error('Load the configured article Fileclass schema before saving.');
       const check = () => {
-        if (getFileclass() !== token || getArticleClass().trim() !== articleClass
-          || readFileclassConfiguration(getFileclass).bindingProperty !== bindingProperty)
+        session.check();
+        if (getArticleClass().trim() !== articleClass)
           throw new Error('Fileclass configuration changed. Save again after it settles.');
       };
       check();
@@ -48,35 +27,44 @@ export function registerArticleCapture(plugin: Plugin, getFileclass: () => unkno
         bindingProperty, articleClass, checkConfiguration: check,
         isArticle: async (file) => {
           check();
-          const explanation = await api.explain!(file.path);
+          const path = file.path;
+          const explanation = await session.read(() => api.explain(path));
           check();
-          if (plugin.app.vault.getAbstractFileByPath(file.path) !== file)
+          if (file.path !== path || plugin.app.vault.getAbstractFileByPath(path) !== file)
             throw new Error(`The note changed during Fileclass inspection: ${file.path}.`);
           // Fileclass returns null for existing schema definitions and untyped notes.
-          if (explanation === null) return false;
-          if (!Array.isArray(explanation?.fileClasses)) throw new Error(`Fileclass membership is unknown for ${file.path}.`);
-          return explanation.fileClasses.includes(articleClass);
+          const membership = fileclassMembership(explanation, articleClass);
+          if (membership === 'unknown') throw new Error(`Fileclass membership is unknown for ${file.path}.`);
+          return membership === 'member';
         },
-        verifyBinding: (file) => verifyArticleBinding(plugin, file, getFileclass, token,
-          bindingProperty, articleClass, getArticleClass),
+        verifyBinding: async (file) => {
+          const verify = () => {
+            check();
+            if (plugin.app.vault.getAbstractFileByPath(file.path) !== file)
+              throw new Error('The created note changed during recognition.');
+          };
+          if (await waitForFileclassMembership(session, () => file.path, articleClass, {
+            milliseconds: 2500, check: verify, retryNonmember: true,
+          }) !== 'member') throw new Error('Fileclass did not recognise the article within 2.5 seconds.');
+        },
       });
       if (result.outcome === 'conflict') {
-        new Notice(`Arbor: multiple articles already use this URL: ${result.files.map((file) => file.path).join(', ')}. Nothing changed.`, 10000);
+        notify(`multiple articles already use this URL: ${result.files.map((file) => file.path).join(', ')}. Nothing changed.`, 10000);
         return false;
       }
       if (result.outcome === 'unconfirmed') {
-        new Notice(`Arbor: saved ${result.file.path}, but verification is unconfirmed: ${result.message}. The note was kept.`, 10000);
+        notify(`saved ${result.file.path}, but verification is unconfirmed: ${result.message}. The note was kept.`, 10000);
         return true;
       }
-      new Notice(`Arbor: ${result.outcome === 'existing' ? 'Already saved' : 'Saved to Inbox'} — ${result.file.path}`);
+      notify(`${result.outcome === 'existing' ? 'Already saved' : 'Saved to Inbox'} — ${result.file.path}`);
       onSaved(result.file);
       if (open) {
         try { await plugin.app.workspace.getLeaf(false).openFile(result.file); }
-        catch { new Notice(`Arbor: ${result.file.path} is saved, but could not be opened.`); }
+        catch { notify(`${result.file.path} is saved, but could not be opened.`); }
       }
       return true;
     } catch (error) {
-      new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`);
+      notify(errorMessage(error));
       return false;
     }
   };

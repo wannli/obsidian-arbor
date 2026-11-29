@@ -1,14 +1,10 @@
-import { getFrontMatterInfo, parseLinktext, parseYaml } from 'obsidian';
+import { parseLinktext } from 'obsidian';
+import { splitFrontmatter, tryFrontmatterProperties } from './platform/note/frontmatter.ts';
 import type { App, TFile } from 'obsidian';
-import { readFileclassConfiguration } from './schema-loading.ts';
+import { pinFileclass, fileclassMembership } from './platform/fileclass.ts';
 import { clippingQuotation } from './clipping-highlights.ts';
 import type { ClippingReference } from './clipping-highlights.ts';
 
-interface Api {
-  getSchema(name: string): Promise<unknown>;
-  listNotes(name: string, options: { columns: string[] }): Promise<{ path: string }[]>;
-  explain(path: string): Promise<{ fileClasses: string[] } | null>;
-}
 
 /** Parse only native paragraph links. No external URLs, fuzzy origins or name-based recovery. */
 export function clippingOriginLink(origin: unknown): { path: string; blockId: string } | undefined {
@@ -42,33 +38,29 @@ export class ClippingHighlightIndex {
   clear(): void { this.generation++; this.references.clear(); this.sources.clear(); this.clippings.clear(); this.current = () => false; }
 
   async refresh(): Promise<boolean> {
+    // The previous publication is intentionally invalidated while we inspect. Capture
+    // its eligibility first; the old closure otherwise sees the new generation.
+    const previousCurrent = this.current();
     const generation = ++this.generation;
-    const token = this.getPlugin() as { api?: Api } | null;
-    const api = token?.api;
+    const session = pinFileclass(this.getPlugin, ['getSchema', 'listNotes', 'explain'], this.signal);
+    const { api } = session;
     const className = this.getClass().trim();
-    const configuration = readFileclassConfiguration(this.getPlugin);
-    if (!className || !api || typeof api.listNotes !== 'function' || typeof api.explain !== 'function')
-      throw new Error('Fileclass clipping lookup is unavailable.');
+    if (!className) throw new Error('Fileclass clipping lookup is unavailable.');
     const check = () => {
-      if (this.signal.aborted || generation !== this.generation || this.getPlugin() !== token || token?.api !== api
-        || this.getClass().trim() !== className || readFileclassConfiguration(this.getPlugin).bindingProperty !== configuration.bindingProperty)
+      session.check();
+      if (generation !== this.generation || this.getClass().trim() !== className)
         throw new Error('Clipping lookup changed or was cancelled.');
     };
     const inspect = async <T>(operation: () => Promise<T>): Promise<T> => {
       check();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const value = await Promise.race([operation(), new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Clipping lookup timed out.')), 2500);
-        })]);
-        check(); return value;
-      } finally { clearTimeout(timer); }
+      const value = await session.read(operation);
+      check();
+      return value;
     };
     const references = new Map<string, ClippingReference[]>();
     const sources = new Map<string, TFile>(), clippings = new Map<string, TFile>();
     const current = () => {
-      try { return !this.signal.aborted && this.getPlugin() === token && token?.api === api && this.getClass().trim() === className
-        && readFileclassConfiguration(this.getPlugin).bindingProperty === configuration.bindingProperty; }
+      try { check(); return true; }
       catch { return false; }
     };
     if (!await inspect(() => api.getSchema(className))) { check(); this.references.clear(); this.sources.clear(); this.clippings.clear(); return true; }
@@ -81,23 +73,22 @@ export class ClippingHighlightIndex {
       if (!file || file.extension !== 'md') continue;
       const path = file.path;
       const explanation = await inspect(() => api.explain(path));
-      if (!explanation?.fileClasses.includes(className)) continue;
+      if (fileclassMembership(explanation, className) !== 'member') continue;
       const content = await inspect(() => this.app.vault.read(file));
       if (file.path !== path || this.app.vault.getFileByPath(path) !== file) throw new Error('A clipping moved during lookup.');
-      const info = getFrontMatterInfo(content);
-      const properties: unknown = info.exists ? parseYaml(info.frontmatter) : {};
-      const origin = clippingOriginLink(properties && typeof properties === 'object' ? (properties as Record<string, unknown>).origin : undefined);
+      const properties = tryFrontmatterProperties(content);
+      const origin = clippingOriginLink(properties?.origin);
       if (!origin) continue;
       const source = this.app.metadataCache.getFirstLinkpathDest(origin.path, path);
       if (!source || source.extension !== 'md' || source === file) continue;
-      const quotation = clippingQuotation(content.slice(info.contentStart));
+      const quotation = clippingQuotation(splitFrontmatter(content).body);
       if (!quotation) continue;
       const list = references.get(source.path) ?? [];
       list.push({ path, quotation, blockId: origin.blockId });
       references.set(source.path, list); sources.set(source.path, source); clippings.set(path, file);
     }
     check();
-    const same = this.current() && this.sources.size === sources.size && this.clippings.size === clippings.size
+    const same = previousCurrent && this.sources.size === sources.size && this.clippings.size === clippings.size
       && [...sources].every(([path, file]) => this.sources.get(path) === file)
       && [...clippings].every(([path, file]) => this.clippings.get(path) === file)
       && this.references.size === references.size && [...references].every(([path, list]) => {

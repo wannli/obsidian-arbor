@@ -1,19 +1,11 @@
 import type { MarkdownView, TFile, WorkspaceLeaf } from 'obsidian';
-import { nativeViewport } from './native-view.ts';
+import { ReadingPositionSession } from './position-session.ts';
 import type { ReadingPosition } from './position.ts';
-import { captureVisibleBookmark, restoreVisibleBookmark } from './visible-text.ts';
 
-interface Session {
-  leaf: WorkspaceLeaf;
-  view: MarkdownView;
-  file: TFile;
-  stop(): void;
-  flush(): void;
-}
 
 /** Native-preview lifecycle only. Source editing never supplies or restores a position. */
 export class ReadingPositionView {
-  private readonly sessions = new Map<WorkspaceLeaf, Session>();
+  private readonly sessions = new Map<WorkspaceLeaf, ReadingPositionSession>();
   private readonly entering = new Map<WorkspaceLeaf, { file: TFile }>();
   private stopped = false;
   private lastShown?: WorkspaceLeaf;
@@ -63,76 +55,9 @@ export class ReadingPositionView {
       if (!valid()) return;
       try { await this.position.enter(file, valid); } catch (error) { this.report(error); }
       if (!valid()) return;
-      const root = view.previewMode.containerEl;
-      const interactionRoot = view.containerEl;
-      const doc = root.ownerDocument;
-      const win = doc.defaultView;
-      if (!win) return;
-      let viewport: HTMLElement | undefined;
-      let pending: { bookmark: string; bytes: string } | undefined;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let restoring = !interactedBeforeReady;
-      let interacted = interactedBeforeReady;
-      let closed = false;
-      const deadline = Date.now() + 1500;
-      const flush = () => {
-        clearTimeout(timer); timer = undefined;
-        const saved = pending; pending = undefined;
-        if (saved) void this.position.save(file, saved.bookmark, saved.bytes).catch(this.report);
-      };
-      const scroll = () => {
-        if (closed || restoring || !interacted || !valid() || !viewport) return;
-        const selection = doc.getSelection();
-        if (selection && !selection.isCollapsed) return;
-        const marker = captureVisibleBookmark(root, viewport);
-        if (marker) pending = { bookmark: marker, bytes: view.getViewData() };
-        clearTimeout(timer);
-        timer = setTimeout(flush, 300);
-      };
-      const interact = () => { interacted = true; restoring = false; };
-      const visibility = () => { if (doc.visibilityState === 'hidden') flush(); };
-      const stop = () => {
-        if (closed) return;
-        closed = true;
-        flush(); clearTimeout(retryTimer);
-        viewport?.removeEventListener('scroll', scroll);
-        observer.disconnect();
-        for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) interactionRoot.removeEventListener(event, interact, true);
-        doc.removeEventListener('visibilitychange', visibility);
-        win.removeEventListener('pagehide', flush);
-      };
-      let retryTimer: ReturnType<typeof setTimeout> | undefined;
-      // A native subpath/line reveal takes precedence over a bookmark, including citations.
-      const ephemeral = view.getEphemeralState();
-      const explicitReveal = !!(ephemeral?.subpath || typeof ephemeral?.line === 'number');
-      const tryRestore = () => {
-        if (closed || !valid()) return;
-        const next = nativeViewport(root);
-        if (next !== viewport) {
-          viewport?.removeEventListener('scroll', scroll);
-          viewport = next;
-          viewport?.addEventListener('scroll', scroll);
-        }
-        if (interacted) { restoring = false; return; }
-        if (viewport && bookmark && !explicitReveal) restoreVisibleBookmark(root, viewport, bookmark);
-        if (Date.now() >= deadline) {
-          // Restore-generated scrolls cannot become a new save until a real interaction.
-          restoring = false;
-          return;
-        }
-        clearTimeout(retryTimer);
-        retryTimer = setTimeout(tryRestore, 100);
-      };
-      const observer = new win.MutationObserver(() => {
-        // Native renders can replace their scroll surface after metadata/body updates.
-        if (Date.now() < deadline || !viewport?.isConnected) tryRestore();
-      });
-      observer.observe(root, { childList: true, subtree: true });
-      for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) interactionRoot.addEventListener(event, interact, true);
-      doc.addEventListener('visibilitychange', visibility);
-      win.addEventListener('pagehide', flush);
-      this.sessions.set(leaf, { leaf, view, file, stop, flush });
-      tryRestore();
+      if (!view.previewMode.containerEl.ownerDocument.defaultView) return;
+      this.sessions.set(leaf, new ReadingPositionSession(view, file, this.position, bookmark,
+        interactedBeforeReady, valid, this.report));
     } catch (error) { this.report(error); }
     finally {
       for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) view.containerEl.removeEventListener(event, earlyInteraction, true);

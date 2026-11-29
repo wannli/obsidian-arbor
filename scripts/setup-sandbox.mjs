@@ -45,7 +45,7 @@ async function assertOwned() {
   if (JSON.stringify(marker) !== JSON.stringify(owner)) throw new Error('Sandbox ownership marker does not match this repository.');
 }
 
-const artifacts = new Map(await Promise.all(['manifest.json', 'main.js'].map(async (name) =>
+const artifacts = new Map(await Promise.all(['manifest.json', 'main.js', 'styles.css'].map(async (name) =>
   [name, await readFile(new URL(`../dist/${name}`, import.meta.url))])));
 await safe(vault);
 if (args[0] === '--update-plugin') {
@@ -54,6 +54,8 @@ if (args[0] === '--update-plugin') {
   for (const name of artifacts.keys()) {
     const destination = join(vault, '.obsidian/plugins/arbor', name);
     await safe(destination);
+    // Older installed builds have no stylesheet. Keep every existing artifact, but allow its first addition.
+    if (name === 'styles.css' && !(await stat(destination))) continue;
     await createOnly(join(backup, name), await readFile(destination));
   }
   for (const [name, content] of artifacts) {

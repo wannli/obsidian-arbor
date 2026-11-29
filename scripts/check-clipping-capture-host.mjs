@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { connect, safe } from '../experiments/native-reading/host.mjs';
+import { connect, safe } from './support/host.mjs';
 
 // Real capture commands and presentation adapters, using only create-only synthetic fixtures.
 const suffix = Date.now();
@@ -15,7 +15,7 @@ try {
   const results = await host.evaluate(String.raw`(async () => {
     const paths = ${JSON.stringify(paths)}, suffix = ${JSON.stringify(suffix)};
     const plugin = app.plugins.plugins.arbor, fileclass = app.plugins.plugins.fileclass;
-    if (!plugin?.clippingHighlights || !fileclass?.api) throw Error('Load Arbor and Fileclass first.');
+    if (!plugin?.testing.highlightsReady() || !fileclass?.api) throw Error('Load Arbor and Fileclass first.');
     const original = app.workspace.activeLeaf, created = [], results = [];
     let leaf, captureRef;
     const wait = async (check, label = 'state') => {

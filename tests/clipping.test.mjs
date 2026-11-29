@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
-import { fileURLToPath } from 'node:url';
+import { bundleTest } from './support/bundle.mjs';
 
-const bundle = await build({ stdin: { contents: `export * from './src/clipping.ts'; export * from './src/clipping-selection.ts';`,
-  resolveDir: fileURLToPath(new URL('../', import.meta.url)) }, bundle: true, write: false, format: 'esm', platform: 'browser' });
-const { keepClipping, editorClipping, previewClipping, previewClippingPassage, clippingParagraphs, clippingName } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { keepClipping, editorClipping, previewClipping, previewClippingPassage, clippingParagraphs, clippingName } = await bundleTest(`export * from './src/clipping.ts'; export * from './src/clipping-selection.ts';`, {
+  platform: 'browser'
+});
 
 const snapshot = '---\nkind: article\nunknown: keep\n---\n\nBefore **rich words** and [a link](https://example.org).\n\nPersonal writing.\n';
 const full = () => {

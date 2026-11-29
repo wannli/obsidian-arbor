@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
-import { fileURLToPath } from 'node:url';
+import { bundleTest } from './support/bundle.mjs';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-const result = await build({
-  stdin: { contents: "export {QueueView} from './src/queue-view.ts'; export {Menu} from 'obsidian';", resolveDir: root },
-  bundle: true, write: false, format: 'esm', platform: 'node',
-  plugins: [{ name: 'queue-test-host', setup(builder) {
-    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'test' }));
-    builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: `
+const { QueueView, Menu } = await bundleTest("export {QueueView} from './src/queue-view.ts'; export {Menu} from 'obsidian';", {
+  obsidian: `
       const document = {activeElement: null};
       class Element {
         constructor(tag = 'div', opts = {}) { this.tag = tag; this.children = []; this.dataset = {}; this.attributes = opts.attr ?? {}; this.ownText = opts.text ?? ''; this.ownerDocument = document; this.listeners = {}; }
@@ -50,10 +44,8 @@ const result = await build({
         addItem(callback) { const item = {setTitle: v => {item.title = v; return item;}, setChecked: v => {item.checked = v; return item;}, setDisabled: v => {item.disabled = v; return item;}, onClick: f => {item.click = f; return item;}}; callback(item); this.items.push(item); return this; }
         showAtMouseEvent() {}
       }
-    ` }));
-  } }],
+    `
 });
-const { QueueView, Menu } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 function fixture() {
   let state = 'inbox';

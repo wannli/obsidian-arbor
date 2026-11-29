@@ -1,26 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
+import { bundleTest } from './support/bundle.mjs';
 import { parse, stringify } from 'yaml';
-import { fileURLToPath } from 'node:url';
+import { fakeFileclass } from './support/fileclass.mjs';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-const bundle = await build({
-  stdin: { contents: "export {createReadingPosition} from './src/reading/position-host.ts'; export {TFile} from 'obsidian';", resolveDir: root },
-  write: false, bundle: true, platform: 'node', format: 'esm', external: ['file:*'],
-  plugins: [{ name: 'obsidian', setup(builder) {
-    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'test' }));
-    builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: `
+const { createReadingPosition, TFile } = await bundleTest("export {createReadingPosition} from './src/reading/position-host.ts'; export {TFile} from 'obsidian';", {
+  external: ['file:*'],
+  obsidian: `
       export {parse as parseYaml, stringify as stringifyYaml} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
-      export class TFile { constructor(path) { this.path = path; this.extension = 'md'; } }
+      export {TFile} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
       export function getFrontMatterInfo(text) {
         const match = text.match(/^---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/);
         return {exists: !!match, frontmatter: match?.[1] ?? '', contentStart: match?.[0].length ?? 0};
       }
-    `, resolveDir: root }));
-  } }],
+    `
 });
-const { createReadingPosition, TFile } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 
 function fixture() {
   const file = new TFile('Article.md');
@@ -36,7 +30,7 @@ function fixture() {
     async explain() { return { fileClasses: member ? ['article'] : [], fields: [{ name: 'bookmark', type: kind }, { name: 'dog_ear', type: 'Boolean' }] }; },
     async listNotes() { return [{ path: file.path, values: { dog_ear: false } }]; }, // deliberately stale index
   };
-  current = { api };
+  current = fakeFileclass(api);
   const app = { workspace: { iterateAllLeaves(callback) {
     if (buffer !== undefined) callback({ view: { file, getViewType: () => 'markdown', getMode: () => 'source', editor: { getValue: () => buffer } } });
   } }, vault: {
@@ -125,5 +119,5 @@ test('moved identities remain usable, while a provider that lies about persisten
   assert.equal(f.values().bookmark, 'saved passage');
   const lying = fixture();
   lying.app.vault.process = async () => {};
-  await assert.rejects(lying.position.save(lying.file, 'saved passage'), /verified/u);
+  await assert.rejects(lying.position.save(lying.file, 'saved passage'), /confirmed after the write/u);
 });

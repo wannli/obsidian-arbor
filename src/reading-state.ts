@@ -1,3 +1,4 @@
+import { errorMessage } from './platform/async.ts';
 export const readingStates = ['stream', 'inbox', 'later', 'done'] as const;
 export type ReadingState = typeof readingStates[number];
 export const queueLabels: Record<ReadingState, string> = {
@@ -59,7 +60,7 @@ export class ReadingQueues<File> {
     } catch (error) {
       // A provider may commit and then reject. Never repeat or roll back uncertain writes.
       return { outcome: 'unconfirmed', path: this.environment.path(file),
-        message: `${error instanceof Error ? error.message : String(error)} Check the note before trying again.` };
+        message: `${errorMessage(error)} Check the note before trying again.` };
     }
   }
 }

@@ -1,20 +1,15 @@
-import { getFrontMatterInfo, parseYaml, stringifyYaml, TFile } from 'obsidian';
+import { TFile } from 'obsidian';
 import type { App } from 'obsidian';
-import { pendingArticleVaultStore } from '../article-extraction-host.ts';
+import { guardedNoteStore } from '../platform/note/guarded-store.ts';
+import { MAX_BOOKMARK_LENGTH } from '../platform/limits.ts';
+import { splitFrontmatter, frontmatterProperties, createFrontmatter } from '../platform/note/frontmatter.ts';
 import { ReadingPosition } from './position.ts';
 
-interface PositionApi {
-  version: string;
-  explain(path: string): Promise<{ fileClasses: string[]; fields: { name: string; type: string }[] } | null>;
-  listNotes(name: string, options: { columns: string[] }): Promise<{ path: string; values: Record<string, unknown> }[]>;
-}
+import { pinFileclass, fileclassMembership } from '../platform/fileclass.ts';
 
 function properties(bytes: string): Record<string, unknown> {
-  const info = getFrontMatterInfo(bytes);
-  if (!info.exists) throw new Error('Article frontmatter is unavailable.');
-  const parsed: unknown = parseYaml(info.frontmatter);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Article frontmatter is not a mapping.');
-  return parsed as Record<string, unknown>;
+  if (!splitFrontmatter(bytes).exists) throw new Error('Article frontmatter is unavailable.');
+  return frontmatterProperties(bytes);
 }
 
 /** Narrow writes to the supplied Input/Boolean fields, with atomic byte comparisons.
@@ -23,26 +18,20 @@ function properties(bytes: string): Record<string, unknown> {
  */
 export function createReadingPosition(app: App, getPlugin: () => unknown, articleClass: () => string,
   signal: AbortSignal): ReadingPosition<TFile> {
-  function api(): PositionApi {
-    const api = (getPlugin() as { api?: Partial<PositionApi> } | null)?.api;
-    if (signal.aborted) throw new Error('Reading position is stopped.');
-    if (!api || typeof api.version !== 'string' || !/^1\.\d+(?:\.\d+)?(?:-[\w.-]+)?(?:\+[\w.-]+)?$/u.test(api.version)
-      || typeof api.explain !== 'function' || typeof api.listNotes !== 'function')
-      throw new Error('Enable Fileclass public API v1 to save reading position.');
-    return api as PositionApi;
-  }
+  const session = () => pinFileclass(getPlugin, ['explain', 'listNotes'], signal);
   async function inspect(file: TFile, field?: 'bookmark' | 'dog_ear') {
-    const current = api();
-    const name = articleClass();
+    const current = session();
+    const name = articleClass().trim();
     const path = file.path;
-    const explanation = await current.explain(path);
+    const explanation = await current.read(() => current.api.explain(path));
     const check = () => {
-      if (api() !== current || articleClass() !== name || file.path !== path || app.vault.getAbstractFileByPath(file.path) !== file)
+      current.check();
+      if (articleClass().trim() !== name || file.path !== path || app.vault.getAbstractFileByPath(file.path) !== file)
         throw new Error('Article identity or Fileclass configuration changed.');
     };
     check();
-    if (!explanation?.fileClasses.includes(name)) throw new Error('Fileclass no longer recognises this article.');
-    if (field && !explanation.fields.some((item) => item.name === field && item.type === (field === 'bookmark' ? 'Input' : 'Boolean')))
+    if (fileclassMembership(explanation, name) !== 'member') throw new Error('Fileclass no longer recognises this article.');
+    if (field && !explanation?.fields?.some((item) => item.name === field && item.type === (field === 'bookmark' ? 'Input' : 'Boolean')))
       throw new Error(`Fileclass must declare ${field} as ${field === 'bookmark' ? 'Input' : 'Boolean'}.`);
     return check;
   }
@@ -54,10 +43,10 @@ export function createReadingPosition(app: App, getPlugin: () => unknown, articl
       return properties(bytes);
     },
     async list() {
-      const current = api();
-      const name = articleClass();
-      const notes = await current.listNotes(name, { columns: ['title', 'reading', 'dog_ear'] });
-      if (api() !== current || articleClass() !== name) throw new Error('Fileclass configuration changed.');
+      const current = session();
+      const name = articleClass().trim();
+      const notes = await current.read(() => current.api.listNotes(name, { columns: ['title', 'reading', 'dog_ear'] }));
+      if (articleClass().trim() !== name) throw new Error('Fileclass configuration changed.');
       const live = [];
       for (const note of notes) {
         const file = app.vault.getAbstractFileByPath(note.path);
@@ -75,18 +64,18 @@ export function createReadingPosition(app: App, getPlugin: () => unknown, articl
       return file instanceof TFile && file.extension === 'md' ? file : null;
     },
     async write(file, field, value, expectedBytes) {
-      if (field === 'bookmark' ? typeof value !== 'string' || !value.trim() || value.length > 256 : typeof value !== 'boolean')
+      if (field === 'bookmark' ? typeof value !== 'string' || !value.trim() || value.length > MAX_BOOKMARK_LENGTH : typeof value !== 'boolean')
         throw new Error('Invalid reading-position field value.');
       const check = await inspect(file, field);
-      const store = pendingArticleVaultStore(app, file, check);
+      const store = guardedNoteStore(app, file, { editorPolicy: 'matching', check });
       const bytes = await store.read();
       if (expectedBytes !== undefined && bytes !== expectedBytes) throw new Error('The note changed after position capture; bookmark not written.');
       const values = properties(bytes);
       if (values[field] === value) return;
       if (field === 'dog_ear' && value === false) delete values[field];
       else values[field] = value;
-      const info = getFrontMatterInfo(bytes);
-      const replacement = `---\n${stringifyYaml(values)}---\n${bytes.slice(info.contentStart)}`;
+      const replacement = (bytes.startsWith('\uFEFF') ? '\uFEFF' : '')
+        + createFrontmatter(values) + splitFrontmatter(bytes).body;
       // Refresh membership after the read, then keep the same dependency identity through the write.
       await inspect(file, field);
       if (!await store.replaceIfUnchanged(bytes, replacement)) throw new Error('The note changed before saving reading position.');

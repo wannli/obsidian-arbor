@@ -1,19 +1,6 @@
 import { clippingSegments } from './clipping-highlights.ts';
 import type { ClippingHighlight } from './clipping-highlights.ts';
 
-export const clippingPreviewCss = `
-.markdown-preview-view .arbor-clipped {
-  background-color: var(--highlight-background, var(--text-highlight-bg, rgba(255, 208, 0, .25)));
-  text-decoration: underline;
-  text-decoration-color: var(--text-accent);
-  text-underline-offset: .15em;
-  cursor: pointer;
-}
-.markdown-preview-view .arbor-clipped:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
-}`;
-
 /** Native rendering removes a block ID but can retain its separating whitespace. */
 export function sameClippingParagraphText(rendered: string | null, source: string): boolean {
   return rendered !== null && rendered.trimEnd() === source.trimEnd();

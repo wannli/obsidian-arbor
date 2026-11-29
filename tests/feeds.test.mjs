@@ -1,30 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { build } from 'esbuild';
+import { bundleTest } from './support/bundle.mjs';
 import { parse } from 'yaml';
-import { fileURLToPath } from 'node:url';
 
 const dom = new JSDOM('', { url: 'https://example.org/' });
 globalThis.document = dom.window.document;
 globalThis.DOMParser = dom.window.DOMParser;
-const root = fileURLToPath(new URL('../', import.meta.url));
-const bundled = await build({
-  stdin: { contents: "export {FeedHost} from './src/feed-host.ts'; export {feedUrl,parseFeed,recentEntries,safeFeedText} from './src/feeds.ts'; export {TFile} from 'obsidian';", resolveDir: root },
-  write: false, bundle: true, platform: 'node', format: 'esm', external: ['file:*'],
-  plugins: [{ name: 'obsidian-stub', setup(builder) {
+const { FeedHost, feedUrl, parseFeed, recentEntries, safeFeedText, TFile } = await bundleTest("export {FeedHost} from './src/feed-host.ts'; export {feedUrl,parseFeed,recentEntries,safeFeedText} from './src/feeds.ts'; export {TFile} from 'obsidian';", {
+  external: ['file:*'],
+  configure(builder) {
     builder.onResolve({ filter: /^yaml$/ }, () => ({ path: new URL('../node_modules/yaml/dist/index.js', import.meta.url).href, external: true }));
-    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'test' }));
-    builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({
-      contents: `import {parse} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
+  },
+  obsidian: `import {parse} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
         export class TFile { constructor(path, content) { this.path = path; this.content = content; this.extension = 'md'; } }
         export const parseYaml = parse;
-        export function getFrontMatterInfo(text) { const match = text.match(/^---\\n([\\s\\S]*?)\\n---(?:\\n|$)/); return {exists: !!match, frontmatter: match?.[1] ?? ''}; }`,
-      resolveDir: root,
-    }));
-  } }],
+        export function getFrontMatterInfo(text) { const match = text.match(/^---\\n([\\s\\S]*?)\\n---(?:\\n|$)/); return {exists: !!match, frontmatter: match?.[1] ?? ''}; }`
 });
-const { FeedHost, feedUrl, parseFeed, recentEntries, safeFeedText, TFile } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 
 const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>News</title>
   <item><title>First</title><link>https://example.org/one#part</link><pubDate>Wed, 25 Nov 2026 12:00:00 GMT</pubDate><description><![CDATA[<p>Hello <b>world</b>.<script>bad()</script></p>]]></description></item>

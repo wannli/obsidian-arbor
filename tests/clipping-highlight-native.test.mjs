@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
-import { build } from 'esbuild';
-import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import { bundleTest } from './support/bundle.mjs';
 import { JSDOM } from 'jsdom';
 import { EditorState, StateField } from '@codemirror/state';
 
@@ -13,17 +13,18 @@ globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.windo
 globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
 const { EditorView } = await import('@codemirror/view');
 after(() => dom.window.close());
-const root = fileURLToPath(new URL('../', import.meta.url));
-const bundle = await build({ stdin: { contents: `export * from './src/clipping-highlight-index.ts'; export * from './src/clipping-highlight-editor.ts'; export * from './src/clipping-highlight-host.ts'; export {Notice,SuggestModal} from 'obsidian';`, resolveDir: root }, bundle: true, write: false, format: 'esm', platform: 'browser', external: ['file:*'],
-  plugins: [{ name: 'native', setup(builder) {
+const { ClippingHighlightIndex, clippingOriginLink, clippingEditorExtension, registerClippingHighlights, Notice, SuggestModal } = await bundleTest(`export * from './src/clipping-highlight-index.ts'; export * from './src/clipping-highlight-editor.ts'; export * from './src/clipping-highlight-host.ts'; export {Notice,SuggestModal} from 'obsidian';`, {
+  platform: 'browser',
+  external: ['file:*'],
+  configure(builder) {
     builder.onResolve({ filter: /^@codemirror\/(state|view)$/ }, args => ({ path: new URL(`../node_modules/${args.path}/dist/index.js`, import.meta.url).href, external: true }));
-    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'host' }));
-    builder.onLoad({ filter: /.*/, namespace: 'host' }, () => ({ resolveDir: root, contents: `
+  },
+  obsidian: `
       import {StateField} from '@codemirror/state';
       export {parse as parseYaml} from ${JSON.stringify(new URL('../node_modules/yaml/browser/index.js', import.meta.url).href)};
       export const editorInfoField = StateField.define({create:()=>undefined, update:value=>value});
-      export class MarkdownView {}
-      export class Notice { static messages=[]; constructor(text) { Notice.messages.push(text); } }
+      export {MarkdownView, Notice} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
+
       export class MarkdownRenderChild { constructor(element) { this.element=element; } register(clean) { this.clean=clean; } }
       export class SuggestModal {
         static latest;
@@ -35,9 +36,8 @@ const bundle = await build({ stdin: { contents: `export * from './src/clipping-h
       }
       export function getFrontMatterInfo(text) {const match=/^---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/.exec(text);return {exists:!!match,frontmatter:match?.[1]??'',contentStart:match?.[0].length??0};}
       export function parseLinktext(text) {const at=text.indexOf('#');return at<0?{path:text,subpath:''}:{path:text.slice(0,at),subpath:text.slice(at)};}
-    ` }));
-  } }] });
-const { ClippingHighlightIndex, clippingOriginLink, clippingEditorExtension, registerClippingHighlights, Notice, SuggestModal } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+    `
+});
 const settle = async () => { for (let i=0;i<10;i++) await new Promise(resolve=>setImmediate(resolve)); };
 const wait = async () => { await new Promise(resolve=>setTimeout(resolve,150)); await settle(); };
 
@@ -233,12 +233,20 @@ test('active native selection survives index invalidation; decorations refresh a
   }finally{document.getSelection().removeAllRanges();f.dispose();}
 });
 
-test('preview style and render cleanup work independently in a popout document',async()=>{
+test('preview cleanup preserves the host-loaded stylesheet in a popout document',async()=>{
   const f=hostFixture();const other=new JSDOM('<html><head></head><body><div class="markdown-preview-view"><p>Before <strong>rich words</strong> after.</p></div></body></html>');
   try{
+    // Simulate Obsidian loading plugin styles; host propagation itself needs a native pop-out check.
+    const style = other.window.document.createElement('style');
+    style.textContent = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+    other.window.document.head.appendChild(style);
     const root=other.window.document.querySelector('div');f.postprocessors[0](root,f.context);await wait();
-    assert.ok(root.querySelector('.arbor-clipped'));assert.ok(other.window.document.querySelector('style[data-arbor-clipping-highlights]'));
-    f.host.dispose();assert.equal(root.querySelector('.arbor-clipped'),null);assert.equal(other.window.document.querySelector('style[data-arbor-clipping-highlights]'),null);
+    const mark = root.querySelector('.arbor-clipped');
+    assert.ok(mark);
+    assert.equal(other.window.getComputedStyle(mark).textDecoration, 'underline');
+    assert.equal(other.window.document.querySelector('style[data-arbor-clipping-highlights]'), null);
+    f.host.dispose();assert.equal(root.querySelector('.arbor-clipped'),null);
+    assert.equal(style.isConnected, true, 'the host owns the stylesheet lifecycle');
   }finally{f.dispose();other.window.close();}
 });
 

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
-import { fileURLToPath } from 'node:url';
+import { bundleTest } from './support/bundle.mjs';
 import { JSDOM } from 'jsdom';
 
-const bundle = await build({ stdin: { contents: `export * from './src/clipping-highlights.ts'; export * from './src/clipping-selection.ts'; export * from './src/clipping-highlight-preview.ts';`, resolveDir: fileURLToPath(new URL('../', import.meta.url)) }, bundle: true, write: false, format: 'esm', platform: 'browser' });
-const { clippingHighlights, clippingQuotation, clippingSegments, projectClippingText, decorateClippingParagraph } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { clippingHighlights, clippingQuotation, clippingSegments, projectClippingText, decorateClippingParagraph } = await bundleTest(`export * from './src/clipping-highlights.ts'; export * from './src/clipping-selection.ts'; export * from './src/clipping-highlight-preview.ts';`, {
+  platform: 'browser'
+});
 const reference = (quotation = 'rich words', blockId = 'arbor-a', path = 'Clippings/One.md') => ({ quotation, blockId, path });
 const source = '---\nkind: article\n---\n\nBefore **rich words** after. ^arbor-a\n\nBefore rich words after. ^arbor-b\n';
 

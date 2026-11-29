@@ -1,19 +1,26 @@
-import { MarkdownRenderChild, MarkdownView, Notice, SuggestModal, editorInfoField, getFrontMatterInfo, parseYaml } from 'obsidian';
+import { notify as notifyUser } from './platform/notice.ts';
+import { MarkdownRenderChild, MarkdownView, SuggestModal, editorInfoField } from 'obsidian';
+import { errorMessage as describeError } from './platform/async.ts';
+import { frontmatterProperties, splitFrontmatter } from './platform/note/frontmatter.ts';
+import { lineOffset } from './platform/note/offsets.ts';
+import { pinFileclass, fileclassMembership, fileclassConfigurationIdentity } from './platform/fileclass.ts';
+import { HighlightCache } from './marking/highlight-cache.ts';
+import { HighlightScheduler } from './marking/highlight-scheduler.ts';
 import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
 import { ClippingHighlightIndex } from './clipping-highlight-index.ts';
 import { clippingHighlights } from './clipping-highlights.ts';
 import { clippingEditorExtension } from './clipping-highlight-editor.ts';
-import { clippingPreviewCss, decorateClippingParagraph, hasClippingSelection, sameClippingParagraphText } from './clipping-highlight-preview.ts';
+import { decorateClippingParagraph, hasClippingSelection, sameClippingParagraphText } from './clipping-highlight-preview.ts';
 
 interface Section { element: HTMLElement; context: MarkdownPostProcessorContext; clean: (() => void)[]; turn: number }
 
 /** Only reading-position metadata may change without invalidating source passages or link resolution. */
 function sameClippingSource(previous: string, next: string): boolean {
   if (previous === next) return true;
-  const before = getFrontMatterInfo(previous), after = getFrontMatterInfo(next);
-  if (!before.exists || !after.exists || previous.slice(before.contentStart) !== next.slice(after.contentStart)) return false;
+  const before = splitFrontmatter(previous), after = splitFrontmatter(next);
+  if (!before.exists || !after.exists || before.body !== after.body) return false;
   try {
-    const a: unknown = parseYaml(before.frontmatter), b: unknown = parseYaml(after.frontmatter);
+    const a: unknown = frontmatterProperties(previous), b: unknown = frontmatterProperties(next);
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return false;
     const entries = (value: object) => Object.entries(value).filter(([key]) => key !== 'bookmark' && key !== 'dog_ear').sort(([a], [b]) => a.localeCompare(b));
     return JSON.stringify(entries(a)) === JSON.stringify(entries(b));
@@ -28,28 +35,12 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
   const editorSubscribers = new Set<() => void>();
   const documents = new Map<Document, () => void>();
   let stopped = false, revision = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let retry: ReturnType<typeof setTimeout> | undefined;
   let errorMessage = '';
-  let refreshing = false, queued = false;
-  const configuration = () => {
-    const current = getFileclass() as { api?: unknown; settings?: { fileClassAlias?: unknown; classFilesPath?: unknown } } | null;
-    return [current, current?.api, getClass(), current?.settings?.fileClassAlias, current?.settings?.classFilesPath];
-  };
+  const configuration = () => [...fileclassConfigurationIdentity(getFileclass), getClass()];
   let lastConfiguration = configuration();
-  const snapshots = new Map<string, Promise<string>>();
-  const derived = new Map<string, ReturnType<typeof clippingHighlights>>();
+  const cache = new HighlightCache(path => plugin.app.vault.getFileByPath(path), file => plugin.app.vault.read(file));
   const valid = () => !stopped && !signal.aborted;
-  const snapshot = (path: string) => {
-    if (!snapshots.has(path)) {
-      const file = plugin.app.vault.getFileByPath(path);
-      snapshots.set(path, file ? plugin.app.vault.read(file).then(content => {
-        if (file.path !== path || plugin.app.vault.getFileByPath(path) !== file) throw new Error('Source identity changed.');
-        return content;
-      }) : Promise.reject(new Error('Source is unavailable.')));
-    }
-    return snapshots.get(path)!;
-  };
+  const configurationCurrent = () => configuration().every((value, at) => value === lastConfiguration[at]);
   const open = (paths: string[], newTab: boolean) => {
     if (!valid()) return;
     const files = [...new Set(paths)].filter(path => index.has(path)).map(path => plugin.app.vault.getFileByPath(path)).filter((file): file is TFile => !!file);
@@ -57,13 +48,13 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
       try {
         if (!valid() || !index.has(file.path) || plugin.app.vault.getFileByPath(file.path) !== file) throw new Error('The clipping is no longer available.');
         await plugin.app.workspace.getLeaf(newTab).openFile(file);
-      } catch (error) { if (valid()) new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`); }
+      } catch (error) { if (valid()) notifyUser(describeError(error)); }
     };
     if (files.length === 1) void choose(files[0]);
     else if (files.length > 1) {
       const picker = new ClippingPicker(plugin.app, files, file => { void choose(file); });
       pickers.add(picker); picker.closed = () => pickers.delete(picker); picker.open();
-    } else new Notice('No matching clipping is available.');
+    } else notifyUser('No matching clipping is available.');
   };
   const pickers = new Set<ClippingPicker>();
   const paint = async (section: Section) => {
@@ -76,16 +67,14 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
     const references = index.forSource(section.context.sourcePath);
     if (!references.length) return;
     try {
-      const content = await snapshot(section.context.sourcePath);
+      const content = await cache.snapshot(section.context.sourcePath);
       if (!valid() || section.turn !== turn || revision !== currentRevision || !sections.has(section) || !section.element.isConnected) return;
       if (hasClippingSelection(section.element)) return;
       const info = section.context.getSectionInfo(section.element);
       if (!info || info.text !== content) return;
-      const lines = content.split('\n');
-      const from = lines.slice(0, info.lineStart).reduce((sum, line) => sum + line.length + 1, 0);
-      const to = lines.slice(0, info.lineEnd + 1).reduce((sum, line) => sum + line.length + 1, 0);
-      if (!derived.has(section.context.sourcePath)) derived.set(section.context.sourcePath, clippingHighlights(content, references));
-      const ranges = derived.get(section.context.sourcePath)!.filter(range => range.paragraphFrom >= from && range.paragraphTo <= to);
+      const from = lineOffset(content, info.lineStart);
+      const to = lineOffset(content, info.lineEnd + 1);
+      const ranges = cache.ranges(section.context.sourcePath, content, references).filter(range => range.paragraphFrom >= from && range.paragraphTo <= to);
       const paragraphs = [...section.element.querySelectorAll<HTMLElement>('p')];
       if (section.element.matches('p')) paragraphs.unshift(section.element);
       // Equal paragraphs within one rendered section cannot establish which occurrence owns a DOM node.
@@ -99,50 +88,49 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
   };
   const notify = () => {
     if (!valid()) return;
-    revision++; snapshots.clear(); derived.clear();
+    revision++; cache.clear();
     for (const update of editorSubscribers) update();
     for (const section of sections) void paint(section);
   };
-  const refresh = async () => {
-    if (!valid()) return;
-    if (refreshing) { queued = true; return; }
-    refreshing = true;
-    const turn = revision;
-    try {
-      const changed = await index.refresh();
-      if (valid() && turn === revision) { errorMessage = ''; if (changed) notify(); }
-    } catch (error) {
-      if (!valid() || turn !== revision) return;
-      index.clear(); notify();
-      const message = error instanceof Error ? error.message : String(error);
-      if (message !== errorMessage) { errorMessage = message; new Notice(`Arbor: clipping highlights unavailable — ${message}`); }
-    } finally {
-      refreshing = false;
-      if (queued) { queued = false; void refresh(); }
-    }
-  };
-  const request = () => {
-    if (!valid()) return;
-    clearTimeout(timer); clearTimeout(retry);
-    index.clear(); notify();
-    timer = setTimeout(() => { void refresh(); }, 100);
-    // Fileclass may recognise a newly-created/reclassified clipping after its native metadata event.
-    retry = setTimeout(() => { void refresh(); }, 1000);
-  };
+  const scheduler = new HighlightScheduler({
+    valid, revision: () => revision,
+    clear: () => index.clear(), publish: notify, refresh: () => index.refresh(),
+    recovered: () => { errorMessage = ''; },
+    report: error => {
+      const message = describeError(error);
+      if (message !== errorMessage) { errorMessage = message; notifyUser(`clipping highlights unavailable — ${message}`); }
+    },
+  });
+  const { request, refresh } = scheduler;
   const changes = new Map<TFile, number>();
   let changeTurn = 0;
   const fileChanged = async (file?: TFile) => {
-    const previous = file && snapshots.get(file.path);
-    if (!file || !previous || index.has(file.path)) { request(); return; }
+    const previous = file && cache.peek(file.path);
+    if (!file || !configurationCurrent() || index.has(file.path)) { request(); return; }
+    // Modifying a file cannot change native path resolution. Only a positively
+    // verified nonmember with no source references can be irrelevant.
+    if (!previous && index.forSource(file.path).length) { request(); return; }
     const path = file.path, turn = ++changeTurn, currentRevision = revision;
     changes.set(file, turn);
     try {
+      const session = pinFileclass(getFileclass, ['explain'], signal);
+      // Schema definitions may be authoritative nonmembers yet affect every clipping.
+      if (path === session.folder || path.startsWith(`${session.folder}/`)) { request(); return; }
+      if (!previous) {
+        const membership = await session.read(() => session.api.explain(path));
+        session.check();
+        if (!valid() || changes.get(file) !== turn || revision !== currentRevision) return;
+        if (!configurationCurrent() || file.path !== path || plugin.app.vault.getFileByPath(path) !== file
+          || fileclassMembership(membership, getClass().trim()) !== 'nonmember') request();
+        return;
+      }
       const [before, after] = await Promise.all([previous, plugin.app.vault.read(file)]);
+      session.check();
       if (!valid() || changes.get(file) !== turn || revision !== currentRevision) return;
-      if (file.path !== path || plugin.app.vault.getFileByPath(path) !== file || !sameClippingSource(before, after)) { request(); return; }
+      if (!configurationCurrent() || file.path !== path || plugin.app.vault.getFileByPath(path) !== file || !sameClippingSource(before, after)) { request(); return; }
       // Native preview retains its paragraph nodes for position-only updates. Keep their marks too.
       // New sections and editor offsets must still use the latest frontmatter length.
-      snapshots.set(path, Promise.resolve(after)); derived.delete(path);
+      cache.positionUpdated(path, after);
       for (const section of sections) if (section.context.sourcePath === path && !section.clean.length) void paint(section);
       for (const update of editorSubscribers) update();
     } catch { if (valid() && changes.get(file) === turn) request(); }
@@ -150,14 +138,13 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
   };
   const installDocument = (doc: Document) => {
     if (documents.has(doc)) return;
-    const style = doc.createElement('style'); style.dataset.arborClippingHighlights = ''; style.textContent = clippingPreviewCss; doc.head.appendChild(style);
     let wasSelecting = !!doc.getSelection() && !doc.getSelection()!.isCollapsed;
     const selected = () => {
       const selecting = !!doc.getSelection() && !doc.getSelection()!.isCollapsed;
       if (wasSelecting && !selecting) for (const section of sections) if (section.element.ownerDocument === doc) void paint(section);
       wasSelecting = selecting;
     };
-    const clean = () => { style.remove(); doc.removeEventListener('selectionchange', selected); doc.defaultView?.removeEventListener('pagehide', clean); documents.delete(doc); };
+    const clean = () => { doc.removeEventListener('selectionchange', selected); doc.defaultView?.removeEventListener('pagehide', clean); documents.delete(doc); };
     doc.addEventListener('selectionchange', selected);
     doc.defaultView?.addEventListener('pagehide', clean);
     documents.set(doc, clean);
@@ -200,13 +187,13 @@ export function registerClippingHighlights(plugin: Plugin, getFileclass: () => u
   const dispose = () => {
     if (stopped) return;
     stopped = true;
-    clearTimeout(timer); clearTimeout(retry); clearInterval(poll);
+    scheduler.dispose(); clearInterval(poll);
     signal.removeEventListener('abort', dispose);
     index.clear();
     for (const update of editorSubscribers) update();
     editorSubscribers.clear();
     for (const section of sections) { section.turn++; for (const clean of section.clean) clean(); }
-    sections.clear(); snapshots.clear(); derived.clear(); changes.clear();
+    sections.clear(); cache.clear(); changes.clear();
     for (const clean of documents.values()) clean(); documents.clear();
     for (const picker of pickers) picker.close(); pickers.clear();
   };
