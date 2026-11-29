@@ -1,5 +1,5 @@
-import { clippingHighlights } from '../clipping-highlights.ts';
-import type { ClippingReference } from '../clipping-highlights.ts';
+import { clippingHighlights } from './derive.ts';
+import type { ClippingReference } from './derive.ts';
 
 interface SourceFile { path: string }
 

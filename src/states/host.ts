@@ -1,9 +1,9 @@
 import { TFile } from 'obsidian';
-import { frontmatterProperties } from './platform/note/frontmatter.ts';
+import { frontmatterProperties } from '../platform/note/frontmatter.ts';
 import type { App } from 'obsidian';
-import { ReadingQueues } from './reading-state.ts';
+import { ReadingQueues } from './states.ts';
 
-import { pinFileclass, fileclassMembership } from './platform/fileclass.ts';
+import { pinFileclass, fileclassMembership } from '../platform/fileclass.ts';
 
 /** Uses Fileclass's public membership and validated field writer, never a hard-coded alias. */
 export function createReadingQueues(app: App, getPlugin: () => unknown, articleClass: () => string): ReadingQueues<TFile> {

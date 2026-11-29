@@ -1,4 +1,4 @@
-import { errorMessage } from './platform/async.ts';
+import { errorMessage } from '../platform/async.ts';
 export const readingStates = ['stream', 'inbox', 'later', 'done'] as const;
 export type ReadingState = typeof readingStates[number];
 export const queueLabels: Record<ReadingState, string> = {

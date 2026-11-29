@@ -1,8 +1,8 @@
 import type { App, TFile } from 'obsidian';
-import { createFrontmatter, frontmatterProperties, reservedProperty } from './platform/note/frontmatter.ts';
-import { freeNotePath, sanitizeNoteName } from './platform/note/filenames.ts';
-import { articleIdentityUrl } from './platform/urls.ts';
-import { errorMessage, SerialQueue } from './platform/async.ts';
+import { createFrontmatter, frontmatterProperties, reservedProperty } from '../platform/note/frontmatter.ts';
+import { freeNotePath, sanitizeNoteName } from '../platform/note/filenames.ts';
+import { articleIdentityUrl } from '../platform/urls.ts';
+import { errorMessage, SerialQueue } from '../platform/async.ts';
 
 type Options = {
   bindingProperty: string;

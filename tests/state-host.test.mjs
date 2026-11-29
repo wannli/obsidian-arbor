@@ -6,7 +6,7 @@ import { fakeFileclass } from './support/fileclass.mjs';
 
 // Bundle only the adapter against a minimal Obsidian host. Native Fileclass behavior
 // still requires the separate Obsidian proof; this catches our integration contract.
-const { createReadingQueues, TFile } = await bundleTest("export {createReadingQueues} from './src/state-host.ts'; export {TFile} from 'obsidian';", {
+const { createReadingQueues, TFile } = await bundleTest("export {createReadingQueues} from './src/states/host.ts'; export {TFile} from 'obsidian';", {
   external: ['file:*'],
   obsidian: `import {parse} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
         export {TFile} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};

@@ -2,7 +2,7 @@ import { notify } from '../platform/notice.ts';
 import { Modal, Setting } from 'obsidian';
 import { errorMessage } from '../platform/async.ts';
 import type { App } from 'obsidian';
-import type { FeedHost } from '../feed-host.ts';
+import type { FeedHost } from './host.ts';
 
 export class AddFeedModal extends Modal {
   private url = '';

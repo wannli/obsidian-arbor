@@ -1,9 +1,9 @@
-import { errorMessage } from './platform/async.ts';
+import { errorMessage } from '../platform/async.ts';
 import { Modal, Setting } from 'obsidian';
-import { notify } from './platform/notice.ts';
+import { notify } from '../platform/notice.ts';
 import type { Plugin, TFile } from 'obsidian';
-import { pinFileclass, fileclassMembership, waitForFileclassMembership } from './platform/fileclass.ts';
-import { normalizeCaptureUrl, saveArticleUrl } from './url-capture.ts';
+import { pinFileclass, fileclassMembership, waitForFileclassMembership } from '../platform/fileclass.ts';
+import { normalizeCaptureUrl, saveArticleUrl } from './url.ts';
 
 
 /** Both host entry points share the same local save queue and never request the website. */

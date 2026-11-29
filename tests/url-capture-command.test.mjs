@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 
-const { registerArticleCapture, Modal, Notice } = await bundleTest("export {registerArticleCapture} from './src/article-capture-command.ts'; export {Modal, Notice} from 'obsidian';", {
+const { registerArticleCapture, Modal, Notice } = await bundleTest("export {registerArticleCapture} from './src/capture/commands.ts'; export {Modal, Notice} from 'obsidian';", {
   platform: 'browser',
   obsidian: `
       export {Notice} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};

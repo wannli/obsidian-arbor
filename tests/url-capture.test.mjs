@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { saveArticleUrl } from '../src/url-capture.ts';
+import { saveArticleUrl } from '../src/capture/url.ts';
 
 function fixture() {
   const files = new Map();

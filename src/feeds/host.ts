@@ -1,12 +1,12 @@
-import { errorMessage } from './platform/async.ts';
+import { errorMessage } from '../platform/async.ts';
 import { TFile } from 'obsidian';
 import type { App } from 'obsidian';
-import { splitFrontmatter, frontmatterProperties, tryFrontmatterProperties, createFrontmatter } from './platform/note/frontmatter.ts';
-import { feedUrl, parseFeed, recentEntries, safeFeedText } from './feeds.ts';
-import { pinFileclass, fileclassMembership, waitForFileclassMembership } from './platform/fileclass.ts';
-import type { FileclassSession } from './platform/fileclass.ts';
-import { guardedNoteStore, sameFile } from './platform/note/guarded-store.ts';
-import { sanitizeNoteName, freeNotePath } from './platform/note/filenames.ts';
+import { splitFrontmatter, frontmatterProperties, tryFrontmatterProperties, createFrontmatter } from '../platform/note/frontmatter.ts';
+import { feedUrl, parseFeed, recentEntries, safeFeedText } from './parser.ts';
+import { pinFileclass, fileclassMembership, waitForFileclassMembership } from '../platform/fileclass.ts';
+import type { FileclassSession } from '../platform/fileclass.ts';
+import { guardedNoteStore, sameFile } from '../platform/note/guarded-store.ts';
+import { sanitizeNoteName, freeNotePath } from '../platform/note/filenames.ts';
 
 type FeedSession = FileclassSession<'getSchema' | 'listNotes' | 'explain'>;
 type Response = { status: number; text: string };

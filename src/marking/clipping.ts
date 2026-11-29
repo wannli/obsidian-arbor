@@ -1,8 +1,8 @@
-import { createFrontmatter, reservedProperty } from './platform/note/frontmatter.ts';
-import { freeNotePath, sanitizeNoteName } from './platform/note/filenames.ts';
-import { errorMessage } from './platform/async.ts';
-import { clippingParagraphs, normalizeSelectionText } from './clipping-selection.ts';
-import type { ClippingSelection } from './clipping-selection.ts';
+import { createFrontmatter, reservedProperty } from '../platform/note/frontmatter.ts';
+import { freeNotePath, sanitizeNoteName } from '../platform/note/filenames.ts';
+import { errorMessage } from '../platform/async.ts';
+import { clippingParagraphs, normalizeSelectionText } from './selection.ts';
+import type { ClippingSelection } from './selection.ts';
 
 export interface ClippingFile { path: string }
 export interface ClippingStore<F extends ClippingFile> {

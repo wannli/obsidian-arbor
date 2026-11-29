@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 
-const { QueueView, Menu } = await bundleTest("export {QueueView} from './src/queue-view.ts'; export {Menu} from 'obsidian';", {
+const { QueueView, Menu } = await bundleTest("export {QueueView} from './src/states/view.ts'; export {Menu} from 'obsidian';", {
   obsidian: `
       const document = {activeElement: null};
       class Element {

@@ -1,7 +1,7 @@
 import { Lexer } from 'marked';
-import { projectInline } from './marking/inline-projection.ts';
-import { splitFrontmatter } from './platform/note/frontmatter.ts';
-import { lineOffset } from './platform/note/offsets.ts';
+import { projectInline } from './inline-projection.ts';
+import { splitFrontmatter } from '../platform/note/frontmatter.ts';
+import { lineOffset } from '../platform/note/offsets.ts';
 
 export interface ClippingSelection {
   snapshot: string;

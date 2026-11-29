@@ -1,8 +1,8 @@
-import { errorMessage } from './platform/async.ts';
+import { errorMessage } from '../platform/async.ts';
 import { ItemView, Menu, Setting } from 'obsidian';
 import type { TFile, WorkspaceLeaf } from 'obsidian';
-import { isReadingState, queueLabels, readingStates } from './reading-state.ts';
-import type { ReadingQueues, ReadingState } from './reading-state.ts';
+import { isReadingState, queueLabels, readingStates } from './states.ts';
+import type { ReadingQueues, ReadingState } from './states.ts';
 
 export const queueViewType = 'arbor-reading-queues';
 

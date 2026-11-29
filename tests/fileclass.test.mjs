@@ -181,17 +181,17 @@ test('recognition respects independent abort signals, per-read budgets and note 
 });
 
 const recognitionHosts = await bundleTest(`
-  export { FeedHost } from './src/feed-host.ts';
-  export { clippingFileclass } from './src/clipping-fileclass.ts';
-  export { registerArticleCapture } from './src/article-capture-command.ts';
-  export { capturedOptions } from './src/url-capture.ts';
+  export { FeedHost } from './src/feeds/host.ts';
+  export { clippingFileclass } from './src/marking/fileclass.ts';
+  export { registerArticleCapture } from './src/capture/commands.ts';
+  export { capturedOptions } from './src/capture/url.ts';
   export { TFile } from 'obsidian';`, {
   external: ['file:*'],
   configure(builder) {
     builder.onResolve({ filter: /^yaml$/ }, () => ({ path: new URL('../node_modules/yaml/dist/index.js', import.meta.url).href, external: true }));
     // Capture only the URL-save boundary so the command's actual recognition wrapper
     // can be exercised independently of filename allocation and vault creation.
-    builder.onResolve({ filter: /url-capture\.ts$/ }, () => ({ path: 'url-capture', namespace: 'capture-fixture' }));
+    builder.onResolve({ filter: /(?:^|\/)url\.ts$/ }, () => ({ path: 'url-capture', namespace: 'capture-fixture' }));
     builder.onLoad({ filter: /.*/, namespace: 'capture-fixture' }, () => ({ contents: `
       export let capturedOptions;
       export const normalizeCaptureUrl = url => url;

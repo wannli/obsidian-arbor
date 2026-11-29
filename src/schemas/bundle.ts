@@ -1,8 +1,8 @@
-import { frontmatterProperties, splitFrontmatter } from './platform/note/frontmatter.ts';
-import article from '../schemas/article.md';
-import feed from '../schemas/feed.md';
-import clipping from '../schemas/clipping.md';
-import type { SchemaAsset } from './schema-loading.ts';
+import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontmatter.ts';
+import article from '../../schemas/article.md';
+import feed from '../../schemas/feed.md';
+import clipping from '../../schemas/clipping.md';
+import type { SchemaAsset } from './loading.ts';
 
 /** Isolate trusted Markdown assets from the pure schema loader. */
 export function suppliedSchemas(): readonly SchemaAsset[] {

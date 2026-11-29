@@ -1,7 +1,7 @@
 import { notify } from '../platform/notice.ts';
 import { errorMessage } from '../platform/async.ts';
 import type { App, Plugin } from 'obsidian';
-import type { FeedHost } from '../feed-host.ts';
+import type { FeedHost } from './host.ts';
 import { AddFeedModal, FeedResults } from './modals.ts';
 
 export class FeedCommands {

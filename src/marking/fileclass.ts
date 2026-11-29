@@ -1,7 +1,7 @@
-import { errorMessage } from './platform/async.ts';
+import { errorMessage } from '../platform/async.ts';
 import { Modal, Setting } from 'obsidian';
 import type { App, TFile } from 'obsidian';
-import { pinFileclass, fileclassMembership, fileclassDelay, waitForFileclassMembership } from './platform/fileclass.ts';
+import { pinFileclass, fileclassMembership, fileclassDelay, waitForFileclassMembership } from '../platform/fileclass.ts';
 
 interface Field { name: string; id: string; type: string; path: string; options?: { required?: boolean | string } }
 interface FieldInfo { name: string; owner: string; type: string; path: string; isRoot: boolean }

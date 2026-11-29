@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parse, stringify } from 'yaml';
-import { ReadingQueues, readingStates } from '../src/reading-state.ts';
+import { ReadingQueues, readingStates } from '../src/states/states.ts';
 
 function fixture() {
   const file = { path: 'Article.md', article: true,

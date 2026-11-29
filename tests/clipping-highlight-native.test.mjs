@@ -13,7 +13,7 @@ globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.windo
 globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
 const { EditorView } = await import('@codemirror/view');
 after(() => dom.window.close());
-const { ClippingHighlightIndex, clippingOriginLink, clippingEditorExtension, registerClippingHighlights, Notice, SuggestModal } = await bundleTest(`export * from './src/clipping-highlight-index.ts'; export * from './src/clipping-highlight-editor.ts'; export * from './src/clipping-highlight-host.ts'; export {Notice,SuggestModal} from 'obsidian';`, {
+const { ClippingHighlightIndex, clippingOriginLink, clippingEditorExtension, registerClippingHighlights, Notice, SuggestModal } = await bundleTest(`export * from './src/marking/highlights/index.ts'; export * from './src/marking/highlights/editor.ts'; export * from './src/marking/highlights/host.ts'; export {Notice,SuggestModal} from 'obsidian';`, {
   platform: 'browser',
   external: ['file:*'],
   configure(builder) {

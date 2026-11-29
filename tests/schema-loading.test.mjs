@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { loadSuppliedSchemas } from '../src/schema-loading.ts';
+import { loadSuppliedSchemas } from '../src/schemas/loading.ts';
 
 const sandboxRoot = fileURLToPath(new URL('../.sandbox/tests/', import.meta.url));
 const bundle = await Promise.all(['article', 'feed', 'clipping'].map(async (name) => {

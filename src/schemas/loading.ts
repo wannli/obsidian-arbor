@@ -1,5 +1,5 @@
-import { pinFileclass, fileclassDelay } from './platform/fileclass.ts';
-import { errorMessage as message } from './platform/async.ts';
+import { pinFileclass, fileclassDelay } from '../platform/fileclass.ts';
+import { errorMessage as message } from '../platform/async.ts';
 
 export interface SchemaField {
   name: string;

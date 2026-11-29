@@ -1,13 +1,13 @@
-import { notify } from './platform/notice.ts';
+import { notify } from '../platform/notice.ts';
 import { MarkdownRenderChild, MarkdownView } from 'obsidian';
 import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
-import { clippingParagraphs, editorClipping } from './clipping-selection.ts';
-import type { ClippingSelection } from './clipping-selection.ts';
+import { clippingParagraphs, editorClipping } from './selection.ts';
+import type { ClippingSelection } from './selection.ts';
 import { keepClipping } from './clipping.ts';
-import { clippingFileclass } from './clipping-fileclass.ts';
-import { collectPreviewClipping } from './marking/preview-selection.ts';
-import { createClippingStore } from './marking/clipping-store.ts';
-import { delay, errorMessage } from './platform/async.ts';
+import { clippingFileclass } from './fileclass.ts';
+import { collectPreviewClipping } from './preview-selection.ts';
+import { createClippingStore } from './store.ts';
+import { delay, errorMessage } from '../platform/async.ts';
 
 interface Section { element: HTMLElement; context: MarkdownPostProcessorContext }
 

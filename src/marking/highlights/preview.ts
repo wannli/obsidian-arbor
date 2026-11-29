@@ -1,5 +1,5 @@
-import { clippingSegments } from './clipping-highlights.ts';
-import type { ClippingHighlight } from './clipping-highlights.ts';
+import { clippingSegments } from './derive.ts';
+import type { ClippingHighlight } from './derive.ts';
 
 /** Native rendering removes a block ID but can retain its separating whitespace. */
 export function sameClippingParagraphText(rendered: string | null, source: string): boolean {

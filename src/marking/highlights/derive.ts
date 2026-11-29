@@ -1,5 +1,5 @@
 import { Lexer } from 'marked';
-import { clippingParagraphs, normalizeSelectionText, projectClippingText } from './clipping-selection.ts';
+import { clippingParagraphs, normalizeSelectionText, projectClippingText } from '../selection.ts';
 
 export interface ClippingReference {
   path: string;

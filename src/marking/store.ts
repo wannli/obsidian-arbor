@@ -1,9 +1,9 @@
 import type { Plugin, TFile } from 'obsidian';
 import { frontmatterProperties } from '../platform/note/frontmatter.ts';
 import { guardedNoteStore } from '../platform/note/guarded-store.ts';
-import type { ClippingStore } from '../clipping.ts';
-import type { clippingFileclass } from '../clipping-fileclass.ts';
-import { clippingOriginLink } from '../clipping-highlight-index.ts';
+import type { ClippingStore } from './clipping.ts';
+import type { clippingFileclass } from './fileclass.ts';
+import { clippingOriginLink } from './highlights/index.ts';
 
 /** Native vault adapter. Keep capture's editor and relocation policies beside its writes. */
 export function createClippingStore(plugin: Plugin, source: TFile,

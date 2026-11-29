@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 import { JSDOM } from 'jsdom';
 
-const { registerClipping, clippingFileclass, MarkdownView, Modal, Notice, Setting } = await bundleTest(`export { registerClipping } from './src/clipping-host.ts'; export {clippingFileclass} from './src/clipping-fileclass.ts'; export * from 'obsidian';`, {
+const { registerClipping, clippingFileclass, MarkdownView, Modal, Notice, Setting } = await bundleTest(`export { registerClipping } from './src/marking/host.ts'; export {clippingFileclass} from './src/marking/fileclass.ts'; export * from 'obsidian';`, {
   platform: 'browser',
   obsidian: `
 

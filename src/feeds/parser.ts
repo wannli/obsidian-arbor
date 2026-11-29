@@ -1,5 +1,5 @@
-import { articleIdentityUrl } from './platform/urls.ts';
-import { assertContentSize, assertBoundedTree, MAX_CONTENT_BYTES } from './platform/limits.ts';
+import { articleIdentityUrl } from '../platform/urls.ts';
+import { assertContentSize, assertBoundedTree, MAX_CONTENT_BYTES } from '../platform/limits.ts';
 
 export type FeedEntry = { url: string; title: string; published?: string; text: string };
 export type ParsedFeed = { title: string; entries: FeedEntry[] };

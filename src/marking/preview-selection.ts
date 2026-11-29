@@ -1,5 +1,5 @@
-import { previewClippingPassage } from '../clipping-selection.ts';
-import type { ClippingSelection } from '../clipping-selection.ts';
+import { previewClippingPassage } from './selection.ts';
+import type { ClippingSelection } from './selection.ts';
 
 /** The native section provenance needed to prove DOM offsets against saved Markdown. */
 export interface PreviewSection {

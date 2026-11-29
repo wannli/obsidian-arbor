@@ -1,16 +1,16 @@
-import { notify as notifyUser } from './platform/notice.ts';
+import { notify as notifyUser } from '../../platform/notice.ts';
 import { MarkdownRenderChild, MarkdownView, SuggestModal, editorInfoField } from 'obsidian';
-import { errorMessage as describeError } from './platform/async.ts';
-import { frontmatterProperties, splitFrontmatter } from './platform/note/frontmatter.ts';
-import { lineOffset } from './platform/note/offsets.ts';
-import { pinFileclass, fileclassMembership, fileclassConfigurationIdentity } from './platform/fileclass.ts';
-import { HighlightCache } from './marking/highlight-cache.ts';
-import { HighlightScheduler } from './marking/highlight-scheduler.ts';
+import { errorMessage as describeError } from '../../platform/async.ts';
+import { frontmatterProperties, splitFrontmatter } from '../../platform/note/frontmatter.ts';
+import { lineOffset } from '../../platform/note/offsets.ts';
+import { pinFileclass, fileclassMembership, fileclassConfigurationIdentity } from '../../platform/fileclass.ts';
+import { HighlightCache } from './cache.ts';
+import { HighlightScheduler } from './scheduler.ts';
 import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
-import { ClippingHighlightIndex } from './clipping-highlight-index.ts';
-import { clippingHighlights } from './clipping-highlights.ts';
-import { clippingEditorExtension } from './clipping-highlight-editor.ts';
-import { decorateClippingParagraph, hasClippingSelection, sameClippingParagraphText } from './clipping-highlight-preview.ts';
+import { ClippingHighlightIndex } from './index.ts';
+import { clippingHighlights } from './derive.ts';
+import { clippingEditorExtension } from './editor.ts';
+import { decorateClippingParagraph, hasClippingSelection, sameClippingParagraphText } from './preview.ts';
 
 interface Section { element: HTMLElement; context: MarkdownPostProcessorContext; clean: (() => void)[]; turn: number }
 

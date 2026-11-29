@@ -1,8 +1,8 @@
-import { frontmatterProperties, splitFrontmatter } from './platform/note/frontmatter.ts';
-import { normalizeHttpUrl } from './platform/urls.ts';
-import { errorMessage } from './platform/async.ts';
-import { extractArticle } from './article-extraction.ts';
-import type { ArticleGetter } from './article-extraction.ts';
+import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontmatter.ts';
+import { normalizeHttpUrl } from '../platform/urls.ts';
+import { errorMessage } from '../platform/async.ts';
+import { extractArticle } from './extraction.ts';
+import type { ArticleGetter } from './extraction.ts';
 
 /** A store bound to one verified pending note's identity, not a reusable path. */
 export interface CreatedArticleStore {

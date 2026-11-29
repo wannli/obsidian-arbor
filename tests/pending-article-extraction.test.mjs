@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 const window = new JSDOM('', { url: 'https://example.org/' }).window;
 globalThis.window = window; globalThis.document = window.document; globalThis.DOMParser = window.DOMParser;
-const { PendingArticleExtractor } = await import('../src/pending-article-extraction.ts');
+const { PendingArticleExtractor } = await import('../src/capture/pending.ts');
 const initial = '---\nkind: article\nurl: https://example.org/article\nreading: later\nextraction: pending\ncustom: keep\n---\n';
 const html = { status: 200, headers: { 'content-type': 'text/html' }, text: '<title>Extracted article</title><article><h1>Extracted article</h1><p>' + 'A useful passage about reading and preserving personal notes. '.repeat(10) + '</p></article>' };
 function fixture() {

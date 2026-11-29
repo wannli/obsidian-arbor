@@ -2,9 +2,9 @@ import { notify } from '../platform/notice.ts';
 import { TFolder } from 'obsidian';
 import { errorMessage } from '../platform/async.ts';
 import type { App, Plugin } from 'obsidian';
-import { suppliedSchemas } from '../schema-bundle.ts';
-import { loadSuppliedSchemas } from '../schema-loading.ts';
-import type { SchemaEnvironment } from '../schema-loading.ts';
+import { suppliedSchemas } from './bundle.ts';
+import { loadSuppliedSchemas } from './loading.ts';
+import type { SchemaEnvironment } from './loading.ts';
 import { SchemaResults } from './modals.ts';
 
 export class SchemaCommands {

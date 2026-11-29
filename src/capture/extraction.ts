@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify';
 import Defuddle from 'defuddle/full';
-import { assertContentSize, assertBoundedTree } from './platform/limits.ts';
-import { tryHttpUrl } from './platform/urls.ts';
+import { assertContentSize, assertBoundedTree } from '../platform/limits.ts';
+import { tryHttpUrl } from '../platform/urls.ts';
 // Defuddle's CJS export attaches the Markdown converter to its default constructor.
 const createMarkdownContent = (Defuddle as typeof Defuddle & {
   createMarkdownContent: (content: string, url: string) => string;

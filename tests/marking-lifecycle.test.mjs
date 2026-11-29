@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { collectPreviewClipping } from '../src/marking/preview-selection.ts';
-import { HighlightCache } from '../src/marking/highlight-cache.ts';
-import { HighlightScheduler } from '../src/marking/highlight-scheduler.ts';
-import { projectClippingText } from '../src/clipping-selection.ts';
+import { HighlightCache } from '../src/marking/highlights/cache.ts';
+import { HighlightScheduler } from '../src/marking/highlights/scheduler.ts';
+import { projectClippingText } from '../src/marking/selection.ts';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 

@@ -1,6 +1,6 @@
 import { frontmatterProperties } from '../platform/note/frontmatter.ts';
 import type { App, TFile } from 'obsidian';
-import type { ReadingQueues } from '../reading-state.ts';
+import type { ReadingQueues } from './states.ts';
 
 /** Keeping a clipping promotes Stream articles only after the state writer confirms it. */
 export async function retainClippedArticle(app: App, queues: ReadingQueues<TFile>, file: TFile): Promise<void> {

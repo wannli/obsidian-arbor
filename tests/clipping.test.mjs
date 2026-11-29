@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 
-const { keepClipping, editorClipping, previewClipping, previewClippingPassage, clippingParagraphs, clippingName } = await bundleTest(`export * from './src/clipping.ts'; export * from './src/clipping-selection.ts';`, {
+const { keepClipping, editorClipping, previewClipping, previewClippingPassage, clippingParagraphs, clippingName } = await bundleTest(`export * from './src/marking/clipping.ts'; export * from './src/marking/selection.ts';`, {
   platform: 'browser'
 });
 

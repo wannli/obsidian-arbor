@@ -1,9 +1,9 @@
 import { parseLinktext } from 'obsidian';
-import { splitFrontmatter, tryFrontmatterProperties } from './platform/note/frontmatter.ts';
+import { splitFrontmatter, tryFrontmatterProperties } from '../../platform/note/frontmatter.ts';
 import type { App, TFile } from 'obsidian';
-import { pinFileclass, fileclassMembership } from './platform/fileclass.ts';
-import { clippingQuotation } from './clipping-highlights.ts';
-import type { ClippingReference } from './clipping-highlights.ts';
+import { pinFileclass, fileclassMembership } from '../../platform/fileclass.ts';
+import { clippingQuotation } from './derive.ts';
+import type { ClippingReference } from './derive.ts';
 
 
 /** Parse only native paragraph links. No external URLs, fuzzy origins or name-based recovery. */

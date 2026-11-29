@@ -1,12 +1,12 @@
-import { errorMessage } from './platform/async.ts';
+import { errorMessage } from '../platform/async.ts';
 import type { App, TFile } from 'obsidian';
-import { splitFrontmatter, frontmatterProperties } from './platform/note/frontmatter.ts';
-import { withTimeout } from './platform/async.ts';
-import { extractIntoNewArticle, ArticleRetrievalUnavailable, pendingPlaceholder } from './article-extraction-save.ts';
-import type { NewArticleExtractionResult } from './article-extraction-save.ts';
-import type { ArticleGetter } from './article-extraction.ts';
-import { guardedNoteStore } from './platform/note/guarded-store.ts';
-import { pinFileclass, waitForFileclassMembership } from './platform/fileclass.ts';
+import { splitFrontmatter, frontmatterProperties } from '../platform/note/frontmatter.ts';
+import { withTimeout } from '../platform/async.ts';
+import { extractIntoNewArticle, ArticleRetrievalUnavailable, pendingPlaceholder } from './extraction-save.ts';
+import type { NewArticleExtractionResult } from './extraction-save.ts';
+import type { ArticleGetter } from './extraction.ts';
+import { guardedNoteStore } from '../platform/note/guarded-store.ts';
+import { pinFileclass, waitForFileclassMembership } from '../platform/fileclass.ts';
 
 type Result = NewArticleExtractionResult | { outcome: 'skipped'; reason: string };
 type Dependencies = {

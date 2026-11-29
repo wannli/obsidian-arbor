@@ -1,9 +1,9 @@
 import { errorMessage } from '../platform/async.ts';
 import { notify } from '../platform/notice.ts';
 import type { Plugin, TFile } from 'obsidian';
-import { QueueView, queueViewType } from '../queue-view.ts';
-import { queueLabels, readingStates } from '../reading-state.ts';
-import type { ReadingQueues } from '../reading-state.ts';
+import { QueueView, queueViewType } from './view.ts';
+import { queueLabels, readingStates } from './states.ts';
+import type { ReadingQueues } from './states.ts';
 
 export function registerStateCommands(plugin: Plugin, queues: ReadingQueues<TFile>): void {
   const app = plugin.app;

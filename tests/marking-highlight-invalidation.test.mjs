@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { bundleTest } from './support/bundle.mjs';
 
-const { registerClippingHighlights } = await bundleTest(`export {registerClippingHighlights} from './src/clipping-highlight-host.ts';`, {
+const { registerClippingHighlights } = await bundleTest(`export {registerClippingHighlights} from './src/marking/highlights/host.ts';`, {
   obsidian: `
     export {MarkdownView, Notice, parseLinktext} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
     export const editorInfoField = {};

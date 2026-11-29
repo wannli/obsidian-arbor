@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 
-const { createClippingStore } = await bundleTest(`export {createClippingStore} from './src/marking/clipping-store.ts';`, {
+const { createClippingStore } = await bundleTest(`export {createClippingStore} from './src/marking/store.ts';`, {
   obsidian: `export {parseLinktext} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};`,
 });
 

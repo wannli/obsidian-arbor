@@ -7,7 +7,7 @@ import { parse } from 'yaml';
 const dom = new JSDOM('', { url: 'https://example.org/' });
 globalThis.document = dom.window.document;
 globalThis.DOMParser = dom.window.DOMParser;
-const { FeedHost, feedUrl, parseFeed, recentEntries, safeFeedText, TFile } = await bundleTest("export {FeedHost} from './src/feed-host.ts'; export {feedUrl,parseFeed,recentEntries,safeFeedText} from './src/feeds.ts'; export {TFile} from 'obsidian';", {
+const { FeedHost, feedUrl, parseFeed, recentEntries, safeFeedText, TFile } = await bundleTest("export {FeedHost} from './src/feeds/host.ts'; export {feedUrl,parseFeed,recentEntries,safeFeedText} from './src/feeds/parser.ts'; export {TFile} from 'obsidian';", {
   external: ['file:*'],
   configure(builder) {
     builder.onResolve({ filter: /^yaml$/ }, () => ({ path: new URL('../node_modules/yaml/dist/index.js', import.meta.url).href, external: true }));

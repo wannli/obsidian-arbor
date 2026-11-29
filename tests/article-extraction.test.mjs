@@ -6,7 +6,7 @@ const window = new JSDOM('', { url: 'https://example.org/' }).window;
 globalThis.window = window;
 globalThis.document = window.document;
 globalThis.DOMParser = window.DOMParser;
-const { extractArticle } = await import('../src/article-extraction.ts');
+const { extractArticle } = await import('../src/capture/extraction.ts');
 const url = 'https://example.org/story';
 const prose = 'International law helps people cooperate and protect shared values across countries. '.repeat(5);
 const html = (body) => `<html><head><title>A useful article</title></head><body>${body}</body></html>`;

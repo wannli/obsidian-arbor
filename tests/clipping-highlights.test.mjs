@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 import { JSDOM } from 'jsdom';
 
-const { clippingHighlights, clippingQuotation, clippingSegments, projectClippingText, decorateClippingParagraph } = await bundleTest(`export * from './src/clipping-highlights.ts'; export * from './src/clipping-selection.ts'; export * from './src/clipping-highlight-preview.ts';`, {
+const { clippingHighlights, clippingQuotation, clippingSegments, projectClippingText, decorateClippingParagraph } = await bundleTest(`export * from './src/marking/highlights/derive.ts'; export * from './src/marking/selection.ts'; export * from './src/marking/highlights/preview.ts';`, {
   platform: 'browser'
 });
 const reference = (quotation = 'rich words', blockId = 'arbor-a', path = 'Clippings/One.md') => ({ quotation, blockId, path });

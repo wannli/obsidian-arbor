@@ -1,6 +1,6 @@
 import { Modal, Setting } from 'obsidian';
 import type { App } from 'obsidian';
-import type { SchemaLoadReport } from '../schema-loading.ts';
+import type { SchemaLoadReport } from './loading.ts';
 
 export class SchemaResults extends Modal {
   private readonly report: SchemaLoadReport;
