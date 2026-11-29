@@ -1,6 +1,6 @@
 ---
 created: 2026-11-24
-status: extraction-and-placeholder-seam-implemented
+status: extraction-capture-adapter-implemented
 ---
 
 # Article extraction
@@ -44,7 +44,9 @@ The current extraction return value is title plus Markdown; broader metadata ext
 
 Automated synthetic HTML tests cover extraction, streamed content, inert publisher scripts, unsafe/hidden markup, invalid responses and input limits. A separate `extractIntoNewArticle` coordinator in `src/article-extraction-save.ts` supports **only an explicitly just-created, empty `article` placeholder** with the configured Fileclass alias, matching URL and `extraction: pending`. Its caller must supply the exact creation snapshot and a store bound to that note's identity with atomic compare-and-replace semantics. It refuses stale or populated notes, checks the body read-back before changing status to `complete`, and reports conflicts or uncertain writes without retrying them. On an extraction failure it writes `failed` only if the unchanged placeholder and resulting status can be verified. Partial body/status failures retain the saved content; no rollback or automatic retry occurs.
 
-The coordinator has synthetic store tests, but **no native vault adapter, capture entry point, or installed-host verification yet**. It does not prove editor-buffer safety or certify that a third-party mover follows the created file. Do not infer from a returned Markdown string that the content has been persisted. The core and coordinator are not yet wired into the plugin shell, capture, or feeds. Device behavior remains unverified.
+The coordinator, Obsidian vault adapter (`src/article-extraction-host.ts`), and bounded manual capture action (`src/article-capture.ts`, `src/article-capture-command.ts`) have synthetic tests. The action requires the user to choose a **new** filename, uses Obsidian's configured new-note parent, creates `article` with `url`, `reading: inbox`, and `extraction: pending` through the configured Fileclass alias, waits for Fileclass's public `explain` recognition, then invokes extraction. It never modifies an existing note; an occupied filename fails. It does not scan for duplicate URLs, perform bulk/native/offline capture, complete additional custom required fields, or retry. These are unresolved capture contracts, not silently solved here.
+
+The vault adapter follows the same `TFile` object across a mover rename, refuses a replaced/deleted file and an open source-editor pane, and uses Obsidian's documented atomic `Vault.process` comparison before each write. The command is **not yet registered in `src/main.ts`**: the single integrated sandbox owner will register it alongside reading/state changes. No installed-host proof, real editor-buffer/mover proof, or physical-device verification has run. A returned Markdown string alone still does not imply persistence; only the coordinator's verified result does.
 
 ## Save and recovery behavior
 
