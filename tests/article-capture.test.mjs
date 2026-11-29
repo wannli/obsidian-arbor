@@ -34,7 +34,7 @@ function fixture() {
   };
   return { app, files };
 }
-const input = { url, filename: 'New article', bindingProperty: 'kind' };
+const input = { url, filename: 'New article', bindingProperty: 'kind', articleClass: 'article' };
 const verify = async () => {};
 
 test('native capture creates only one new placeholder then saves extracted body and complete status', async () => {
@@ -47,6 +47,14 @@ test('native capture creates only one new placeholder then saves extracted body 
   assert.equal(files.size, 2);
   await assert.rejects(captureNewArticle(app, input, get, verify), /occupied/);
   assert.equal(files.size, 2);
+});
+
+test('capture binds the configured article role without changing reading state', async () => {
+  const { app } = fixture();
+  const { file, result } = await captureNewArticle(app, { ...input, articleClass: 'essay' }, get, verify);
+  assert.equal(result.outcome, 'complete');
+  assert.match(file.content, /kind: essay\n/);
+  assert.match(file.content, /reading: inbox\n/);
 });
 
 test('a moved file retains its identity during extraction', async () => {
