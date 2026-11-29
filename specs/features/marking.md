@@ -32,8 +32,9 @@ Retired saved preferences remain inert; unrelated settings saves do not remove t
 The user authorised integration and sandbox deployment. `dev` now includes the correction at `7e12054`, based on `de5bb83`.
 The main-worktree check passed 338 tests; sandbox artifacts match the build and Arbor was reloaded in the existing isolated app.
 The generic passage command is absent. Existing content/schema/Fileclass/configuration hashes are unchanged.
-The loader created the missing Base using the actual `type` binding alias; the occupied clipping schema still declares only origin.
-Full relationship and native-layout proof remains pending explicit schema handling; see the [deployment record](../../docs/development/sandbox.md#corrected-sandbox-deployment).
+The loader created the missing Base using the actual `type` binding alias. After separate user approval, the existing clipping schema gained the two optional starter fields, with its old content backed up.
+The live captured-owner editor now offers both named actions. Follow-up attachment/inspection lifecycle fixes are installed, with 341 automated tests passing.
+A reliable full unattended relationship/native-layout smoke remains outstanding; see the [deployment record](../../docs/development/sandbox.md#corrected-sandbox-deployment).
 
 ## Initial clipping implementation
 
@@ -183,8 +184,9 @@ authored/legacy footnote preservation without association indexing, action-only 
 multi-paragraph/overlapping owners, native links, selection offsets, keyboard activation, wrapping styles and unload cleanup.
 Pure Fileclass parser/value checks use unchanged pinned 0.2.15 source, not the rejected extension branch.
 
-The rewritten `npm run test:typed-notes:host` is **prepared and syntax-tested, not run for this correction**.
-Integration, `sandbox:update` and reload are complete. The full scenario still requires explicit schema setup; occupied definitions are not upgraded automatically.
+The rewritten `npm run test:typed-notes:host` is syntax-tested and has been attempted after setup, but **does not yet pass reliably**.
+Integration, `sandbox:update`, reload and the separately approved schema edit are complete. Occupied definitions are not upgraded automatically.
+The unattended scenario still fails on initial reading-control timing. The live captured-owner form was separately verified to expose both relationship choices without changing that note.
 Occupied old schemas are a visible prerequisite, not permission for the check to overwrite them.
 The scenario captures through Keep clipping, edits that same owner, uses named destinations and checks no later source writes.
 It checks the two supplied candidate views against deliberate scalar/multi-type/wrong-type fixtures,

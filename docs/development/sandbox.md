@@ -152,11 +152,17 @@ Fileclass remains **0.2.15**. No normal Obsidian process or personal vault was t
 The explicit loader created the missing `arbor-relationships.base` using the actual `type` alias.
 A repeated load preserved all thirteen occupied schema/Base paths.
 All **38 protected existing note/schema/Fileclass/configuration files** retained their pre-update hashes, including historical footnotes.
-The occupied `classes/clipping.md` still has only origin. Adding the approved optional fields requires a separate explicit edit, not an automatic loader upgrade.
-Full `test:typed-notes:host` was not run because that schema prerequisite is unmet.
+The user subsequently approved editing `classes/clipping.md`. It now has optional MultiFile related_to/Topics and written_by/People, with no defaults or requiredness.
+The exact old schema is backed up at `.sandbox/backups/1795987694975-clipping-schema/clipping.md`; the schema body and origin declaration were preserved.
+Only that schema changed during setup. Fileclass recognises both bindings, and the existing article's captured-owner editor visibly offers **Related to** and **Written by** without changing the captured note.
+Evidence: `clipping-relationships-enabled.json` and `clipping-relationships-ui-ready.json` under the native-reading evidence directory.
+
+Follow-up runtime commits `8e25a50` and `405be42` fix detached section attachment and pending views during unchanged index inspection.
+The automated suite now passes **341 tests**. Both fixes are installed and reloaded from main-worktree `dev`.
+The full unattended native smoke was attempted but still fails on reading-control timing in the synthetic scenario. Direct inspection of the current article editor passed; this is not a claim of a reliable full native pass.
 
 Local evidence: `.sandbox/evidence/native-reading/clipping-centred-installed.{json,png}` and `clipping-centred-deployment.json`.
-This proves installation, reload, command removal, alias-aware Base creation and file preservation, not the complete relationship flow or physical-device behavior.
+This proves installation, reload, command removal, alias-aware Base creation, approved schema setup and visible editor choices, not a reliable complete relationship-flow smoke or physical-device behavior.
 
 ### Historical typed-note desktop evidence, not current-model proof
 
