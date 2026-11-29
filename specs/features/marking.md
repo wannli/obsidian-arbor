@@ -79,22 +79,28 @@ Choosing an existing destination changes only the relationship owner's field, no
 Do not write inverse properties automatically.
 Incoming relationships may be derived without duplicating stored connections.
 
-### Relationship vocabulary and presets
+### Schema-driven relationships without Arbor presets
 
 Keep a consistent, configurable relationship vocabulary that can grow through use.
 Fileclass owns field declarations, field kinds, destination choices, and validation where supported.
 Arbor must not introduce a competing schema engine or an independent relationship database.
 
-Type-specific interaction presets choose which declared relationships to offer prominently and how to label and order them.
-Presets also control contextual relationship presentation.
-They do not define new field kinds, change schema validation, or limit access to other declared relationships.
-**Other relationships…** includes applicable relationship fields from all of the note's recognised Fileclass types.
+The user subsequently deferred Arbor presets, replacing the earlier schema-note preset-storage direction for this slice.
+Do not add `arbor_*` properties, preset settings, or a separate relationship presentation configuration.
+Obsidian's native Properties editor cannot edit nested YAML structures; storing valid YAML alone does not satisfy native configurability.
+
+**Add relationship…** lists supported link fields from the note's recognised Fileclass types.
+Use Fileclass's resolved field order and derive labels from field names, such as `written_by` becoming Written by.
+Show saved relationship destinations beneath the captured-note pill, grouped by field name; empty fields show no destinations.
 **Other fields…** exposes additional supported schema fields.
 Adding a new relationship definition goes through Fileclass rather than silently creating a property from arbitrary picker text.
-The user selected preset metadata in the Fileclass schema note itself, not Arbor settings or a separate preset database.
-Keep Arbor's presentation metadata namespaced and separate from Fileclass's field declarations.
-Exact keys, metadata lookup, shared definitions across types, and editing controls still need design and verification.
-Do not automatically add or rewrite preset metadata in existing schemas.
+
+Destination eligibility is specific to each relationship, not a universal note-picker filter.
+For example, `written_by` can allow Person, while `supports` can allow Claim and Conclusion.
+Filter existing destinations and offered creation types using that relationship's configured eligibility.
+Recheck destination membership before writing; a recognised allowed type suffices even when the destination has other types.
+The mechanism for expressing and enforcing these restrictions in Fileclass remains unresolved.
+Do not treat the examples as permission to install a type catalogue or silently extend Fileclass.
 
 ### Source associations and write safety
 
@@ -120,7 +126,9 @@ This is bundle inspection, not a native-host or multiple-type runtime test.
 - Consequently, putting Book first does not guarantee its conflicting field definitions win over Clipping.
 - Public inspection exposes resolved classes, schemas, field owners, values, and note-specific file candidates.
 - Public `setValue` validates field value shape, but File/MultiFile validation does not enforce candidate membership or target class.
+- File/MultiFile options select a Base and view through `baseFile` and `viewName`; the inspected candidate path has no direct allowed-Fileclass list.
 - File candidates may fall back to all files when a configured Base is unavailable or fails.
+- A Base can select existing candidates, but its arbitrary filter does not itself declare which Fileclass types creation should offer.
 - There is no public primary-class setter or binding-write method in this inspected API.
 
 The conservative primary-type rule above is approved; its binding-write and conflict-comparison mechanics still need implementation and tests.
@@ -130,7 +138,8 @@ Do not treat a candidate list as proof that destination-type constraints are enf
 ### Remaining interaction decisions and proof
 
 - Verify multiple-type binding, primary presentation, field conflicts, and Fileclass's destination-choice guarantees.
-- Select preset storage and a compact editing interface without duplicating Fileclass configuration.
+- Establish Fileclass-owned destination eligibility for both existing-note selection and typed creation, without Arbor presets.
+- Select a compact editing interface without duplicating Fileclass configuration.
 - Define required-field completion after classification and destination creation.
 - Define single-link replacement versus multi-link append/removal, preserving unrelated values.
 - Define pill placement for multi-paragraph and overlapping passages, focus behavior, and source-mode presentation.
