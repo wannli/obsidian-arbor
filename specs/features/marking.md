@@ -91,7 +91,10 @@ They do not define new field kinds, change schema validation, or limit access to
 **Other relationships…** includes applicable relationship fields from all of the note's recognised Fileclass types.
 **Other fields…** exposes additional supported schema fields.
 Adding a new relationship definition goes through Fileclass rather than silently creating a property from arbitrary picker text.
-Shared definitions across types and the preset configuration format still need investigation and design.
+The user selected preset metadata in the Fileclass schema note itself, not Arbor settings or a separate preset database.
+Keep Arbor's presentation metadata namespaced and separate from Fileclass's field declarations.
+Exact keys, metadata lookup, shared definitions across types, and editing controls still need design and verification.
+Do not automatically add or rewrite preset metadata in existing schemas.
 
 ### Source associations and write safety
 
