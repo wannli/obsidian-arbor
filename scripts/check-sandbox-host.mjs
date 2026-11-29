@@ -11,6 +11,20 @@ assert.ok(
   'Only --occupied is accepted; the sandbox target cannot be overridden',
 );
 const occupiedOnly = args[0] === '--occupied';
+const schemaNames = [
+  'article',
+  'feed',
+  'clipping',
+  'person',
+  'entity',
+  'location',
+  'topic',
+  'claim',
+  'ground',
+  'warrant',
+  'backing',
+  'question',
+];
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const safe = (url) => assertSandboxPath(repository, fileURLToPath(url));
 const root = new URL('../.sandbox/', import.meta.url);
@@ -101,7 +115,7 @@ try {
     '.obsidian/community-plugins.json',
     '.obsidian/plugins/arbor/main.js',
     '.obsidian/plugins/arbor/manifest.json',
-    ...(occupiedOnly ? ['Classes/article.md', 'Classes/feed.md', 'Classes/clipping.md'] : []),
+    ...(occupiedOnly ? schemaNames.map((name) => `Classes/${name}.md`) : []),
   ];
   const before = Object.fromEntries(
     await Promise.all(protectedPaths.map(async (path) => [path, await digest(path)])),
@@ -133,12 +147,12 @@ try {
   const firstOutcome = occupiedOnly
     ? /occupied path left untouched/gu
     : /Created and recognised by Fileclass/gu;
-  assert.equal((first.match(firstOutcome) || []).length, 3, first);
+  assert.equal((first.match(firstOutcome) || []).length, schemaNames.length, first);
   const recognition = JSON.parse(
     await evaluate(`(async () => {
     const api = app.plugins.plugins.fileclass.api;
     return JSON.stringify({classes: await api.listFileClasses(),
-      schemas: await Promise.all(['article','feed','clipping'].map(name => api.getSchema(name))),
+      schemas: await Promise.all(${JSON.stringify(schemaNames)}.map(name => api.getSchema(name))),
       bindings: await Promise.all(['Example article.md','Example feed.md','Example clipping.md'].map(path => api.explain(path)))});
   })()`),
   );
@@ -148,6 +162,7 @@ try {
       ['article', 10],
       ['feed', 6],
       ['clipping', 1],
+      ...schemaNames.slice(3).map((name) => [name, 0]),
     ],
   );
   assert.deepEqual(
@@ -162,12 +177,7 @@ try {
   };
   await screenshot(occupiedOnly ? 'schemas-occupied-desktop.png' : 'schemas-created-desktop.png');
   const schemaHashes = Object.fromEntries(
-    await Promise.all(
-      ['article', 'feed', 'clipping'].map(async (name) => [
-        name,
-        await digest(`Classes/${name}.md`),
-      ]),
-    ),
+    await Promise.all(schemaNames.map(async (name) => [name, await digest(`Classes/${name}.md`)])),
   );
   await evaluate(`(async () => {
     await app.plugins.unloadPlugin('arbor');
@@ -177,7 +187,11 @@ try {
     await app.plugins.loadPlugin('arbor');
   })()`);
   const repeated = await evaluate(runCommand);
-  assert.equal((repeated.match(/occupied path left untouched/gu) || []).length, 3, repeated);
+  assert.equal(
+    (repeated.match(/occupied path left untouched/gu) || []).length,
+    schemaNames.length,
+    repeated,
+  );
   for (const [name, hash] of Object.entries(schemaHashes))
     assert.equal(await digest(`Classes/${name}.md`), hash);
   await call('Emulation.setDeviceMetricsOverride', {
@@ -233,7 +247,7 @@ try {
   );
   assert.equal(
     (settingsResult.match(/occupied path left untouched/gu) || []).length,
-    3,
+    schemaNames.length,
     settingsResult,
   );
   await evaluate(closeResults, settingsSession);
