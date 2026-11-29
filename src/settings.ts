@@ -92,6 +92,10 @@ export class ArborSettings extends PluginSettingTab {
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons work in both reading and editing modes on each article. Save URL to Inbox and the external-link context menu save automatically named articles, then attempt extraction online. Empty pending articles are also extracted when opened; Extract current article starts the same operation explicitly. Existing URL matches stay unchanged. Native reading saves text-anchor bookmarks and a dog-ear return pointer. Use Return to dog-ear to resume, or obsidian://arbor?vault=VAULT&view=dog-ear with the vault name URL-encoded. Keep clipping saves a supported single-paragraph selection from reading mode or the editor as an independent typed note. Feed expiry/deletion and link-or-create are not implemented yet.' });
+    const documentation = containerEl.createEl('p');
+    documentation.createEl('a', {
+      text: 'Supported workflows and verification limits',
+      attr: { href: 'https://github.com/wannli/obsidian-arbor#readme' },
+    });
   }
 }

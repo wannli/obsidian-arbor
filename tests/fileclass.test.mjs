@@ -339,6 +339,33 @@ test('feed add refuses duplicate YAML and unreadable known members instead of cr
   }
 });
 
+test('refresh validates all known subscriptions before fetching or creating any articles', async () => {
+  for (const content of [
+    '---\nkind: feed\nurl: https://example.org/feed\nurl: https://example.org/other\nenabled: true\n---\n',
+    '---\nkind: feed\nurl: https://example.org/feed\nenabled: false\nenabled: true\n---\n',
+    '---\nkind: feed\nurl: [unterminated\n---\n',
+    'frontmatter disappeared while this note is still a known subscription',
+  ]) {
+    let fetched = 0;
+    const f = feedFixture(async () => { fetched++; throw new Error('must not fetch'); });
+    const valid = new TFile('Valid.md', '---\nkind: feed\nurl: https://example.org/feed\nenabled: true\n---\n');
+    const ambiguous = new TFile('Ambiguous.md', content);
+    f.files.set(valid.path, valid);
+    f.files.set(ambiguous.path, ambiguous);
+    // Put the valid subscription first: discovery must finish before any fetch.
+    f.plugin.api.listNotes = async role => role === 'feed'
+      ? [{ path: valid.path, values: {} }, { path: ambiguous.path, values: {} }] : [];
+    await assert.rejects(f.host.refresh(), /YAML|inspected safely/);
+    assert.equal(fetched, 0);
+    assert.equal(f.creates(), 0);
+    assert.equal(ambiguous.content, content);
+    // A failed discovery releases the shared operation lock without a retry/write.
+    f.files.delete(ambiguous.path);
+    f.plugin.api.listNotes = async () => [];
+    assert.equal((await f.host.refresh()).imported, 0);
+  }
+});
+
 test('feed refresh does not create articles when an existing article has ambiguous URL YAML', async t => {
   const { JSDOM } = await import('jsdom');
   const previousParser = globalThis.DOMParser;

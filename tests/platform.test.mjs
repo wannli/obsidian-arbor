@@ -7,6 +7,7 @@ import { articleIdentityUrl, normalizeHttpUrl, tryHttpUrl } from '../src/platfor
 import { delay, withTimeout, SerialQueue, errorMessage } from '../src/platform/async.ts';
 import { assertContentSize, assertBoundedTree, MAX_CONTENT_BYTES, MAX_DOM_DEPTH } from '../src/platform/limits.ts';
 import { guardedNoteStore } from '../src/platform/note/guarded-store.ts';
+import { lineOffset } from '../src/platform/note/offsets.ts';
 
 test('frontmatter splits BOM/CRLF and preserves exact body bytes', () => {
   const bytes = '\uFEFF---\r\nkind: article\r\nurl: https://example.test\r\n---\r\n\r\nBody\r\n';
@@ -21,6 +22,9 @@ test('frontmatter supports missing and empty mappings but rejects malformed and 
   assert.deepEqual(frontmatterProperties('Body'), {});
   assert.deepEqual(frontmatterProperties('---\n---\nBody'), {});
   assert.deepEqual(frontmatterProperties('---\n\n---\n'), {});
+  assert.deepEqual(frontmatterProperties('---\n# only a comment\n---\n'), {});
+  assert.throws(() => frontmatterProperties('---\nurl: https://example.test'), /Unterminated YAML/);
+  assert.equal(tryFrontmatterProperties('---\nurl: https://example.test'), null);
   for (const yaml of ['url: one\nurl: two', '[one, two]', 'hello', 'bad: [']) {
     const bytes = `---\n${yaml}\n---\nBody`;
     assert.throws(() => frontmatterProperties(bytes));
@@ -30,6 +34,16 @@ test('frontmatter supports missing and empty mappings but rejects malformed and 
   assert.deepEqual(frontmatterProperties(createFrontmatter({ kind: 'article', title: 'a: b' })), { kind: 'article', title: 'a: b' });
   assert.ok(reservedProperty('__proto__'));
   assert.equal(reservedProperty('title'), false);
+});
+
+test('source line offsets preserve CRLF and clamp beyond the last line', () => {
+  const bytes = 'first\r\nsecond\r\nlast';
+  assert.equal(lineOffset(bytes, 0), 0);
+  assert.equal(lineOffset(bytes, 1), 7);
+  assert.equal(lineOffset(bytes, 2), 15);
+  assert.equal(lineOffset(bytes, 3), bytes.length);
+  assert.equal(lineOffset('', 1), 0);
+  assert.throws(() => lineOffset(bytes, -1), /Invalid source line/);
 });
 
 test('article identity ignores only fragments; publisher links retain anchors', () => {

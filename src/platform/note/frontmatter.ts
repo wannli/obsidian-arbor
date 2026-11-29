@@ -19,9 +19,14 @@ export function splitFrontmatter(markdown: string): Frontmatter {
 /** Strict mutation/deduplication reads must not guess when YAML is ambiguous. */
 export function frontmatterProperties(markdown: string): Record<string, unknown> {
   const frontmatter = splitFrontmatter(markdown);
-  if (!frontmatter.exists || !frontmatter.yaml.trim()) return {};
+  if (!frontmatter.exists) {
+    if (/^\uFEFF?---\r?\n/u.test(markdown)) throw new Error('Unterminated YAML frontmatter.');
+    return {};
+  }
+  if (!frontmatter.yaml.trim()) return {};
   const parsed = parseDocument(frontmatter.yaml, { uniqueKeys: true });
   if (parsed.errors.length) throw new Error('Invalid or duplicate YAML properties.');
+  if (parsed.contents === null) return {};
   const value: unknown = parsed.toJS();
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(value))) {
