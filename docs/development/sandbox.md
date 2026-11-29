@@ -9,7 +9,9 @@ status: initial-runtime-verification
 
 The `dev` branch in the main worktree is the source for the local sandbox vault and installed plugins.
 It integrates schema loading, native reading controls, queues, URL capture, explicit create-and-extract, and feed subscriptions/refresh.
-The recorded schema-host evidence below covers the original slice, not every integrated feature. Marking and automatic schema installation remain unimplemented.
+The recorded schema-host evidence below covers the original three schemas, not every integrated feature or the expanded twelve-schema bundle.
+Keep clipping and derived highlights have later native checks in the marking spec. Automatic schema installation is intentionally absent.
+The typed-note interface on `feat/link-or-create` still awaits coordinated integration into main-worktree `dev` and native verification.
 
 The plugin ID is `arbor`; its command is **Arbor: Load supplied Fileclass schemas**.
 The same action is available in native **Settings → Arbor → Load Fileclass schemas → Load**.
@@ -114,6 +116,25 @@ It waits for native focus and handles Settings popouts instead of assuming every
 A temporary identity marker binds a Settings target to the verified sandbox app before its UI is inspected; window titles alone are not trusted.
 The reports distinguish fresh creation from occupied-only repeats. Occupied checks also retain and compare the exact tested Arbor artifact hashes.
 Do not expose the debugger over the tailnet or leave it running as a service: it grants control over the test app.
+
+## Typed-note native check: prepared, not run
+
+After authorised integration into `dev` in the main worktree, run `npm run check`, `npm run sandbox:update`, and reload Arbor in this synthetic app.
+Explicitly load the twelve supplied schemas; occupied paths remain untouched, so inspect any pre-existing definitions rather than replacing them.
+
+`npm run test:typed-notes:host` exercises the native command and modals, same-note classification, an existing alias destination,
+a saved relationship omitted from the action preset, Other fields, explicit typed creation, reading/Live Preview/source pills,
+narrow desktop wrapping, existing-destination bytes, and unload/reload cleanup.
+It refuses another vault through the shared ownership/identity checks and checks fixture identities before cleanup.
+It adds only uniquely named synthetic notes and one temporary schema, deleting those fixtures afterward without changing Fileclass settings.
+The bounded scenario requires no configured global-primary class and does not install or extend Fileclass.
+A successful future report records the installed Arbor artifact hash at `.sandbox/evidence/native-reading/typed-notes-host.json`.
+
+The script is syntax-tested but has **not been run natively for this feature branch**.
+It neither builds nor installs anything. Do not interpret its existence or automated syntax check as a native pass.
+The general schema-host script now expects all twelve schemas; its historical reports below still cover three.
+Physical touch/keyboard focus, required-field native forms, configured Base fallback detection, mover timing, popouts, Sync and real devices need separate proof.
+The pinned API cannot certify a Base/view filter's success; Arbor discloses that limitation before relationship choices.
 
 ## Recorded evidence and limits
 

@@ -1,7 +1,7 @@
 ---
 created: 2026-11-24
 updated: 2026-11-29
-status: consolidated-draft
+status: implemented-awaiting-native-proof
 ---
 
 # Marking and typed-note creation
@@ -30,7 +30,8 @@ Clipping capture leaves selected words intact; a native paragraph reference may 
 
 The 2026-11-29 discussion selected separate **Keep clipping** and **Link or create note…** actions.
 Quick clipping must not require an intermediate Mark menu.
-The following behavior is agreed direction, not an implemented interface.
+This interface is implemented on `feat/link-or-create`, reconciled with `dev` at `6c231d0`.
+Automated checks exercise production adapters and real CodeMirror widgets. Native installation and device proof remain outstanding.
 
 ### Classify the captured note
 
@@ -42,12 +43,14 @@ The user approved a conservative initial classification rule: place the semantic
 Before writing, reject classification when participating schemas define conflicting fields at the same name and path.
 Explain the conflicting fields instead of silently choosing a definition or changing validation.
 Inspect configured global membership as well; do not claim primary presentation when Fileclass resolves another class first.
-Equivalent shared fields need a precise comparison and tests; their mere presence in both schemas is not automatically a conflict.
+Equivalent shared fields compare type and options at the same name/path, ignoring generated field IDs.
+Object-key order is irrelevant; array order and option values remain significant. Missing options and an empty options object are equivalent.
 Binding order and saved Fileclass recognition must be verified before reporting successful classification.
 
 The captured note remains editable as ordinary Markdown.
 Choosing an existing destination does not authorize quotation insertion, origin replacement, or merging.
-How several captured passages attach to an existing semantic note remains open.
+Several source-side passage references may point to the same existing note without changing its origin, quotation, or body.
+This is not note merging, quotation insertion, or multi-origin replacement.
 
 ### Edit relationships in context
 
@@ -79,15 +82,30 @@ Choosing an existing destination changes only the relationship owner's field, no
 Do not write inverse properties automatically.
 Incoming relationships may be derived without duplicating stored connections.
 
-### Schema-driven relationships without Arbor presets
+### Schema-driven relationships with one flat action preset
 
 Keep a consistent, configurable relationship vocabulary that can grow through use.
 Fileclass owns field declarations, field kinds, destination choices, and validation where supported.
 Arbor must not introduce a competing schema engine or an independent relationship database.
 
-The user subsequently deferred Arbor presets, replacing the earlier schema-note preset-storage direction for this slice.
-Do not add `arbor_*` properties, preset settings, or a separate relationship presentation configuration.
-Obsidian's native Properties editor cannot edit nested YAML structures; storing valid YAML alone does not satisfy native configurability.
+The user reopened presets after the initial no-presets decision and approved exactly one flat schema-note list:
+
+```yaml
+arbor_relationships:
+  - supports
+  - opposes
+  - similar_to
+```
+
+Edit this ordinary list in Obsidian Properties on the participating Fileclass schema notes.
+It foregrounds and orders actions only. It does not declare fields or restrict validation or destinations.
+Names must refer to supported, declared File/MultiFile fields. Unknown names cannot create properties.
+Lists from recognised classes are combined in Fileclass order, without repeated names.
+An absent or empty list uses all supported fields in resolved order.
+Other declared relationships remain accessible through **Other relationships…**.
+Every saved relationship is displayed, including those absent from this list.
+There is no visibility whitelist, hiding control, or `arbor_visible_relationships` property.
+The nine minimal supplied semantic schemas do not invent relationship fields or presets.
 
 **Add relationship…** lists supported link fields from the note's recognised Fileclass types.
 Use Fileclass's resolved field order and derive labels from field names, such as `written_by` becoming Written by.
@@ -106,14 +124,20 @@ The user explicitly rejected a Fileclass extension after reviewing the proposed 
 The isolated `feat/relationship-target-types` policy work is parked, not an Arbor dependency or a selected schema option.
 Do not add `allowedFileClasses`, extend Fileclass, or introduce an Arbor-owned substitute schema engine for this slice.
 The earlier strict destination-type proposal is superseded by existing Fileclass filtering and explicit creation-type selection.
-Failure/fallback detection for configured filters still needs verification; do not present an unverified fallback as successful filtering.
+Public v1 `fileCandidates` returns no success/fallback status. Arbor cannot certify arbitrary Base filtering from that list.
+Before opening a relationship picker, Arbor explains the configured Base/view and possible all-files fallback.
+The user must acknowledge this limitation and check the destination. Unconfigured fields are identified as unrestricted.
+Explicitly created destinations are not claimed to match a configured Base. No target-membership enforcement is claimed.
 
 ### Source associations and write safety
 
 The user selected ordinary source-side Markdown references rather than a separate association-record store.
 This applies to passage associations that need a durable source-to-destination reference.
 It does not replace the existing clipping quotation/origin contract or authorize rewriting source text during classification.
-Exact selection anchoring and citation syntax remain open; a paragraph ID alone cannot identify a partial-paragraph passage.
+A uniquely anchored first paragraph plus an ordinary footnote quotation snapshot identifies the passage.
+The citation marker occupies its own paragraph after the passage; selected prose is never replaced.
+Repeated partial matches, duplicate IDs, changed snapshots, and unsupported selections are refused rather than guessed.
+The current supported selections and citation syntax are specified below.
 
 Rendered pills are presentation, not a new persistent annotation entity.
 Keep relationships in destination-note YAML and preserve existing source and destination writing.
@@ -137,21 +161,70 @@ This is bundle inspection, not a native-host or multiple-type runtime test.
 - A Base can select existing candidates, but its arbitrary filter does not itself declare which Fileclass types creation should offer.
 - There is no public primary-class setter or binding-write method in this inspected API.
 
-The conservative primary-type rule above is approved; its binding-write and conflict-comparison mechanics still need implementation and tests.
-Degraded destination-candidate behavior still needs an explicit interaction contract.
-Do not treat a candidate list as proof that destination-type constraints are enforced.
+The conservative primary-type rule and conflict checks are implemented and tested against synthetic adapters.
+Classification keeps other explicit bindings and clipping membership, placing the semantic binding first.
+A different configured global baseline blocks classification when it would be prepended by Fileclass.
+Arbor never changes that global setting or silently materialises an implicit binding.
+Success requires saved binding readback and Fileclass's actual first resolved class, including after required completion.
+A previously resolved clipping origin is rechecked after classification; broken relocation is reported without rollback.
+These checks are not native-host primary-icon or mover evidence.
 
-### Remaining interaction decisions and proof
+### Implemented interface
 
-- Verify multiple-type binding, primary presentation, field conflicts, and Fileclass's destination-choice guarantees.
-- Verify existing Fileclass candidate filtering and explicit typed creation, without Arbor presets or a Fileclass extension.
-- Select a compact editing interface without duplicating Fileclass configuration.
-- Define required-field completion after classification and destination creation.
-- Define single-link replacement versus multi-link append/removal, preserving unrelated values.
-- Define pill placement for multi-paragraph and overlapping passages, focus behavior, and source-mode presentation.
-- Preserve passage matching after a captured note gains a semantic type while retaining clipping membership.
-- Test relationship ownership, external property edits, moves, broken links, dependency changes, and uncertain writes.
-- Verify reading mode, Live Preview, source editing, narrow panes, and keyboard/touch behavior in the authorised synthetic environment.
+- **Keep clipping** remains a separate quick command, header action, and editor-menu action.
+- **Link or create note…** is available through the same three surfaces in reading mode and the editor.
+- A native searchable picker shows recognised types, names, paths, and aliases. **Create new typed note…** is always explicit, including after no matches.
+- Creation asks for type and name, uses Obsidian's new-note folder, and refuses occupied paths. It never merges same-name files.
+- Arbor's existing create-only mechanism works on the pinned Fileclass public v1 API. It does not require API 1.2 `createNote` or `noteDestinations`.
+- No template or schema defaults are inferred. The created note contains its binding; non-clipping creation does not add quotation or origin.
+- Missing required fields are completed after saving. Closing retains the note and saved values, with an incomplete result.
+- The source-link toggle starts from **Settings → Arbor → Link passages by default**, initially enabled. It can be changed for each operation.
+- Optional source linking follows destination verification and required completion, including incomplete completion when the linking form remains open. Closing the parent form prevents that later step.
+- Native-theme pills appear after the final paragraph of each complete passage. Overlapping notes keep separate pills; relationship groups remain inside their owner's group.
+- Pill links open the saved note. **Edit…** opens a compact native form with classification, foreground/other relationships, removal, and **Other fields…**.
+- Single occupied File fields require an explicit **Replace link** confirmation. MultiFile append/removal preserves other saved strings. No inverse writes occur.
+- Other fields use Fileclass choices, validation and setters. Nested, ambiguous name-only fields and unsupported kinds direct the user to Fileclass instead.
+- Reading-position text excludes generated pills. Ordinary editor caret clicks, source hyperlinks, selection guards, highlights and dog-ear behavior remain separate.
+
+### Source-reference format and limits
+
+For example, linking a partial passage to an existing note can add:
+
+```markdown
+Before selected words after. ^arbor-example
+
+[^arbor-reference]
+
+[^arbor-reference]: [[Existing note]] ([passage](#^arbor-example))
+
+    > selected words
+```
+
+The native destination link follows Obsidian's link preference; the example uses wikilinks.
+The first paragraph's unique ID is reused when present. Multi-paragraph quotation snapshots preserve paragraph boundaries.
+The source is compared against the selection snapshot before writing. Dirty buffers and identity changes block the write.
+Apart from the precise anchor, citation and appended footnote definition, original source bytes remain intact.
+Classification alone never writes this source reference.
+Native footnote metadata locates candidate source files; exact saved definitions and quotations determine matches.
+Fenced/nested lookalikes and duplicate definitions are not associations. No fallback text search repairs ambiguity.
+The supported prose/formatting limits are the same as clipping capture below, including CRLF offsets.
+Selections spanning rendered pills ignore generated labels; a selection starting or ending inside a pill is unsupported.
+Lists, tables, quotations, embeds, native/reference links inside selected prose, HTML, math and other unsupported syntax remain outside this slice.
+Editing a citation's shape can stop its derived presentation without changing the destination.
+
+### Verification and remaining native proof
+
+`npm run check` covers shared operations, saved files, existing-note immutability, classification conflicts, required completion/cancellation,
+single/list relationships, presets without display filtering, stale selections/indexes, dirty buffers, moves, uncertainty, DOM pills, real CM6 widgets and unload.
+Adapter and DOM tests do not establish Obsidian metadata timing, native layout, Fileclass icons or real device behavior.
+
+`npm run test:typed-notes:host` is an authored, bounded synthetic native-host check, not a recorded pass.
+It requires this branch to be integrated into main-worktree `dev`, rebuilt with `sandbox:update`, and explicitly schema-loaded first.
+It exercises native linking/creation controls, same-note classification, non-preset saved relations, field editing, pills in both editor modes,
+narrow desktop geometry, existing-note preservation and unload/reload. Its report goes to `.sandbox/evidence/native-reading/typed-notes-host.json`.
+Do not run it against a personal vault or silently update Fileclass.
+Native filtering/fallback timing, real required-field forms, physical keyboard/touch focus, popouts, Automatic Note Mover,
+Sync/concurrent writers, and physical iPad/iPhone/Boox remain unverified. No cross-device transaction or uniqueness guarantee is made.
 
 ## Shared creation flow
 
@@ -162,7 +235,7 @@ Do not treat a candidate list as proof that destination-type constraints are enf
 5. Ask for missing required values in a compact form, using Fileclass's note-specific choices and validated writes.
 6. Verify saved field results and report complete or incomplete creation truthfully.
 
-Optional source linking is a separate operation with its own outcome; its placement relative to required-field completion still needs a precise interaction contract.
+Optional source linking is a separate operation after destination verification and required-field completion; its own failure cannot delete the destination.
 
 Arbor loads its supplied Fileclass schemas and uses Fileclass as the sole type authority.
 Schema loading is deliberately simple; no reconciliation wizard, merge previews, compatibility framework, or upgrade-management system is included.
@@ -177,15 +250,16 @@ Cancelling type/name selection before creation saves no destination note.
 Required-field completion happens after creation. Closing that form retains the note and any saved values; it is not rollback.
 Do not invent an `incomplete` property or delete the note to simulate cancellation.
 If cancellation or failure occurs after a source or destination write, preserve the successful writes and explain the partial result.
-Source anchoring and retention ordering still need to be specified; no cross-file atomicity is promised.
+Keep clipping anchors and verifies the source, preserves its existing retention effect, then creates the destination.
+Link or create verifies its destination first, then optionally writes the source reference. No cross-file atomicity is promised.
 A source-link failure must not delete the saved destination or cause a blind duplicate on retry.
 No cross-device uniqueness guarantee is assumed.
 
-## Proposed verification
+## Verification targets
 
-Primary candidate seam: a public marking operation accepting source/selection context and a typed-note provider, returning verified file and phase outcomes.
-The reader and native editor should call the same operation rather than duplicate creation logic.
-Concrete interfaces are not approved yet.
+Both reading and editor entry points use the shared marking operations and Fileclass provider in `src/marking/`.
+`keepClipping`, `createTypedNote`, and `typedNoteService` keep create, classify, relationship and source-write outcomes separate.
+They reuse the shared guarded note store, strict frontmatter parser and pinned Fileclass sessions.
 
 Acceptance examples:
 
@@ -261,7 +335,8 @@ Moves retain file identity. A broken relative origin after a destination move pr
 
 Repeat attempts for the same paragraph/quotation are blocked within the current plugin session, including uncertain attempts.
 This is not durable deduplication or a cross-device uniqueness guarantee.
-There is no vault-wide clipping scan, quotation synchronization, optional source-link insertion, or link-or-create picker.
+That initial clipping stage did not include optional source links or a link-or-create picker.
+The current interface above adds them without quotation synchronization or a separate association store.
 
 ### Verification and remaining proof
 

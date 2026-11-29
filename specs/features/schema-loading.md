@@ -96,6 +96,8 @@ Use only a repository-owned synthetic fixture environment.
 - Loading changes only the supplied schema files; it does not install mover rules or enable unrelated Fileclass automation.
 
 Automated checks cover all twelve definitions, including create-only loading and partial failures.
+The expanded bundle also passed the pure parser/value checker against unchanged Fileclass 0.2.15 source at `9a1d7a981bdf409f31724476c65413703a5ad13e`: twelve schemas, 113 assertions.
+That source-only check used a disposable fixture, not installed plugins, dependency upgrades or a live vault.
 Native desktop evidence covers only the original three definitions; the expanded bundle needs integration into `dev` and native verification.
 The automated and native desktop checks for the original initial slice passed; the [sandbox record](../../docs/development/sandbox.md) distinguishes source, filesystem-adapter, and actual-host evidence.
 This does not establish mobile, physical e-ink, external-writer race, Automatic Note Mover, or personal-vault behavior.

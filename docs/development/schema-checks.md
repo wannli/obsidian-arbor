@@ -69,6 +69,16 @@ The 68 assertions check:
 - False Boolean values, list-valued links/URLs, and existing publication strings are accepted.
 - A plain Input field does not validate HTTP(S): the feed operation still owns URL validation.
 
+## Expanded semantic bundle: source-only result
+
+The later `feat/link-or-create` bundle includes the original three plus nine minimal semantic classes with `fields: []`.
+The compatibility checker was rerun against unchanged Fileclass **0.2.15** source at the exact revision above:
+**12 schemas parsed, 113 assertions passed**.
+The source came from that immutable local Git object into a disposable `.sandbox/tests/` fixture, removed afterward.
+Fileclass's checked-out worktree and installed artifacts were untouched; no extension branch or upgraded dependency was used.
+This establishes source-format/value compatibility only, not native loading of the expanded bundle.
+See the [loading spec](../../specs/features/schema-loading.md) for the current create-only behavior and native-proof boundary.
+
 ## Recorded results and limits
 
 On 2026-11-24, Node **v26.13.1**, npm **11.20.0**, YAML **2.9.1**:

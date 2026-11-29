@@ -5,7 +5,7 @@ status: agreed-schema-bundle
 
 # Small initial supplied-schema bundle
 
-Wannes approved these declarations for the three initial behavior-role schemas.
+Wannes approved these declarations for the three original behavior-role schemas and later approved nine minimal semantic schemas for explicit typed creation.
 The supplied files are generated in `schemas/` and installed only into the authorised repository-owned synthetic vault for [native-host checks](../development/sandbox.md), not a personal vault.
 The [loading spec](../../specs/features/schema-loading.md) owns loading; the [vision](../../specs/vision.md) owns agreed direction.
 
@@ -56,7 +56,9 @@ Unknown existing YAML remains preserved by operations; this is not an allowlist 
 
 ## Scope limits
 
-No initial Person/Entity catalogue is included: shared creation can use such Fileclasses when present without defining their meaning here.
+The expanded bundle adds lowercase `person`, `entity`, `location`, `topic`, `claim`, `ground`, `warrant`, `backing`, and `question`.
+Each declares `fields: []`: no invented meanings, relationship fields, requiredness, defaults, inheritance, or presets.
+Other configured Fileclasses remain available for explicit creation; this bundle is not a closed ontology.
 No inheritance hierarchy, icons, automatic class bindings, destination rules, templates, computed fields, or generated Bases are needed for this bundle.
 Existing Reader data is not migrated by loading these definitions.
 
@@ -66,6 +68,9 @@ Existing Reader data is not migrated by loading these definitions.
 - [feed](../../schemas/feed.md)
 - [clipping](../../schemas/clipping.md)
 
-The bundle has nine executable declaration tests and was checked against pinned Fileclass source with 68 assertions.
-See [schema verification](../development/schema-checks.md) for the original source-format checks and the [sandbox guide](../development/sandbox.md) for later loader/runtime evidence and limits.
+The nine new assets are also under `schemas/`, with the exact lowercase names above.
+Bundle, create-only loader and source-format compatibility checks cover all twelve schemas.
+The original three had nine declaration tests and 68 pinned-source assertions; that historical result is not native evidence for the expanded bundle.
+See [schema verification](../development/schema-checks.md) for those original checks and the [loading spec](../../specs/features/schema-loading.md) for expanded synthetic coverage.
+Native installation of all twelve awaits coordinated main-worktree `dev` integration and explicit loading; see the [sandbox guide](../development/sandbox.md).
 This does not change preserved capture/feed/navigation behavior or approve migration of existing notes.
