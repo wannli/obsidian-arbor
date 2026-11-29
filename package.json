@@ -20,7 +20,6 @@
     "test:clipping-capture:host": "node scripts/check-clipping-capture-host.mjs",
     "test:article-ui:host": "node scripts/check-article-ui-host.mjs",
     "test:extraction:host": "node scripts/check-pending-extraction-host.mjs",
-    "proof:native-reading": "node experiments/native-reading/run.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
