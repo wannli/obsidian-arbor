@@ -56,6 +56,18 @@ test('settings load trims known names without inventing values from invalid save
   assert.equal(f.saved().unrelated, true);
 });
 
+test('retired source-link preferences are inert and are not automatically deleted from saved configuration', async () => {
+  const f = fixture({ linkPassageByDefault: true, unrelated: 'keep' });
+  await f.settings.load();
+  assert.equal('linkPassageByDefault' in f.settings, false);
+  await f.settings.setClippingClass('clipping');
+  assert.deepEqual(f.saved(), {
+    linkPassageByDefault: true,
+    unrelated: 'keep',
+    clippingClass: 'clipping',
+  });
+});
+
 test('concurrent settings writes merge unrelated data and preserve side-effect ordering', async () => {
   const f = fixture({ unrelated: { keep: true } });
   await Promise.all([

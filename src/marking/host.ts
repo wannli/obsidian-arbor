@@ -22,7 +22,6 @@ export function registerClipping(
   articleClass: () => string,
   retain: (file: TFile) => Promise<void>,
   signal: AbortSignal,
-  linking?: { open(source: TFile, selection: ClippingSelection, guard: () => void): void },
 ): void {
   const sections = new Set<Section>();
   const controls = new Map<MarkdownView, HTMLElement[]>();
@@ -108,21 +107,6 @@ export function registerClipping(
       busy = false;
     }
   };
-  const link = (view: MarkdownView, selection = collect(view)) => {
-    const source = view.file;
-    if (!source || !linking || signal.aborted) return;
-    linking.open(source, selection, () => {
-      if (
-        signal.aborted ||
-        view.file !== source ||
-        plugin.app.vault.getFileByPath(source.path) !== source ||
-        (view.getMode() === 'source' && view.editor.getValue() !== selection.snapshot)
-      )
-        throw new Error(
-          'The source selection or buffer changed. Any created destination was kept. Select again.',
-        );
-    });
-  };
   const capture = (view: MarkdownView) => {
     try {
       const selection = collect(view);
@@ -147,20 +131,6 @@ export function registerClipping(
       else notify('Open a Markdown note and select a passage first.');
     },
   });
-  if (linking)
-    plugin.addCommand({
-      id: 'link-or-create-note',
-      name: 'Link or create note…',
-      callback: () => {
-        const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-        try {
-          if (view) link(view);
-          else notify('Open a Markdown note and select a passage first.');
-        } catch (error) {
-          notify(errorMessage(error));
-        }
-      },
-    });
   plugin.registerEvent(
     plugin.app.workspace.on('editor-menu', (menu, _editor, info) => {
       if (!(info instanceof MarkdownView) || info.getMode() !== 'source') return;
@@ -178,13 +148,6 @@ export function registerClipping(
             void run(info, selection);
           }),
       );
-      if (linking)
-        menu.addItem((item) =>
-          item
-            .setTitle('Link or create note…')
-            .setIcon('link')
-            .onClick(() => link(info, selection)),
-        );
     }),
   );
   const refresh = () => {
@@ -197,17 +160,6 @@ export function registerClipping(
         const action = view.addAction('scissors', 'Keep clipping', () => capture(view));
         plugin.registerDomEvent(action, 'mousedown', (event) => event.preventDefault());
         const actions = [action];
-        if (linking) {
-          const linkAction = view.addAction('link', 'Link or create note…', () => {
-            try {
-              link(view);
-            } catch (error) {
-              notify(errorMessage(error));
-            }
-          });
-          plugin.registerDomEvent(linkAction, 'mousedown', (event) => event.preventDefault());
-          actions.push(linkAction);
-        }
         controls.set(view, actions);
       }
     });

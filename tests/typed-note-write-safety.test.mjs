@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixture } from './helpers/typed-note-fixture.mjs';
-import { editorClipping } from '../src/marking/selection.ts';
 
 const setup = (t) => {
   const f = fixture();
@@ -9,18 +8,32 @@ const setup = (t) => {
   return f;
 };
 
-test('duplicate YAML and a destination that lost typed membership fail before source or classification writes', async (t) => {
+test('duplicate YAML and lost captured membership fail before enrichment writes', async (t) => {
   const f = setup(t),
     service = await f.service();
   f.clipping.content = f.clipping.content.replace('kind: clipping', 'kind: clipping\nkind: Book');
   await assert.rejects(service.classify(f.clipping, 'Book'), /Invalid or duplicate YAML/);
   assert.equal(f.writes.length, 0);
-  f.person.content = 'Untyped destination body.\n';
-  await assert.rejects(
-    service.linkPassage(f.source, f.person, editorClipping(f.source.content, 0, 6), () => {}),
-    /no longer recognised as a typed note/,
-  );
+  f.clipping.content = '---\nkind: person\n---\nRetained note body.\n';
+  await assert.rejects(service.assertCaptured(f.clipping), /no longer recognised as a clipping/);
   assert.equal(f.writes.length, 0);
+});
+
+test('membership lost during destination-path resolution blocks create before any destination write', async (t) => {
+  const f = setup(t),
+    service = await f.service(),
+    parent = f.app.fileManager.getNewFileParent,
+    before = f.files.size;
+  f.app.fileManager.getNewFileParent = (...args) => {
+    f.clipping.content = f.clipping.content.replace('kind: clipping', 'kind: person');
+    return parent(...args);
+  };
+  const result = await service.create(f.clipping, 'No orphan', 'person');
+  assert.equal(result.outcome, 'uncertain');
+  assert.match(result.message, /no longer recognised as a clipping/);
+  assert.equal(result.file, undefined);
+  assert.equal(f.files.size, before);
+  assert.equal(f.files.has('Notes/No orphan.md'), false);
 });
 
 test('classification keeps a moved note and reports an origin that no longer resolves instead of claiming complete provenance', async (t) => {

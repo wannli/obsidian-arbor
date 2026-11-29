@@ -7,9 +7,6 @@ import {
   relationshipValue,
   createTypedNote,
 } from '../src/marking/typed-notes.ts';
-import { editorClipping } from '../src/marking/selection.ts';
-import { addPassageReference, passageReferences } from '../src/marking/passage-references.ts';
-import { clippingHighlights } from '../src/marking/highlights/derive.ts';
 
 const field = (extra = {}) => ({
   id: 'one',
@@ -159,68 +156,4 @@ test('uncertain creation retains writes and attempted path without retry or roll
   assert.equal(f.files.size, 1);
   assert.equal(f.writes(), 1);
   assert.match(result.message, /Inspect Notes\/New.md/);
-});
-
-test('native passage references preserve original words, formatting, other source bytes and exact partial/multi-paragraph matching', () => {
-  for (const source of [
-    'Before **rich words** after.\n\nUnrelated ending.  \n',
-    'First tail.\n\nMiddle complete.\n\nLast head rest.\n',
-  ]) {
-    const multi = source.startsWith('First');
-    const selection = editorClipping(
-      source,
-      source.indexOf(multi ? 'tail' : '**rich'),
-      multi ? source.indexOf(' rest.') : source.indexOf(' after.'),
-    );
-    const saved = addPassageReference(selection, '[[Existing|Alias]]', 'arbor-reference');
-    assert.ok(
-      saved.includes(
-        multi ? 'First tail. ^arbor-reference' : 'Before **rich words** after. ^arbor-reference',
-      ),
-    );
-    if (!multi)
-      assert.ok(
-        saved.includes('Unrelated ending.  \n'),
-        'unrelated trailing whitespace is not rewritten',
-      );
-    const references = passageReferences(saved);
-    assert.equal(references.length, 1);
-    assert.equal(references[0].link, '[[Existing|Alias]]');
-    const ranges = clippingHighlights(
-      saved,
-      references.map((reference) => ({ ...reference, path: 'Existing.md' })),
-    );
-    assert.equal(ranges.length, multi ? 3 : 1);
-    assert.deepEqual(ranges.at(-1).pillPaths, ['Existing.md']);
-    if (multi) assert.deepEqual(ranges[0].pillPaths, []);
-    const changed = saved.replace(
-      multi ? 'Middle complete.' : 'Before **rich words**',
-      multi ? 'Middle changed.' : 'Before **different**',
-    );
-    assert.equal(
-      clippingHighlights(
-        changed,
-        references.map((reference) => ({ ...reference, path: 'Existing.md' })),
-      ).length,
-      0,
-    );
-  }
-});
-
-test('passage references refuse ambiguous partial matches and duplicate IDs instead of guessing', () => {
-  const source = 'words then words.\n';
-  assert.throws(
-    () => addPassageReference(editorClipping(source, 0, 5), '[[One]]', 'arbor-one'),
-    /uniquely/,
-  );
-  const duplicate = 'One. ^duplicate\n\nTwo. ^duplicate\n';
-  assert.throws(
-    () => addPassageReference(editorClipping(duplicate, 0, 4), '[[One]]', 'arbor-two'),
-    /ambiguous/,
-  );
-  assert.deepEqual(
-    passageReferences('[^arbor-one]: [[One]] ([passage](#^one))\n\n    > Words\n'),
-    [],
-    'definition alone is not a passage citation',
-  );
 });

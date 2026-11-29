@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixture, host, settle } from './helpers/typed-note-fixture.mjs';
-import { editorClipping } from '../src/marking/selection.ts';
 
 function setup(t) {
   const f = fixture();
@@ -29,13 +28,6 @@ const pick = (choice) => {
   picker.close();
   picker.onChooseSuggestion(choice);
 };
-async function openLink(f, defaultLink = true) {
-  await f.ui.link(f.source, editorClipping(f.source.content, 0, 6), () => {}, defaultLink);
-  const modal = latest();
-  await button('Find or create note…').click();
-  await settle();
-  return modal;
-}
 async function relationship(f, field, foreground = false) {
   const parent = latest(),
     setting = row(foreground ? 'Add relationship…' : 'Other relationships…');
@@ -50,76 +42,59 @@ async function relationship(f, field, foreground = false) {
   return parent;
 }
 
-test('link-or-create picker saves only the optional source reference; existing destination body/properties/origin stay unchanged', async (t) => {
+test('contextual enrichment requires a captured owner, not an arbitrary semantic destination', async (t) => {
   const f = setup(t),
     before = f.person.content;
-  const parent = await openLink(f);
-  assert.equal(
-    parent.selection.snapshot,
-    undefined,
-    'native modal selection is focus state, not the passage snapshot',
-  );
-  pick(latest().getSuggestions('Alias')[0]);
+  await f.ui.edit(f.person.path);
   await settle();
-  assert.equal(parent.didClose, true);
+  assert.equal(host.Modal.opened.length, 0);
+  assert.match(host.Notice.messages.at(-1), /Keep a clipping before contextual enrichment/);
   assert.equal(f.person.content, before);
-  assert.equal(f.writes.length, 1);
-  assert.match(f.source.content, /\[\^arbor-/);
-  assert.match(host.Notice.messages.at(-1), /Source reference saved.*Destination retained/);
-});
-
-test('source-link choice is explicit and can be disabled without changing the configured default or any file', async (t) => {
-  const f = setup(t);
-  await f.ui.link(
-    f.source,
-    editorClipping(f.source.content, 0, 6),
-    () => {
-      throw new Error('No source write requested');
-    },
-    true,
-  );
-  row('Link this passage in the source').change(false);
-  await button('Find or create note…').click();
-  await settle();
-  pick(latest().getSuggestions('Alias')[0]);
-  await settle();
   assert.equal(f.writes.length, 0);
-  assert.match(host.Notice.messages.at(-1), /No source reference was requested/);
 });
 
-test('explicit creation keeps its note when the later source write is blocked by a stale selection', async (t) => {
+test('named relationship context is visible before choosing or creating; cancellation writes nothing', async (t) => {
   const f = setup(t);
-  let stale = false;
-  await f.ui.link(
-    f.source,
-    editorClipping(f.source.content, 0, 6),
-    () => {
-      if (stale) throw new Error('Selection became stale');
-    },
-    true,
-  );
-  const parent = latest();
-  await button('Find or create note…').click();
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.ui.edit(f.clipping.path);
   await settle();
+  const before = f.source.content,
+    writes = f.writes.length;
+  assert.match(latest().contentEl.textContent, /Captured owner: Clip.md/);
+  await relationship(f, 'written_by', true);
+  assert.match(latest().placeholder, /Clip.*Written by/);
   pick('create');
-  const create = latest();
-  assert.equal(create.title, 'Create typed note');
-  assert.equal(
-    row('Fileclass').draft,
-    undefined,
-    'creation type is not inferred from search or candidates',
-  );
+  assert.equal(latest().title, 'Create relationship destination');
+  assert.match(latest().contentEl.textContent, /Clip.*Written by/);
+  latest().close();
+  assert.equal(f.writes.length, writes);
+  assert.equal(f.source.content, before);
+});
+
+test('created destinations survive a stale owner, without attaching passages or editing source', async (t) => {
+  const f = setup(t);
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  const parent = latest(),
+    source = f.source.content;
+  await relationship(f, 'written_by', true);
+  pick('create');
   row('Fileclass').change('person');
   row('Name').change('Explicit destination');
-  stale = true;
+  const create = f.app.vault.create;
+  f.app.vault.create = async (...args) => {
+    const saved = await create(...args);
+    f.move(f.clipping, 'Moved/Clip.md');
+    return saved;
+  };
   await button('Create note').click();
   await settle();
-  const saved = f.files.get('Notes/Explicit destination.md');
-  assert.ok(saved);
-  assert.deepEqual(f.props(saved), { kind: 'person' });
-  assert.match(parent.contentEl.textContent, /Selection became stale.*Destination.*kept/);
-  assert.equal(f.source.content, 'Before **rich words** after. ^passage\n');
-  assert.equal(f.writes.length, 1);
+  assert.ok(f.files.has('Notes/Explicit destination.md'));
+  assert.equal(f.props(f.clipping).written_by, undefined);
+  assert.equal(f.source.content, source);
+  assert.match(latest().contentEl.textContent, /owner moved|owner or destination moved/);
+  assert.equal(parent.didClose, undefined);
 });
 
 test('presets foreground ordered actions, all other declared relationships remain editable, and occupied single links require explicit replacement', async (t) => {
@@ -231,12 +206,13 @@ test('closing the contextual form during asynchronous candidate loading cannot o
     new Promise((resolve) => {
       release = async () => resolve(await notes());
     });
-  const choosing = f.ui.choose(
+  const field = (await service2.fields(f.clipping)).find((row) => row.info.name === 'written_by');
+  const choosing = f.ui.chooseDestination(
     service2,
     f.clipping,
+    field,
     () => {},
-    undefined,
-    true,
+    [],
     () => !parent.didClose,
   );
   await settle();

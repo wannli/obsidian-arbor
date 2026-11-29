@@ -2,7 +2,6 @@ import { splitFrontmatter, tryFrontmatterProperties } from '../../platform/note/
 import type { App, TFile } from 'obsidian';
 import { pinFileclass, fileclassMembership, fileclassNames } from '../../platform/fileclass.ts';
 import type { FileclassApi } from '../../platform/fileclass.ts';
-import { passageReferences } from '../passage-references.ts';
 import { nativeNoteLink, resolveNoteLink } from '../native-note-links.ts';
 import { relationshipLabel } from '../typed-notes.ts';
 import type { PillNote } from './note-pills.ts';
@@ -173,35 +172,6 @@ export class ClippingHighlightIndex {
       references.set(source.path, list);
       sources.set(source.path, source);
       present(file, explanation);
-    }
-    // Source-side native references are durable Markdown, not an independent annotation collection.
-    // API/metadata events rebuild this ephemeral reverse projection; destinations are never rewritten.
-    for (const source of this.app.vault.getMarkdownFiles?.() ?? []) {
-      if (
-        source.path.startsWith(session.folder + '/') ||
-        !this.app.metadataCache
-          .getFileCache?.(source)
-          ?.footnotes?.some((note) => note.id.startsWith('arbor-'))
-      )
-        continue;
-      const path = source.path;
-      const content = await inspect(() => this.app.vault.read(source));
-      if (source.path !== path || this.app.vault.getFileByPath(path) !== source)
-        throw new Error('A source moved during reference lookup.');
-      for (const reference of passageReferences(content)) {
-        const file = resolveNoteLink(this.app, reference.link, path);
-        if (!file || file === source || file.extension !== 'md') continue;
-        const destinationPath = file.path;
-        const explanation = await inspect(() => api.explain(destinationPath));
-        if (file.path !== destinationPath || this.app.vault.getFileByPath(destinationPath) !== file)
-          throw new Error('A destination moved during reference lookup.');
-        if (!fileclassNames(explanation).length || !explanation) continue;
-        present(file, explanation);
-        const list = references.get(path) ?? [];
-        list.push({ path: file.path, quotation: reference.quotation, blockId: reference.blockId });
-        references.set(path, list);
-        sources.set(path, source);
-      }
     }
     check();
     const same =

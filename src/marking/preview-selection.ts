@@ -62,7 +62,13 @@ export function collectPreviewClipping(
     )
       continue;
     const paragraph = text.parentElement?.closest<HTMLParagraphElement>('p');
-    if (!paragraph || !root.contains(paragraph) || paragraph.querySelector(unsupported))
+    if (
+      !paragraph ||
+      !root.contains(paragraph) ||
+      [...paragraph.querySelectorAll(unsupported)].some(
+        (element) => !element.closest('.arbor-note-pills'),
+      )
+    )
       throw reject();
     const selected = paragraphs.get(paragraph);
     if (selected) selected.last = { node: text, offset: to };
@@ -93,6 +99,10 @@ export function collectPreviewClipping(
   )
     throw new Error('The selection has foreign or unavailable source provenance.');
   const docId = owning(paragraphs.values().next().value!.first.node)?.context.docId;
+  const prose = (fragment: DocumentFragment | HTMLElement): string => {
+    fragment.querySelectorAll('.arbor-note-pills').forEach((element) => element.remove());
+    return fragment.textContent ?? '';
+  };
   return previewClippingPassage(
     snapshot,
     [...paragraphs].map(([paragraph, { first, last }]) => {
@@ -124,13 +134,13 @@ export function collectPreviewClipping(
       const before = range.cloneRange();
       before.selectNodeContents(paragraph);
       before.setEnd(first.node, first.offset);
-      const from = before.toString().length;
+      const from = prose(before.cloneContents()).length;
       return {
         lineStart: info.lineStart,
         lineEnd: info.lineEnd,
-        rendered: paragraph.textContent ?? '',
+        rendered: prose(paragraph.cloneNode(true) as HTMLElement),
         from,
-        to: from + range.toString().length,
+        to: from + prose(range.cloneContents()).length,
       };
     }),
   );

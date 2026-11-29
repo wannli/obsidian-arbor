@@ -38,7 +38,7 @@ const settle = async () => {
   for (let i = 0; i < 30; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-function fixture({ mode = 'source', required = false, stream = false, linking } = {}) {
+function fixture({ mode = 'source', required = false, stream = false } = {}) {
   Notice.messages = [];
   Setting.rows = [];
   const dom = new JSDOM('<div id="preview"><p>Before <strong>rich words</strong> after.</p></div>');
@@ -170,7 +170,6 @@ function fixture({ mode = 'source', required = false, stream = false, linking } 
       retained.push(file);
     },
     controller.signal,
-    linking,
   );
   const context = {
     sourcePath: source.path,
@@ -210,33 +209,20 @@ function fixture({ mode = 'source', required = false, stream = false, linking } 
   };
 }
 
-test('link-or-create collects the same supported selections in reading/editor commands and guards stale buffers without capture writes', async () => {
+test('passage entry points offer only clipping capture, never arbitrary destination attachment', () => {
   for (const mode of ['source', 'preview']) {
-    const calls = [];
-    const f = fixture({
-      mode,
-      linking: { open: (source, selection, guard) => calls.push({ source, selection, guard }) },
-    });
-    if (mode === 'preview') f.select();
-    f.commands.find((command) => command.id === 'link-or-create-note').callback();
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].source, f.source);
-    calls[0].guard();
+    const f = fixture({ mode });
+    assert.deepEqual(
+      f.commands.map((c) => c.id),
+      ['keep-clipping'],
+    );
     assert.equal(f.files.size, 1);
-    assert.equal(f.source.content, 'Before **rich words** after.\n');
-    if (mode === 'source') f.view.editor.getValue = () => f.source.content + 'Unsaved';
-    else f.view.file = null;
-    assert.throws(calls[0].guard, /source selection or buffer changed/);
     f.controller.abort();
   }
 });
 
 test('reading multi-paragraph selections ignore interspersed generated pills without quoting their labels', async () => {
-  const calls = [];
-  const f = fixture({
-    mode: 'preview',
-    linking: { open: (_source, selection) => calls.push(selection) },
-  });
+  const f = fixture({ mode: 'preview' });
   multipleParagraphs(f);
   f.preview.firstElementChild.insertAdjacentHTML(
     'afterend',
@@ -247,12 +233,47 @@ test('reading multi-paragraph selections ignore interspersed generated pills wit
   range.setStart(paragraphs[0].firstChild, 0);
   range.setEnd(paragraphs[2].lastChild, paragraphs[2].lastChild.length);
   f.doc.getSelection().addRange(range);
-  f.commands.find((command) => command.id === 'link-or-create-note').callback();
-  assert.equal(calls.length, 1, Notice.messages.join('\n'));
-  assert.doesNotMatch(calls[0].markdown, /Generated|Edit/);
-  assert.match(calls[0].markdown, /Middle &/);
-  assert.equal(f.files.size, 1);
+  f.commands.find((command) => command.id === 'keep-clipping').callback();
+  await settle();
+  const clipping = [...f.files.values()].find((file) => file !== f.source);
+  assert.ok(clipping, Notice.messages.join('\n'));
+  assert.doesNotMatch(clipping.content, /Generated|Edit/);
+  assert.match(clipping.content, /Middle &/);
+  assert.equal(f.files.size, 2);
   f.controller.abort();
+});
+
+test('inline type controls are excluded from capture offsets/text while endpoints inside controls remain unsupported', async () => {
+  for (const selection of ['after-pill', 'across-pill', 'inside-pill']) {
+    const f = fixture({ mode: 'preview' }),
+      paragraph = f.preview.querySelector('p');
+    paragraph
+      .querySelector('strong')
+      .insertAdjacentHTML(
+        'beforebegin',
+        '<span class="arbor-note-pills"><button>person</button><span>Written by: Person</span></span>',
+      );
+    if (selection === 'after-pill') f.select();
+    else {
+      const range = f.doc.createRange();
+      range.selectNodeContents(
+        selection === 'inside-pill' ? paragraph.querySelector('button') : paragraph,
+      );
+      f.doc.getSelection().addRange(range);
+    }
+    f.commands[0].callback();
+    await settle();
+    if (selection === 'inside-pill') {
+      assert.equal(f.files.size, 1);
+      assert.match(Notice.messages.at(-1), /generated content/);
+    } else {
+      const saved = [...f.files.values()].find((file) => file !== f.source);
+      assert.ok(saved, Notice.messages.join('\n'));
+      assert.doesNotMatch(saved.content, /person|Written by/);
+      assert.match(saved.content, /> (?:Before )?\*\*rich words\*\*/);
+    }
+    f.controller.abort();
+  }
 });
 
 test('editor command and reading-mode command reach the same snapshot/provenance save operation', async () => {

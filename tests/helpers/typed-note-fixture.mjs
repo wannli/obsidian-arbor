@@ -6,7 +6,7 @@ import { parse, stringify } from 'yaml';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const bundle = await build({
   stdin: {
-    contents: `export * from './src/marking/typed-note-service.ts'; export * from './src/marking/typed-note-ui.ts'; export * from './src/marking/fileclass.ts'; export * from './src/marking/highlights/index.ts'; export * from 'obsidian';`,
+    contents: `export * from './src/marking/store.ts'; export * from './src/marking/typed-note-service.ts'; export * from './src/marking/typed-note-ui.ts'; export * from './src/marking/fileclass.ts'; export * from './src/marking/highlights/index.ts'; export * from 'obsidian';`,
     resolveDir: root,
   },
   bundle: true,
@@ -184,7 +184,8 @@ export function fixture() {
     },
     fileManager: {
       getNewFileParent: () => folder,
-      generateMarkdownLink: (file) => `[[${file.path.replace(/\.md$/, '')}]]`,
+      generateMarkdownLink: (file, _from, subpath = '') =>
+        `[[${file.path.replace(/\.md$/, '')}${subpath}]]`,
     },
     workspace: {
       iterateAllLeaves: (callback) => views.forEach((view) => callback({ view })),

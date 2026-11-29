@@ -67,9 +67,6 @@ export default class ArborPlugin extends Plugin {
   private readonly extractionJobs = new Map<TFile, Promise<unknown>>();
   private clippingHighlights?: ReturnType<typeof registerClippingHighlights>;
 
-  get linkPassageByDefault(): boolean {
-    return this.configurationState.linkPassageByDefault;
-  }
   get articleClass(): string {
     return this.configurationState.articleClass;
   }
@@ -161,11 +158,6 @@ export default class ArborPlugin extends Plugin {
       () => this.articleClass,
       (file) => retainClippedArticle(this.app, this.queues, file),
       this.lifetime.signal,
-      {
-        open: (source, selection, guard) => {
-          void notes.link(source, selection, guard, this.linkPassageByDefault);
-        },
-      },
     );
     this.feedCommands.register(this);
     this.schemaCommands.register(this);
@@ -200,9 +192,6 @@ export default class ArborPlugin extends Plugin {
 
   private getFileclass = (): unknown => getFileclassPlugin(this.app);
 
-  setLinkPassageByDefault(value: boolean): Promise<void> {
-    return this.configurationState.setLinkPassageByDefault(value);
-  }
   setClippingClass(name: string): Promise<void> {
     return this.configurationState.setClippingClass(name);
   }

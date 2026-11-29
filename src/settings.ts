@@ -12,7 +12,6 @@ interface SettingsEffects {
 export class ArborConfiguration {
   articleClass = 'article';
   clippingClass = 'clipping';
-  linkPassageByDefault = true;
   private readonly saving = new SerialQueue();
 
   constructor(
@@ -23,8 +22,6 @@ export class ArborConfiguration {
   async load(): Promise<void> {
     const saved: unknown = await this.storage.loadData();
     if (!saved || typeof saved !== 'object') return;
-    if ('linkPassageByDefault' in saved && typeof saved.linkPassageByDefault === 'boolean')
-      this.linkPassageByDefault = saved.linkPassageByDefault;
     if (
       'clippingClass' in saved &&
       typeof saved.clippingClass === 'string' &&
@@ -49,10 +46,6 @@ export class ArborConfiguration {
     });
   }
 
-  async setLinkPassageByDefault(value: boolean): Promise<void> {
-    this.linkPassageByDefault = value;
-    await this.saveSettings({ linkPassageByDefault: value });
-  }
   async setClippingClass(name: string): Promise<void> {
     if (!name.trim()) return;
     this.clippingClass = name.trim();
@@ -72,8 +65,6 @@ export class ArborConfiguration {
 export type SettingsHost = Plugin & {
   readonly articleClass: string;
   readonly clippingClass: string;
-  readonly linkPassageByDefault: boolean;
-  setLinkPassageByDefault(value: boolean): Promise<void>;
   setArticleClass(name: string): Promise<void>;
   setClippingClass(name: string): Promise<void>;
   configuration(): { folder: string; bindingProperty: string };
@@ -110,16 +101,6 @@ export class ArborSettings extends PluginSettingTab {
           .setValue(this.arbor.clippingClass)
           .onChange((value) => this.arbor.setClippingClass(value)),
       );
-    new Setting(containerEl)
-      .setName('Link passages by default')
-      .setDesc(
-        'Initial source-link choice for Link or create note. Each operation can override it; existing destinations remain unchanged.',
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.arbor.linkPassageByDefault)
-          .onChange((value) => this.arbor.setLinkPassageByDefault(value)),
-      );
     new Setting(containerEl).setName('Feeds').setHeading();
     new Setting(containerEl)
       .setName('Add subscription')
@@ -139,7 +120,7 @@ export class ArborSettings extends PluginSettingTab {
     let description: string;
     try {
       const config = this.arbor.configuration();
-      description = `Create twelve supplied schemas (article, feed, clipping and nine minimal semantic types) in ${config.folder}/. Existing paths stay untouched. Fileclass binding property: ${config.bindingProperty}.`;
+      description = `Create arbor-relationships.base at the vault root and twelve supplied schemas (clipping includes optional Related to / Written by lists) in ${config.folder}/. Existing paths stay untouched. Fileclass binding property: ${config.bindingProperty}.`;
     } catch (error) {
       description = errorMessage(error);
     }

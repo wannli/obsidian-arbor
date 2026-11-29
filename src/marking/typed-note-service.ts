@@ -13,8 +13,6 @@ import {
   relationshipValue,
   sameValue,
 } from './typed-notes.ts';
-import { addPassageReference } from './passage-references.ts';
-import type { ClippingSelection } from './selection.ts';
 
 export interface NoteChoice {
   file: TFile;
@@ -69,7 +67,15 @@ export async function typedNoteService(
     check();
     return value;
   };
+  const assertCaptured = async (file: TFile): Promise<void> => {
+    const explanation = await inspect(file, (path) => provider.api.explain(path));
+    if (!fileclassNames(explanation).includes(clippingClass))
+      throw new Error(
+        'This owner is no longer recognised as a clipping. Keep a clipping before contextual enrichment.',
+      );
+  };
   const fields = async (file: TFile): Promise<NoteField[]> => {
+    await assertCaptured(file);
     const result: NoteField[] = [];
     for (const info of await inspect(file, (path) => provider.api.getFields(path))) {
       const schema = await provider.read(() => provider.api.getSchema(info.owner));
@@ -173,14 +179,9 @@ export async function typedNoteService(
     check();
     return [...new Set(result)];
   };
-  const verifyDestination = async (file: TFile): Promise<string[]> => {
-    const names = fileclassNames(await inspect(file, (path) => provider.api.explain(path)));
-    if (!names.length) throw new Error('The destination is no longer recognised as a typed note.');
-    return names;
-  };
   return {
     check,
-    verifyDestination,
+    assertCaptured,
     classes: classes.map((row) => row.name),
     fields,
     save,
@@ -240,7 +241,9 @@ export async function typedNoteService(
         guard,
       );
     },
-    create: async (source: TFile, name: string, className: string) => {
+    create: async (owner: TFile, name: string, className: string) => {
+      await assertCaptured(owner);
+      const ownerPath = provider.target(owner);
       const creator = await clippingFileclass(app, getPlugin, className, signal);
       return createTypedNote(
         name,
@@ -249,13 +252,20 @@ export async function typedNoteService(
           check: () => {
             check();
             creator.check();
-            provider.target(source);
+            if (provider.target(owner) !== ownerPath)
+              throw new Error('The captured owner moved. Any created destination was kept.');
           },
-          destinationPath: (name) => configuredNewNotePath(app, source.path, name),
+          destinationPath: (name) => configuredNewNotePath(app, owner.path, name),
           occupied: (path) => !!app.vault.getAbstractFileByPath(path),
-          create: (path, content) => app.vault.create(path, content),
+          create: async (path, content) => {
+            await assertCaptured(owner);
+            return app.vault.create(path, content);
+          },
           read: (file) => app.vault.read(file),
-          verify: creator.verify,
+          verify: async (file) => {
+            await creator.verify(file);
+            await assertCaptured(owner);
+          },
           complete: creator.complete,
         },
       );
@@ -347,47 +357,6 @@ export async function typedNoteService(
       throw new Error(
         'The binding was saved but Fileclass did not confirm semantic primary presentation. Inspect the note before retrying.',
       );
-    },
-    linkPassage: async (
-      source: TFile,
-      destination: TFile,
-      selection: ClippingSelection,
-      guard: () => void,
-    ) => {
-      check();
-      provider.target(destination);
-      await verifyDestination(destination);
-      provider.target(source);
-      await assertSavedBuffers(app, source);
-      guard();
-      const sourcePath = source.path,
-        destinationPath = destination.path;
-      const link = app.fileManager.generateMarkdownLink(destination, source.path);
-      const content = addPassageReference(
-        selection,
-        link,
-        `arbor-${crypto.randomUUID().replace(/-/gu, '').slice(0, 12)}`,
-      );
-      const store = guardedNoteStore(app, source, {
-        editorPolicy: 'matching',
-        check: () => {
-          check();
-          provider.target(source);
-          provider.target(destination);
-          if (source.path !== sourcePath || destination.path !== destinationPath)
-            throw new Error('Source or destination moved. Select the passage again.');
-        },
-      });
-      guard();
-      if (!(await store.replaceIfUnchanged(selection.snapshot, content)))
-        throw new Error('Source or destination changed. Select the passage again.');
-      if (
-        (await app.vault.read(source)) !== content ||
-        resolveNoteLink(app, link, source.path) !== destination
-      )
-        throw new Error(
-          'Source-reference readback is uncertain. Saved writes were kept; inspect the source before retrying.',
-        );
     },
   };
 }

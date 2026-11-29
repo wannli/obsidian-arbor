@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixture, host, settle } from './helpers/typed-note-fixture.mjs';
-import { editorClipping } from '../src/marking/selection.ts';
-import { clippingHighlights } from '../src/marking/highlights/derive.ts';
 
 function setup(t) {
   const f = fixture();
@@ -78,7 +76,7 @@ test('typed creation uses the configured binding/folder on API 1.1 and follows m
     f.move(file, 'Moved/Created.md');
     return file;
   };
-  const result = await service.create(f.source, 'Created', 'person');
+  const result = await service.create(f.clipping, 'Created', 'person');
   assert.equal(result.outcome, 'complete');
   assert.equal(result.file.path, 'Moved/Created.md');
   assert.deepEqual(f.props(result.file), { kind: 'person' });
@@ -95,7 +93,7 @@ test('required-field completion happens after creation and cancellation keeps th
       f.field('second', 'Input', { required: true }),
     );
   const service = await f.service(),
-    creating = service.create(f.source, 'Incomplete', 'person');
+    creating = service.create(f.clipping, 'Incomplete', 'person');
   await settle();
   assert.ok(f.files.has('Notes/Incomplete.md'));
   assert.equal(latest().title, 'Complete required fields');
@@ -159,91 +157,69 @@ test('single/multi relationship writes affect only the owner; stale values/defin
   assert.equal(f.person.content, destinationBefore);
 });
 
-test('dirty owner/source buffers, dependency changes, stale source snapshots and replaced files are guarded', async (t) => {
+test('dirty captured buffers and dependency changes block enrichment before writing', async (t) => {
   const f = setup(t),
     service = await f.service();
   f.view(f.clipping, f.clipping.content + 'Unsaved');
   await assert.rejects(service.classify(f.clipping, 'Book'), /unsaved source editor content/);
   assert.equal(f.writes.length, 0);
-  const selection = editorClipping(f.source.content, 0, 6);
-  f.source.content += 'Changed';
-  await assert.rejects(
-    service.linkPassage(f.source, f.person, selection, () => {}),
-    /Source or destination changed/,
-  );
-  assert.equal(f.writes.length, 0);
   f.token.api = { ...f.token.api };
   assert.throws(service.check, /Fileclass or its configuration changed/);
 });
 
-test('uncertain field and source writes keep their real effects and are never retried', async (t) => {
-  const f = setup(t);
-  const set = f.token.api.setValue;
+test('uncertain owner-field writes keep their real effects without retry, destination edits or source writes', async (t) => {
+  const f = setup(t),
+    set = f.token.api.setValue,
+    source = f.source.content,
+    destination = f.person.content;
   let writes = 0;
   f.token.api.setValue = async (...args) => {
     writes++;
     await set(...args);
-    throw new Error('Lost field acknowledgement');
+    throw Error('Lost field acknowledgement');
   };
   const service = await f.service();
   await service.classify(f.clipping, 'Book');
-  const single = (await service.fields(f.clipping)).find((row) => row.info.name === 'written_by');
+  const field = (await service.fields(f.clipping)).find((row) => row.info.name === 'written_by');
   await assert.rejects(
-    service.relationship(f.clipping, single, '[[People/Person]]', 'add'),
+    service.relationship(f.clipping, field, '[[People/Person]]', 'add'),
     /Lost field acknowledgement/,
   );
   assert.equal(writes, 1);
   assert.equal(f.props(f.clipping).written_by, '[[People/Person]]');
-  const process = f.app.vault.process;
-  f.app.vault.process = async (...args) => {
-    await process(...args);
-    throw new Error('Lost source acknowledgement');
-  };
-  const selection = editorClipping(f.source.content, 0, 6),
-    before = f.person.content;
-  await assert.rejects(
-    service.linkPassage(f.source, f.person, selection, () => {}),
-    /Lost source acknowledgement/,
-  );
-  assert.match(f.source.content, /\[\^arbor-/);
-  assert.equal(f.person.content, before);
+  assert.equal(f.source.content, source);
+  assert.equal(f.person.content, destination);
 });
 
-test('source-side references index saved existing notes without modifying their properties, body or origin', async (t) => {
-  const f = setup(t),
-    service = await f.service(),
-    before = f.person.content;
-  await service.linkPassage(
-    f.source,
-    f.person,
-    editorClipping(
-      f.source.content,
-      f.source.content.indexOf('**'),
-      f.source.content.indexOf(' after.'),
-    ),
-    () => {},
-  );
-  assert.equal(f.person.content, before);
-  assert.equal(f.writes.length, 1);
+test('authored links and historical footnotes stay unchanged and cannot create passage associations', async (t) => {
+  const f = setup(t);
+  f.source.content +=
+    '\\n[Authored link](People/Person.md) [^ordinary] [^arbor-legacy]\\n\\n[^ordinary]: Authored footnote.\\n\\n[^arbor-legacy]: [[People/Person]] ([passage](#^passage))\\n\\n    > **rich words**\\n';
+  const before = f.source.content,
+    destination = f.person.content;
   const index = new host.ClippingHighlightIndex(
     f.app,
     f.get,
     () => 'clipping',
     f.controller.signal,
   );
+  const reads = [];
+  const read = f.app.vault.read;
+  f.app.vault.read = async (file) => {
+    reads.push(file);
+    return read(file);
+  };
   await index.refresh();
-  const references = index.forSource(f.source.path);
-  assert.equal(references.length, 2);
-  assert.ok(references.some((ref) => ref.path === f.person.path));
-  assert.equal(clippingHighlights(f.source.content, references).length, 1);
-  assert.equal(await index.refresh(), false, 'stable multiple origins/notes do not repaint');
-  f.move(f.person, 'People/Renamed.md');
-  f.source.content = f.source.content.replaceAll('People/Person', 'People/Renamed');
-  await index.refresh();
-  assert.equal(index.presentation(f.person.path).name, 'Renamed');
-  f.files.delete(f.person.path);
-  await index.refresh();
-  assert.ok(index.forSource(f.source.path).every((ref) => ref.path !== f.person.path));
+  assert.deepEqual(
+    index.forSource(f.source.path).map((r) => r.path),
+    [f.clipping.path],
+  );
+  assert.equal(index.presentation(f.person.path), undefined);
+  assert.equal(reads.includes(f.source), false, 'no source-side footnote scanning');
+  assert.equal(await index.refresh(), false);
+  assert.equal(f.source.content, before);
+  assert.equal(f.person.content, destination);
+  assert.equal(f.writes.length, 0);
 });
 
 test('all saved relationships render in resolved field order even when absent from the flat preset', async (t) => {
@@ -285,60 +261,17 @@ test('missing/invalid preset is not a schema engine, and bad preset shape explai
   await assert.rejects(service.preset(f.clipping), /Invalid arbor_relationships.*flat list/);
 });
 
-test('creation before type/name cancellation writes nothing; explicit existing picker selection preserves destination bytes', async (t) => {
+test('destination creation requires a captured owner; lost membership and unload retain already-saved destinations', async (t) => {
   const f = setup(t),
-    ui = new host.TypedNoteUI(
-      f.app,
-      f.get,
-      () => 'clipping',
-      f.controller.signal,
-      () => {},
-    ),
     service = await f.service();
-  let chosen;
-  await ui.choose(service, f.source, (choice) => {
-    chosen = choice;
-  });
-  let picker = latest();
-  const suggestions = picker.getSuggestions('Alias');
-  assert.equal(suggestions[0].file, f.person);
-  assert.ok(suggestions.includes('create'));
-  const noResults = picker.getSuggestions('No match');
-  assert.deepEqual(noResults, ['create']);
+  await assert.rejects(service.create(f.source, 'Not authorised', 'person'), /Keep a clipping/);
   assert.equal(f.writes.length, 0);
-  const element = f.app.doc.createElement('div');
-  picker.renderSuggestion(suggestions[0], element);
-  assert.match(element.textContent, /person/);
-  picker.onChooseSuggestion('create');
-  let create = latest();
-  assert.equal(create.title, 'Create typed note');
-  create.close();
-  assert.equal(f.writes.length, 0);
-  const before = f.person.content;
-  picker.onChooseSuggestion(suggestions[0]);
-  assert.equal(chosen.file, f.person);
-  assert.equal(f.person.content, before);
-});
-
-test('UI unload closes open pickers/required forms, retains saved notes and prevents late UI continuation', async (t) => {
-  const f = setup(t),
-    ui = new host.TypedNoteUI(
-      f.app,
-      f.get,
-      () => 'clipping',
-      f.controller.signal,
-      () => {},
-    ),
-    service = await f.service();
-  await ui.choose(service, f.source, () => {});
-  const picker = latest();
   f.schemas.get('person').fields.push(f.field('missing', 'Input', { required: true }));
-  const creating = service.create(f.source, 'Kept on unload', 'person');
+  const creating = service.create(f.clipping, 'Kept on unload', 'person');
   await settle();
   const completion = latest();
   f.controller.abort();
   await settle();
-  assert.equal(picker.didClose, true);
   assert.equal(completion.didClose, true);
   const result = await creating;
   assert.equal(result.outcome, 'uncertain');

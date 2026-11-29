@@ -1,9 +1,8 @@
 import { Modal, Notice, Setting, SuggestModal } from 'obsidian';
 import type { App, TFile } from 'obsidian';
-import type { ClippingSelection } from './selection.ts';
 import { relationshipActions, relationshipLabel } from './typed-notes.ts';
 import { resolveNoteLink, typedNoteService } from './typed-note-service.ts';
-import type { NoteChoice, TypedNoteService } from './typed-note-service.ts';
+import type { NoteChoice, NoteField, TypedNoteService } from './typed-note-service.ts';
 
 import { errorMessage as errorText } from '../platform/async.ts';
 
@@ -48,79 +47,50 @@ export class TypedNoteUI {
       const file = this.app.vault.getFileByPath(path);
       if (!file) throw new Error('The captured note was moved or deleted. Refresh the passage.');
       const service = await this.service();
+      await service.assertCaptured(file);
       this.show(new CapturedNoteModal(this.app, this, service, file, this.changed));
     } catch (error) {
       this.notice(errorText(error));
     }
   }
-  async link(
-    source: TFile,
-    selection: ClippingSelection,
-    guard: () => void,
-    defaultLink: boolean,
-  ): Promise<void> {
-    try {
-      const service = await this.service();
-      this.show(
-        new LinkPassageModal(
-          this.app,
-          this,
-          service,
-          source,
-          selection,
-          guard,
-          defaultLink,
-          this.changed,
-        ),
-      );
-    } catch (error) {
-      this.notice(errorText(error));
-    }
-  }
-  async choose(
+  async chooseDestination(
     service: TypedNoteService,
-    source: TFile,
+    owner: TFile,
+    field: NoteField,
     choose: (choice: NoteChoice) => void,
-    candidates?: { label: string; value: string }[],
-    canCreate = true,
+    candidates: { label: string; value: string }[],
     valid = () => true,
   ): Promise<void> {
+    if (!field.info.isRoot || field.info.path || !['File', 'MultiFile'].includes(field.info.type))
+      throw new Error('Choose a supported named relationship on the captured note.');
+    await service.assertCaptured(owner);
     const notes = await service.notes();
     if (!valid() || this.signal.aborted) return;
-    const rows = candidates
-      ? candidates.flatMap((candidate) => {
-          const file = resolveNoteLink(this.app, candidate.value, source.path);
-          if (!file) return [];
-          const known = notes.find((note) => note.file === file);
-          // Relationship candidates come from Fileclass, including its untyped candidates.
-          return [
-            {
-              file,
-              types: known?.types ?? [],
-              aliases: known?.aliases ?? [],
-              display: candidate.label,
-              link: candidate.value,
-            },
-          ];
-        })
-      : notes;
+    const context = `${owner.basename} → ${relationshipLabel(field.info.name)}`;
+    const rows = candidates.flatMap((candidate) => {
+      const file = resolveNoteLink(this.app, candidate.value, owner.path);
+      if (!file) return [];
+      const known = notes.find((note) => note.file === file);
+      return [
+        {
+          file,
+          types: known?.types ?? [],
+          aliases: known?.aliases ?? [],
+          display: candidate.label,
+          link: candidate.value,
+        },
+      ];
+    });
     this.show(
-      new NotePicker(
-        this.app,
-        rows,
-        choose,
-        canCreate
-          ? () => {
-              if (!valid() || this.signal.aborted) return;
-              this.show(
-                new CreateNoteModal(this.app, this, service, source, (choice) => {
-                  this.changed();
-                  choose(choice);
-                }),
-              );
-            }
-          : undefined,
-      ),
+      new NotePicker(this.app, context, rows, choose, () => {
+        if (!valid() || this.signal.aborted) return;
+        this.show(
+          new CreateNoteModal(this.app, this, service, owner, context, (choice) => {
+            this.changed();
+            choose(choice);
+          }),
+        );
+      }),
     );
   }
 }
@@ -128,12 +98,13 @@ export class TypedNoteUI {
 class NotePicker extends SuggestModal<NoteChoice | 'create'> {
   constructor(
     app: App,
+    context: string,
     private readonly choices: NoteChoice[],
     private readonly choose: (choice: NoteChoice) => void,
     private readonly create?: () => void,
   ) {
     super(app);
-    this.setPlaceholder('Find by name or alias; type is shown. Creation is explicit.');
+    this.setPlaceholder(`${context}: find destination by name or alias; creation is explicit.`);
   }
   getSuggestions(query: string): (NoteChoice | 'create')[] {
     const words = query.toLocaleLowerCase().trim().split(/\s+/u);
@@ -173,13 +144,15 @@ class CreateNoteModal extends Modal {
     app: App,
     private readonly ui: TypedNoteUI,
     private readonly service: TypedNoteService,
-    private readonly source: TFile,
+    private readonly owner: TFile,
+    private readonly context: string,
     private readonly finish: (choice: NoteChoice) => void,
   ) {
     super(app);
   }
   onOpen(): void {
-    this.setTitle('Create typed note');
+    this.setTitle('Create relationship destination');
+    this.contentEl.createEl('p', { text: `Captured owner and relationship: ${this.context}` });
     let name = '',
       type = '';
     this.contentEl.createEl('p', {
@@ -213,7 +186,7 @@ class CreateNoteModal extends Modal {
           this.busy = true;
           button.setDisabled(true);
           try {
-            const result = await this.service.create(this.source, name, type);
+            const result = await this.service.create(this.owner, name, type);
             this.ui.notice(
               `Note creation ${result.outcome}${result.file ? ` — ${result.file.path}` : ''}. ${result.message ?? 'Closing required fields keeps saved values.'}`,
             );
@@ -232,96 +205,6 @@ class CreateNoteModal extends Modal {
           }
           // Never enable another creation after an attempted write. A new deliberate flow is required.
         }),
-    );
-  }
-  onClose(): void {
-    this.closed = true;
-    this.contentEl.empty();
-  }
-}
-
-class LinkPassageModal extends Modal {
-  private closed = false;
-  private busy = false;
-  constructor(
-    app: App,
-    private readonly ui: TypedNoteUI,
-    private readonly service: TypedNoteService,
-    private readonly source: TFile,
-    private readonly passageSelection: ClippingSelection,
-    private readonly guard: () => void,
-    private linkSource: boolean,
-    private readonly changed: () => void,
-  ) {
-    super(app);
-  }
-  onOpen(): void {
-    this.setTitle('Link or create note');
-    this.contentEl.createEl('p', {
-      text: 'Existing notes keep their body, properties and origin. Source linking is a separate write after choosing or creating the destination.',
-    });
-    new Setting(this.contentEl)
-      .setName('Link this passage in the source')
-      .setDesc(
-        'Adds a native footnote, a quotation snapshot and a paragraph reference without replacing selected words.',
-      )
-      .addToggle((toggle) =>
-        toggle.setValue(this.linkSource).onChange((value) => {
-          this.linkSource = value;
-        }),
-      );
-    const status = this.contentEl.createEl('p', {
-      attr: { role: 'status', 'aria-live': 'polite' },
-    });
-    new Setting(this.contentEl).addButton((button) =>
-      button.setButtonText('Find or create note…').onClick(async () => {
-        if (this.closed || this.busy) return;
-        try {
-          await this.ui.choose(
-            this.service,
-            this.source,
-            (choice) => {
-              void (async () => {
-                if (this.closed || this.ui.signal.aborted || this.busy) return;
-                this.busy = true;
-                button.setDisabled(true);
-                try {
-                  this.service.check();
-                  if (this.app.vault.getFileByPath(choice.file.path) !== choice.file)
-                    throw new Error('The destination was deleted or replaced.');
-                  await this.service.verifyDestination(choice.file);
-                  if (this.closed || this.ui.signal.aborted) return;
-                  if (this.linkSource) {
-                    await this.service.linkPassage(
-                      this.source,
-                      choice.file,
-                      this.passageSelection,
-                      this.guard,
-                    );
-                    this.ui.notice(
-                      `Source reference saved — ${this.source.path}. Destination retained — ${choice.file.path}.`,
-                    );
-                    this.changed();
-                  } else
-                    this.ui.notice(
-                      `Destination selected — ${choice.file.path}. No source reference was requested; the selection has no durable association.`,
-                    );
-                  this.close();
-                } catch (error) {
-                  const message = `${errorText(error)} Destination and successful source writes were kept. Inspect before retrying.`;
-                  status.setText(message);
-                  if (this.closed) this.ui.notice(message);
-                }
-              })();
-            },
-            undefined,
-            true,
-            () => !this.closed,
-          );
-        } catch (error) {
-          status.setText(errorText(error));
-        }
-      }),
     );
   }
   onClose(): void {
@@ -349,6 +232,9 @@ class CapturedNoteModal extends Modal {
   private async render(): Promise<void> {
     this.setTitle(this.file.basename);
     this.contentEl.empty();
+    this.contentEl.createEl('p', {
+      text: `Captured owner: ${this.file.path}. Named relationship fields belong to this note, not the article. Destinations keep their own writing and origin.`,
+    });
     const status = this.contentEl.createEl('p', {
       attr: { role: 'status', 'aria-live': 'polite' },
     });
@@ -438,9 +324,10 @@ class CapturedNoteModal extends Modal {
                 const proceed = () => {
                   if (this.closed || this.ui.signal.aborted) return;
                   void this.ui
-                    .choose(
+                    .chooseDestination(
                       this.service,
                       this.file,
+                      field,
                       (choice) => {
                         if (this.closed || this.ui.signal.aborted) return;
                         if (
@@ -481,7 +368,6 @@ class CapturedNoteModal extends Modal {
                         else save();
                       },
                       choices.values,
-                      true,
                       () => !this.closed,
                     )
                     .catch((error) => {
@@ -493,7 +379,7 @@ class CapturedNoteModal extends Modal {
                   new ConfirmModal(
                     this.app,
                     'Relationship destinations',
-                    `${choices.warning} Newly created destinations use an explicit type and are not proven to match the Base.`,
+                    `Captured owner: ${this.file.path}. Relationship: ${relationshipLabel(name)}. ${choices.warning} Newly created destinations use an explicit type and are not proven to match the Base.`,
                     'I will check the destination',
                     proceed,
                   ),
