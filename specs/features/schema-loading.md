@@ -36,6 +36,27 @@ The generated assets are [article](../../schemas/article.md), [feed](../../schem
 The plugin embeds these files and loads them only through its explicit command/settings action; it does not install them on startup.
 No Person/Entity catalogue, inheritance hierarchy, templates, computed fields, or automatic bindings are selected here.
 
+## Requested semantic classes
+
+On 2026-11-29 the user requested these additional supplied Fileclass definitions for Arbor:
+
+- `person`
+- `entity`
+- `location`
+- `topic`
+- `claim`
+- `ground`
+- `warrant`
+- `backing`
+- `question`
+
+These names are approved scope, not installed schemas or approved field definitions.
+Their fields, requiredness, inheritance, and relationship restrictions still need a concrete schema contract.
+Do not infer an argumentation ontology or introduce required values from their names.
+Use the existing explicit create-only loading operation; preserve occupied schema files.
+Feature work stays in its dedicated worktree, and sandbox generation/installation requires integration into main-worktree `dev`.
+No personal-vault installation is authorised by this request.
+
 ## Implemented loading interface
 
 **Arbor: Load supplied Fileclass schemas**, also available as **Settings → Arbor → Load Fileclass schemas → Load**, loads the supplied ordinary Fileclass Markdown files into Fileclass's configured class folder.
