@@ -6,12 +6,17 @@ const window = new JSDOM('', { url: 'https://example.org/' }).window;
 globalThis.window = window;
 globalThis.document = window.document;
 globalThis.DOMParser = window.DOMParser;
-const { extractArticle } = await import('../src/article-extraction.ts');
+const { extractArticle } = await import('../src/capture/extraction.ts');
 const url = 'https://example.org/story';
-const prose = 'International law helps people cooperate and protect shared values across countries. '.repeat(5);
-const html = (body) => `<html><head><title>A useful article</title></head><body>${body}</body></html>`;
-const response = (body, headers = { 'Content-Type': 'text/html; charset=UTF-8' }) =>
-  ({ status: 200, headers, text: html(body) });
+const prose =
+  'International law helps people cooperate and protect shared values across countries. '.repeat(5);
+const html = (body) =>
+  `<html><head><title>A useful article</title></head><body>${body}</body></html>`;
+const response = (body, headers = { 'Content-Type': 'text/html; charset=UTF-8' }) => ({
+  status: 200,
+  headers,
+  text: html(body),
+});
 const article = `<article><h1>A useful article</h1><p>${prose}</p><p>Final distinctive paragraph.</p></article>`;
 
 // No host HTTP or vault writes: only the injected getter can retrieve content.
@@ -21,7 +26,12 @@ test('extracts a real article with Defuddle and absolute safe links', async () =
     called++;
     assert.equal(requested, url);
     assert.equal(accept, 'text/html, application/xhtml+xml');
-    return response(article.replace('Final distinctive paragraph.', 'Final distinctive paragraph. <a href="/source#note">Source</a>'));
+    return response(
+      article.replace(
+        'Final distinctive paragraph.',
+        'Final distinctive paragraph. <a href="/source#note">Source</a>',
+      ),
+    );
   });
   assert.equal(called, 1);
   assert.match(result.markdown, /International law helps people cooperate/);
@@ -32,13 +42,32 @@ test('extracts a real article with Defuddle and absolute safe links', async () =
 
 test('rejects bad input, status, content type, title-only and restricted pages', async () => {
   const get = async () => response(article);
-  for (const invalid of ['file:///etc/passwd', 'javascript:alert(1)', 'https://user:pass@example.org/'])
+  for (const invalid of [
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'https://user:pass@example.org/',
+  ])
     await assert.rejects(extractArticle(invalid, get), /HTTP\(S\)/);
-  await assert.rejects(extractArticle(url, async () => ({ ...response(article), status: 403 })), /HTTP 403/);
-  await assert.rejects(extractArticle(url, async () => response(article, { 'content-type': 'application/pdf' })), /HTML article/);
-  await assert.rejects(extractArticle(url, async () => response('<h1>A useful article</h1>')), /Only the page title|No readable article/);
-  await assert.rejects(extractArticle(url, async () => response(`<article><p>Access denied. ${prose}</p></article>`)), /restricted/);
-  await assert.rejects(extractArticle(url, async () => response('<p>short</p>')), /No readable article/);
+  await assert.rejects(
+    extractArticle(url, async () => ({ ...response(article), status: 403 })),
+    /HTTP 403/,
+  );
+  await assert.rejects(
+    extractArticle(url, async () => response(article, { 'content-type': 'application/pdf' })),
+    /HTML article/,
+  );
+  await assert.rejects(
+    extractArticle(url, async () => response('<h1>A useful article</h1>')),
+    /Only the page title|No readable article/,
+  );
+  await assert.rejects(
+    extractArticle(url, async () => response(`<article><p>Access denied. ${prose}</p></article>`)),
+    /restricted/,
+  );
+  await assert.rejects(
+    extractArticle(url, async () => response('<p>short</p>')),
+    /No readable article/,
+  );
 });
 
 test('restores only a matching inert streamed boundary, not publisher scripts', async () => {
@@ -46,37 +75,76 @@ test('restores only a matching inert streamed boundary, not publisher scripts', 
   const segment = `<div hidden id="S:0">${article}</div>`;
   const originalFetch = globalThis.fetch;
   let fetches = 0;
-  globalThis.fetch = () => { fetches++; throw new Error('unexpected fetch'); };
+  globalThis.fetch = () => {
+    fetches++;
+    throw new Error('unexpected fetch');
+  };
   try {
-    const result = await extractArticle(url, async () => response(`${boundary}${segment}<script>globalThis.attack = true; $RC('B:0','S:0')</script>`));
+    const result = await extractArticle(url, async () =>
+      response(`${boundary}${segment}<script>globalThis.attack = true; $RC('B:0','S:0')</script>`),
+    );
     assert.match(result.markdown, /Final distinctive paragraph/);
     assert.doesNotMatch(result.markdown, /attack|\$RC/);
     assert.equal(globalThis.attack, undefined);
     assert.equal(fetches, 0);
-  } finally { globalThis.fetch = originalFetch; }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('does not restore an ambiguous streamed segment', async () => {
   const body = `<!--$?--><template id="B:0"></template><!--/$-->
     <div hidden id="S:0">${article}</div><div id="S:0">duplicate</div>`;
-  await assert.rejects(extractArticle(url, async () => response(body)), /No readable article/);
+  await assert.rejects(
+    extractArticle(url, async () => response(body)),
+    /No readable article/,
+  );
 });
 
 test('does not include hidden, scripted or unsafe content', async () => {
-  const result = await extractArticle(url, async () => response(`${article}
+  const result = await extractArticle(url, async () =>
+    response(`${article}
     <p hidden>Hidden secret</p><p aria-hidden="true">Aria secret</p>
     <p style="display:none">Style secret</p><script>globalThis.attack = true</script>
-    <a href="javascript:alert(1)" onclick="attack()">Unsafe link</a>`));
-  assert.doesNotMatch(result.markdown, /Hidden secret|Aria secret|Style secret|javascript:|onclick|attack/);
+    <a href="javascript:alert(1)" onclick="attack()">Unsafe link</a>`),
+  );
+  assert.doesNotMatch(
+    result.markdown,
+    /Hidden secret|Aria secret|Style secret|javascript:|onclick|attack/,
+  );
   assert.equal(globalThis.attack, undefined);
 });
 
 test('fails closed on oversized and active template content', async () => {
-  await assert.rejects(extractArticle(url, async () => response('x'.repeat(2_000_001))), /too large/);
-  await assert.rejects(extractArticle(url, async () => response(`${article}<p>&lt;% tp.file.title %&gt;</p>`)), /safely|template/);
-  await assert.rejects(extractArticle(url, async () => response(article.replace('Final distinctive paragraph.', 'Final distinctive paragraph. <code>= this.file.name</code>'))), /Dataview/);
-  const wiki = await extractArticle(url, async () => response(article.replace('</article>', '<p>[[private note]]</p></article>')));
+  await assert.rejects(
+    extractArticle(url, async () => response('x'.repeat(2_000_001))),
+    /too large/,
+  );
+  await assert.rejects(
+    extractArticle(url, async () => response(`${article}<p>&lt;% tp.file.title %&gt;</p>`)),
+    /safely|template/,
+  );
+  await assert.rejects(
+    extractArticle(url, async () =>
+      response(
+        article.replace(
+          'Final distinctive paragraph.',
+          'Final distinctive paragraph. <code>= this.file.name</code>',
+        ),
+      ),
+    ),
+    /Dataview/,
+  );
+  const wiki = await extractArticle(url, async () =>
+    response(article.replace('</article>', '<p>[[private note]]</p></article>')),
+  );
   assert.match(wiki.markdown, /\\\[\\\[private note\\\]\\\]/);
   for (const text of ['==annotation==', '^article-block'])
-    await assert.rejects(extractArticle(url, async () => response(article.replace('</article>', `<p>${text}</p></article>`))), /safely/, `publisher syntax: ${text}`);
+    await assert.rejects(
+      extractArticle(url, async () =>
+        response(article.replace('</article>', `<p>${text}</p></article>`)),
+      ),
+      /safely/,
+      `publisher syntax: ${text}`,
+    );
 });

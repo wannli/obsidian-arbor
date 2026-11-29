@@ -12,7 +12,10 @@ export async function assertSandboxPath(repository, path) {
   for (const segment of relative(current, target).split(sep)) {
     current = join(current, segment);
     try {
-      if ((await lstat(current)).isSymbolicLink()) throw new Error(`Refusing sandbox symlink: ${current}`);
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if ((await lstat(current)).isSymbolicLink())
+        throw new Error(`Refusing sandbox symlink: ${current}`);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
   }
 }

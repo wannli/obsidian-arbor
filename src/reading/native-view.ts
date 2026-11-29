@@ -6,14 +6,25 @@ export function nativeViewport(root: HTMLElement): HTMLElement | undefined {
   const elements = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))];
   return elements.find((element) => {
     const style = element.ownerDocument.defaultView?.getComputedStyle(element);
-    return !!style && /(auto|scroll)/u.test(style.overflowY)
-      && element.clientHeight > 100 && element.scrollHeight > element.clientHeight;
+    return (
+      !!style &&
+      /(auto|scroll)/u.test(style.overflowY) &&
+      element.clientHeight > 100 &&
+      element.scrollHeight > element.clientHeight
+    );
   });
 }
 
 export function stepScreen(viewport: HTMLElement, direction: -1 | 1): void {
-  viewport.scrollTo({ top: nextScreenPosition(viewport.scrollTop, viewport.clientHeight,
-    viewport.scrollHeight, direction), behavior: 'instant' });
+  viewport.scrollTo({
+    top: nextScreenPosition(
+      viewport.scrollTop,
+      viewport.clientHeight,
+      viewport.scrollHeight,
+      direction,
+    ),
+    behavior: 'instant',
+  });
 }
 
 interface ReadingControls {
@@ -45,7 +56,10 @@ export class NativeReadingView {
       const viewport = source && nativeViewport(source);
       if (!viewport) return;
       const { top, left } = view.editor.getScrollInfo();
-      view.editor.scrollTo(left, nextScreenPosition(top, viewport.clientHeight, viewport.scrollHeight, direction));
+      view.editor.scrollTo(
+        left,
+        nextScreenPosition(top, viewport.clientHeight, viewport.scrollHeight, direction),
+      );
     } else {
       const viewport = nativeViewport(view.previewMode.containerEl);
       if (viewport) stepScreen(viewport, direction);

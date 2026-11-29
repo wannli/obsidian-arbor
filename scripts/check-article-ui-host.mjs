@@ -1,51 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { assertSandboxPath } from './sandbox-paths.mjs';
+import { connect } from './support/host.mjs';
 
-const repository = fileURLToPath(new URL('../', import.meta.url));
-const markerPath = new URL('../.sandbox/vault/.arbor-sandbox.json', import.meta.url);
-await assertSandboxPath(repository, fileURLToPath(markerPath));
-const marker = JSON.parse(await readFile(markerPath, 'utf8'));
-assert.equal(marker.repository, repository);
-assert.equal(marker.purpose, 'arbor-synthetic-vault');
-const vault = fileURLToPath(new URL('../.sandbox/vault', import.meta.url));
-const targets = await (await fetch('http://127.0.0.1:19223/json/list', {
-  signal: AbortSignal.timeout(3_000),
-})).json();
-const target = targets.find(({ url }) => url === 'app://obsidian.md/index.html');
-assert.ok(target, 'Open only the repository-owned sandbox with --debug first.');
-const socket = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => {
-  socket.addEventListener('open', resolve, { once: true });
-  socket.addEventListener('error', reject, { once: true });
-});
-let sequence = 0;
-const pending = new Map();
-socket.addEventListener('message', ({ data }) => {
-  const event = JSON.parse(data);
-  const request = pending.get(event.id);
-  if (!request) return;
-  pending.delete(event.id);
-  event.error ? request.reject(new Error(JSON.stringify(event.error))) : request.resolve(event.result);
-});
-function evaluate(expression) {
-  return new Promise((resolve, reject) => {
-    const id = ++sequence;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error('Native reading check timed out.')); }, 25_000);
-    pending.set(id, {
-      resolve: (result) => {
-        clearTimeout(timer);
-        result.exceptionDetails ? reject(new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)) : resolve(result.result.value);
-      },
-      reject: (error) => { clearTimeout(timer); reject(error); },
-    });
-    socket.send(JSON.stringify({ id, method: 'Runtime.evaluate',
-      params: { expression, awaitPromise: true, returnByValue: true } }));
-  });
-}
+const host = await connect({ timeout: 25_000 });
+const { evaluate } = host;
 try {
-  assert.equal(await evaluate('app.vault.adapter.basePath'), vault, 'Refusing a non-sandbox app.');
   const result = await evaluate(String.raw`(async()=>{
  const wait=async(fn)=>{for(let i=0;i<60;i++){const v=await fn();if(v)return v;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out waiting for native UI');};
  const original=app.workspace.activeLeaf;
@@ -58,7 +16,7 @@ try {
  try{
   await wait(async()=> (await app.plugins.plugins.fileclass.api.explain(file.path))?.fileClasses.includes('article'));
   leaf=app.workspace.getLeaf('tab');await leaf.openFile(file,{state:{mode:'source'}});
-  await wait(()=>app.plugins.plugins.arbor.seen.get(leaf)===file);
+  await wait(()=>app.plugins.plugins.arbor.testing.hasRouted(leaf, file));
   for(const [mode,source] of [['source',false],['preview',false],['source',true]]){
    await leaf.setViewState({type:'markdown',state:{file:file.path,mode,source},active:true});
    const view=leaf.view;
@@ -89,7 +47,7 @@ try {
    await wait(()=>!dialog.isConnected);
    app.workspace.setActiveLeaf(leaf);
    await leaf.openFile(file);
-   await wait(()=>app.plugins.plugins.arbor.seen.get(leaf)===file);
+   await wait(()=>app.plugins.plugins.arbor.testing.hasRouted(leaf, file));
   }
   return {paging:results,captureSavedInAllThreeModes:captures.length};
  }finally{
@@ -101,4 +59,6 @@ try {
 })()
 `);
   console.log(JSON.stringify(result));
-} finally { socket.close(); }
+} finally {
+  host.close();
+}

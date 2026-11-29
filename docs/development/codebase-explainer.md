@@ -4,7 +4,7 @@ chrome: title
 view: full
 ---
 
-[Markdown files hold the articles and their workflow state](#vault). [Fileclass owns note types](#types); Arbor adds explicit reading, capture, and import actions.
+[Markdown files hold the articles and workflow state](#vault). [Fileclass owns membership](#types); Arbor supplies reading, capture, marking and explicit import actions.
 
 ```figure
 id: architecture
@@ -15,223 +15,138 @@ nodes:
     at: [1, 1]
     kind: store
     focal: true
-    about: "Store article text and YAML properties in the vault. The reading and extraction fields are independent; folders do not determine note types."
+    about: "Store article text and YAML properties in the vault. Reading state and extraction status are independent; folders do not determine membership."
   reader:
     label: Native reading
     at: [0, 0]
-    about: "Uses Obsidian's Markdown view with previous and next screenful actions. src/reading/native-view.ts and screenful.ts support preview and source modes."
+    about: "reading/router.ts respects source-mode choices and focused editors. Native controls step through the existing Markdown view; Arbor does not replace the document."
+  positions:
+    label: Resume reading
+    at: [1, 0]
+    about: "reading/position-session.ts captures visible-text bookmarks. Return to dog-ear chooses the return article, reports ambiguous pointers and otherwise falls back to Inbox."
   queues:
     label: Reading queues
     at: [2, 0]
-    about: "Lists Stream, Inbox, Later, and Done from the reading field. src/reading-state.ts defines rules; state-host.ts validates writes; queue-view.ts presents them."
+    about: "states/ owns Stream, Inbox, Later and Done transitions. A queue presents one reading state; moving between queues does not move files."
   types:
     label: Fileclass
     at: [0, 1]
     kind: external
-    about: "Determines article membership and validates reading-state writes through its public API. Arbor respects its configured binding alias rather than assuming a fixed YAML key."
+    about: "platform/fileclass.ts owns typed v1 access, pinned sessions and recognition waits. Malformed membership is unknown; routing leaves native Markdown alone."
   capture:
     label: URL capture
     at: [2, 1]
-    about: "Saves URLs without fetching, or explicitly creates and extracts a new article. These are separate commands with different duplicate-handling rules."
+    about: "capture/ saves a deduplicated pending Inbox note locally. Online saving and opening can then attempt extraction; existing writing is never replaced."
   schemas:
     label: Schema loader
     at: [0, 2]
-    about: "Creates article, feed, and clipping definitions only at unoccupied paths. src/schema-loading.ts verifies recognition; schema-bundle.ts embeds the files from schemas/."
+    about: "schemas/ creates supplied article, feed and clipping definitions only at unoccupied paths. It verifies recognition without changing Fileclass settings."
+  marking:
+    label: Keep clipping
+    at: [1, 2]
+    about: "marking/ captures supported continuous prose passages as independent notes with native provenance. Saved clippings derive read-only source highlights."
   feeds:
     label: Feed import
     at: [2, 2]
-    about: "Imports RSS and Atom entries on explicit refresh. src/feeds.ts parses and sanitizes; feed-host.ts creates subscriptions and Stream articles without replacing existing writing."
+    about: "feeds/ saves subscriptions offline and imports RSS/Atom on explicit refresh. Imported safe feed text enters Stream; refresh does not replace existing writing."
 edges:
   - vault -> reader
+  - vault -> positions
   - vault -> queues
   - types -> vault
   - capture -> vault
   - schemas -> vault
+  - vault -> marking
   - feeds -> vault
 notes:
   - on: vault
-    text: "The reading field selects a queue; extraction records a separate save outcome."
-  - on: types
-    text: "Fileclass supplies membership. An article needs neither a URL nor a reading state."
-caveat: "This is a responsibility map, not every call; queue state writes pass through Fileclass."
-story:
-  - {sel: vault, note: "Start with ordinary notes, not a separate article database."}
-  - {sel: types, note: "Ask Fileclass what a note is. Never infer its type from its folder."}
-  - {sel: reader, cmp: queues, note: "Reading a note and moving its queue state are separate actions."}
-  - {sel: capture, cmp: feeds, note: "Manual captures enter Inbox; feed imports enter Stream."}
+    text: "The reading field selects a queue; extraction records a separate outcome."
+  - on: marking
+    text: "Highlights are derived from saved quotations, not a second annotation database."
+caveat: "This is a responsibility map, not every call; Fileclass validates feature membership and metadata writes."
 ```
 
-```steps
-for: architecture
-```
+## Save, extract and confirm
 
-## Startup and reading
-
-[The plugin shell connects commands and host events](#shell). [Native reading keeps Obsidian's document and editor](#native).
-
-```figure
-id: runtime
-layout: flow
-nodes:
-  shell:
-    label: Plugin shell
-    at: [0, 0]
-    about: "src/main.ts loads settings and registers commands, dialogs, queues, and event listeners. Its unload handler cancels lifetime work and removes reading controls."
-  membership:
-    label: Article check
-    at: [1, 0]
-    about: "src/reading/article.ts asks Fileclass for membership in the configured article class. Unknown membership leaves Markdown alone; routing retries briefly while indexing catches up."
-  native:
-    label: Native view
-    at: [2, 0]
-    focal: true
-    about: "Routes confirmed articles toward preview without replacing the document. Explicit source choices remain in force, and focused source editors are not forced into preview."
-  controls:
-    label: Screenful actions
-    at: [3, 0]
-    about: "Moves the native viewport by its height minus 32 pixels. src/reading/screenful.ts clamps movement; native-view.ts binds each control to its current file and pane."
-edges:
-  - shell -> membership
-  - membership -> native
-  - native -> controls
-notes:
-  - on: native
-    text: "The same Markdown view supplies reading and editing."
-  - on: controls
-    text: "Screenful steps overlap by 32 pixels and stop at document boundaries."
-caveat: "src/reading/bookmark.ts contains quotation helpers, but durable position restoration and dog-ear behavior are not wired."
-```
-
-## Three ways content enters the vault
-
-[Offline saving does not fetch a website](#offline). [Immediate extraction only targets a newly created, explicitly named note](#immediate).
-
-```compare
-id: entry-paths
-items:
-  - id: offline
-    label: Save URL
-    focal: true
-    about: "article-capture-command.ts exposes the command and link menu. url-capture.ts serializes local saves and verifies bytes and Fileclass membership."
-    points:
-      - No network request
-      - Automatic filename
-      - Existing URL stays unchanged
-      - Multiple matches report a conflict
-      - "Inbox; extraction pending"
-  - id: immediate
-    label: Create and extract
-    about: "article-extraction-command.ts collects the URL and filename. article-capture.ts creates a placeholder and calls the guarded extraction save operation."
-    points:
-      - Explicit new filename
-      - Fetches website HTML
-      - No URL deduplication in this path
-      - Writes only the new placeholder
-      - "Inbox; completion requires verification"
-  - id: subscription
-    label: Refresh feeds
-    about: "feed-host.ts saves subscriptions without fetching. Explicit refresh selects recent entries, respects deleted_urls, and imports safe feed text."
-    points:
-      - Explicit RSS or Atom fetch
-      - Existing articles stay unchanged
-      - Up to 20 entries before age filtering
-      - Dated entries within one calendar month
-      - "Stream; no full-site extraction"
-notes:
-  - on: offline
-    text: "A pending URL note does not start an extraction worker."
-  - on: immediate
-    text: "Existing-note extraction and retry commands are not implemented."
-caveat: "Feed expiry and deletion are not implemented; the refresh path only respects an existing suppression list."
-```
-
-## What complete actually means
-
-[Completion follows verified body persistence](#completion), not merely a successful network response.
+[Capture establishes a local note before retrieval](#pending). [Completion requires verified body persistence](#complete), not merely a successful network response.
 
 ```figure
 id: persistence
 layout: flow
+grid: [3, 2]
 nodes:
-  placeholder:
-    label: New placeholder
+  pending:
+    label: Pending note
     at: [0, 0]
-    about: "article-extraction-save.ts requires exact initial bytes, an empty body, and pending status. Existing writing or an unexpected binding blocks the operation."
-  extractor:
-    label: HTML to Markdown
+    about: "Save URL to Inbox ignores fragments for article identity but retains meaningful query strings. Existing matches are reused; ambiguous matches block creation."
+  retrieve:
+    label: Retrieve HTML
     at: [1, 0]
-    about: "article-extraction.ts uses Defuddle and DOMPurify with bounded inert HTML parsing. It rejects restricted pages and unsafe plugin syntax; it never writes notes."
-  body:
-    label: Save and verify
+    about: "Automatic or explicit extraction requires an empty pending Fileclass article. Offline retrieval leaves it pending; unrelated writing blocks extraction."
+  convert:
+    label: Safe Markdown
     at: [2, 0]
-    about: "article-extraction-host.ts compares bytes inside vault.process and reads the result back. It follows file identity through renames and refuses open source editors."
-  completion:
+    about: "Defuddle and DOMPurify process bounded inert HTML. Restricted pages and active plugin syntax are rejected; content links retain useful URL fragments."
+  body:
+    label: Guarded body save
+    at: [2, 1]
+    about: "platform/note/guarded-store.ts compares exact bytes inside vault.process. It checks file identity, confirms readback and applies the caller's explicit editor policy."
+  complete:
     label: Mark complete
-    at: [3, 0]
+    at: [1, 1]
     focal: true
-    about: "Sets extraction to complete only after the body is verified. A second conditional write and read-back verify the final status without overwriting concurrent changes."
+    about: "The extraction coordinator advances status only after verifying the saved body. A separate conditional write and readback confirm completion."
   outcomes:
     label: Other outcomes
-    at: [2, 1]
-    kind: boundary
-    about: "Failed means extraction failed and failure status was verified. Conflict means the contract changed; uncertain means persistence cannot be confirmed, so writes are not blindly repeated."
+    at: [0, 1]
+    about: "Conflict preserves changed writing. Failed means failure status was confirmed; uncertain means persistence is not confirmed and writes are never blindly repeated."
 edges:
-  - placeholder -> extractor
-  - extractor -> body
-  - body -> completion
-  - extractor --> outcomes
-  - body --> outcomes
-  - completion --> outcomes
+  - pending -> retrieve
+  - retrieve -> convert
+  - convert -> body
+  - body -> complete
+  - complete -> outcomes
 notes:
-  - on: completion
-    text: "The body is verified before the completion field advances."
-  - on: outcomes
-    text: "Conflicts preserve writing. Uncertain writes are not automatically retried or rolled back."
-caveat: "This path is single-use for new placeholders, not a general article replacement or recovery engine."
+  - on: complete
+    text: "A saved body is verified before its completion status advances."
+caveat: "Other outcomes can occur at each step; the final node summarizes them rather than adding a mandatory write."
 ```
 
-## Development and evidence
+The older explicit-filename Create and extract command is removed. Use Save URL to Inbox and Extract current article. This workflow does not replace existing article bodies or retry failed extractions.
 
-[The synthetic sandbox isolates native-host checks](#sandbox). [Unit tests do not establish real-device behavior](#tests).
+## Modules and verification
 
-```figure
-id: development
-layout: flow
-nodes:
-  source:
-    label: Source and specs
-    at: [0, 0]
-    about: "src/ contains runtime code; schemas/ supplies Fileclass assets. specs/ records direction, GLOSSARY.md defines terms, and docs/ records research, limits, and evidence."
-  build:
-    label: Build
-    at: [1, 0]
-    about: "scripts/build.mjs bundles main.ts with esbuild and leaves Obsidian external. dist/ holds the generated CommonJS plugin and manifest; npm run check also typechecks and tests."
-  sandbox:
-    label: Synthetic vault
-    at: [2, 0]
+[Shared infrastructure hides repeated integration knowledge](#shared). [Node tests and native-host checks prove different things](#verification).
+
+```compare
+id: engineering
+items:
+  - id: shared
+    label: Source structure
     focal: true
-    about: "scripts/setup-sandbox.mjs creates owned fixtures and installs pinned Fileclass artifacts under .sandbox/. Use dev in the main worktree; ownership and symlink checks protect other vaults."
-  host:
-    label: Host checks
-    at: [3, 0]
-    about: "scripts/check-*-host.mjs checks real Obsidian behavior in the sandbox. .sandbox/ holds evidence and profiles; experiments/native-reading/ preserves the earlier feasibility prototype."
-  tests:
-    label: Automated tests
-    at: [1, 1]
-    about: "tests/ uses Node's test runner, fake host environments, and JSDOM. Cases cover rules, sanitization, races, uncertain writes, reading controls, and sandbox protections."
-edges:
-  - source -> build
-  - build -> sandbox
-  - sandbox -> host
-  - source -> tests
-notes:
-  - on: sandbox
-    text: "Setup preserves existing files; sandbox:update explicitly replaces Arbor artifacts with backups."
-  - on: tests
-    text: "Mock and DOM tests cover contracts; native-host checks cover Obsidian integration."
-caveat: "This explanation comes from source inspection; creating it does not rerun plugin tests or certify device support."
+    about: "main.ts composes feature registrations and cross-feature actions. platform/ never imports features; pure cores remain free of Obsidian runtime imports."
+    points:
+      - Feature folders own policy
+      - Fileclass owns type authority
+      - Shared note I/O preserves safety
+      - Sessions own lifecycle state
+      - src/README.md maps the modules
+  - id: verification
+    label: Development evidence
+    about: "Node tests cover pure rules, host adapters, DOM behaviour and races. Real Obsidian checks use only the owned synthetic vault after integration into dev."
+    points:
+      - Formatting and type checks
+      - Node and architecture tests
+      - Plugin build in dist
+      - Main-worktree sandbox on dev
+      - Relevant native-host checks
+caveat: "Source refactors and DOM tests do not establish real Obsidian pop-out, theme or device behaviour."
 ```
 
-```note
-Scope: the dev implementation inspected for this explanation. Marking has a spec and clipping schema, but no working capture action. Development feedback remains on a separate feature branch. The overview groups host adapters with their features and omits helper calls, settings dialogs, and indexing-event details.
-```
+Build artifacts include `main.js`, `manifest.json` and `styles.css`. Obsidian owns preview stylesheet loading; editor rules remain scoped through CodeMirror. The plugin does not inject preview styles into each document.
+
+Host scripts share CDP access through `scripts/support/host.mjs`. They verify sandbox ownership and the connected vault before operating. They inspect the narrow `plugin.testing` seam rather than mutable private feature fields.
+
+The finished native-reading prototype is removed from the working tree. Its research notes and Git history retain the feasibility findings.
+
+See [the source map](../../src/README.md), [sandbox guide](sandbox.md), and [implementation record](codebase-improvements.md) for contracts and verification limits.

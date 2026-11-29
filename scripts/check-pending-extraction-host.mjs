@@ -1,54 +1,17 @@
 import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { assertSandboxPath } from './sandbox-paths.mjs';
+import { connect } from './support/host.mjs';
 
-const repository = fileURLToPath(new URL('../', import.meta.url));
-const markerPath = new URL('../.sandbox/vault/.arbor-sandbox.json', import.meta.url);
-await assertSandboxPath(repository, fileURLToPath(markerPath));
-const marker = JSON.parse(await readFile(markerPath, 'utf8'));
-assert.equal(marker.repository, repository);
-assert.equal(marker.purpose, 'arbor-synthetic-vault');
-const vault = fileURLToPath(new URL('../.sandbox/vault', import.meta.url));
-const targets = await (await fetch('http://127.0.0.1:19223/json/list', {
-  signal: AbortSignal.timeout(3_000),
-})).json();
-const target = targets.find(({ url }) => url === 'app://obsidian.md/index.html');
-assert.ok(target, 'Open only the repository-owned sandbox with --debug first.');
-const socket = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => {
-  socket.addEventListener('open', resolve, { once: true });
-  socket.addEventListener('error', reject, { once: true });
-});
-let sequence = 0;
-const pending = new Map();
-socket.addEventListener('message', ({ data }) => {
-  const event = JSON.parse(data);
-  const request = pending.get(event.id);
-  if (!request) return;
-  pending.delete(event.id);
-  event.error ? request.reject(new Error(JSON.stringify(event.error))) : request.resolve(event.result);
-});
-function evaluate(expression) {
-  return new Promise((resolve, reject) => {
-    const id = ++sequence;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error('Native reading check timed out.')); }, 25_000);
-    pending.set(id, {
-      resolve: (result) => {
-        clearTimeout(timer);
-        result.exceptionDetails ? reject(new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)) : resolve(result.result.value);
-      },
-      reject: (error) => { clearTimeout(timer); reject(error); },
-    });
-    socket.send(JSON.stringify({ id, method: 'Runtime.evaluate',
-      params: { expression, awaitPromise: true, returnByValue: true } }));
-  });
-}
+const host = await connect({ timeout: 25_000 });
+const { evaluate } = host;
 
 let requests = 0;
-const html = '<title>Pending extraction proof</title><article><h1>Pending extraction proof</h1><p>' +
-  'A synthetic article confirms that saved URL capture and pending-note extraction share safe persistence. '.repeat(12) + '</p></article>';
+const html =
+  '<title>Pending extraction proof</title><article><h1>Pending extraction proof</h1><p>' +
+  'A synthetic article confirms that saved URL capture and pending-note extraction share safe persistence. '.repeat(
+    12,
+  ) +
+  '</p></article>';
 const server = createServer((request, response) => {
   requests++;
   response.writeHead(200, { 'content-type': 'text/html' });
@@ -60,7 +23,6 @@ await new Promise((resolve, reject) => {
 });
 const base = 'http://127.0.0.1:' + server.address().port;
 try {
-  assert.equal(await evaluate('app.vault.adapter.basePath'), vault, 'Refusing a non-sandbox app.');
   const result = await evaluate(`(async () => {
     const base = ${JSON.stringify(base)};
     let phase = 'initialise';
@@ -98,7 +60,7 @@ try {
       try { await wait(async () => {
         const bytes = await app.vault.read(file);
         if (/extraction: complete/.test(bytes)) return true;
-        if (!app.plugins.plugins.arbor.pendingExtraction.jobs.has(file) && bytes.includes('synthetic article confirms'))
+        if (!app.plugins.plugins.arbor.testing.isExtractionPending(file) && bytes.includes('synthetic article confirms'))
           throw new Error('Extraction stopped after saving the body.');
         return false;
       }); }
@@ -121,7 +83,7 @@ try {
       const manual = await saved('manual', true);
       if (!/extraction: pending/.test(await app.vault.read(manual))) throw new Error('Offline capture did not remain pending.');
       phase = 'manual command preparation';
-      await wait(() => !app.plugins.plugins.arbor.pendingExtraction.jobs.has(manual));
+      await wait(() => !app.plugins.plugins.arbor.testing.isExtractionPending(manual));
       leaf = app.workspace.activeLeaf;
       if (leaf.view.file !== manual) throw new Error('Offline capture did not open its saved article.');
       Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
@@ -145,6 +107,6 @@ try {
   assert.equal(requests, 3, 'Save/open/manual triggers must retrieve each URL only once.');
   console.log(JSON.stringify({ ...result, requests }));
 } finally {
-  socket.close();
-  await new Promise(resolve => server.close(resolve));
+  host.close();
+  await new Promise((resolve) => server.close(resolve));
 }

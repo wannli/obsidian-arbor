@@ -4,9 +4,21 @@ import { isArticle } from '../src/reading/article.ts';
 import { nextScreenPosition } from '../src/reading/screenful.ts';
 
 function fileclass(classes = ['article']) {
-  return { settings: { classFilesPath: 'Classes', fileClassAlias: 'kind' },
-    api: { version: '1.1', async listFileClasses() { return []; }, async getSchema() { return null; },
-      async explain() { return { fileClasses: classes }; } } };
+  return {
+    settings: { classFilesPath: 'Classes', fileClassAlias: 'kind' },
+    api: {
+      version: '1.1',
+      async listFileClasses() {
+        return [];
+      },
+      async getSchema() {
+        return null;
+      },
+      async explain() {
+        return { fileClasses: classes };
+      },
+    },
+  };
 }
 
 test('Fileclass membership, not a legacy type or folder name, selects articles', async () => {
@@ -15,19 +27,30 @@ test('Fileclass membership, not a legacy type or folder name, selects articles',
   assert.equal(await isArticle(() => fileclass(['feed']), 'Articles/article.md'), false);
   const essays = fileclass(['essay']);
   assert.equal(await isArticle(() => essays, 'Anywhere/An article.md', 'essay'), true);
-  assert.equal(await isArticle(() => fileclass(['article']), 'Anywhere/An article.md', 'essay'), false);
+  assert.equal(
+    await isArticle(() => fileclass(['article']), 'Anywhere/An article.md', 'essay'),
+    false,
+  );
   assert.equal(await isArticle(() => null, 'Articles/article.md'), false);
 });
 
 test('unavailable, reloaded and incomplete Fileclass leave Markdown untouched', async () => {
   const plugin = fileclass();
-  plugin.api.explain = async () => { throw Error('offline'); };
+  plugin.api.explain = async () => {
+    throw Error('offline');
+  };
   assert.equal(await isArticle(() => plugin, 'a.md'), false);
   const changed = fileclass();
   let current = changed;
-  changed.api.explain = async () => { current = fileclass(); return { fileClasses: ['article'] }; };
+  changed.api.explain = async () => {
+    current = fileclass();
+    return { fileClasses: ['article'] };
+  };
   assert.equal(await isArticle(() => current, 'a.md'), false);
-  assert.equal(await isArticle(() => ({ ...fileclass(), settings: { fileClassAlias: '' } }), 'a.md'), false);
+  assert.equal(
+    await isArticle(() => ({ ...fileclass(), settings: { fileClassAlias: '' } }), 'a.md'),
+    false,
+  );
 });
 
 test('screenful buttons step with overlap and clamp without article navigation', () => {
