@@ -1,42 +1,45 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
+import { bundleTest } from './support/bundle.mjs';
 import { parse, stringify } from 'yaml';
-import { fileURLToPath } from 'node:url';
+import { fakeFileclass } from './support/fileclass.mjs';
 
 // Bundle only the adapter against a minimal Obsidian host. Native Fileclass behavior
 // still requires the separate Obsidian proof; this catches our integration contract.
-const root = fileURLToPath(new URL('../', import.meta.url));
-const bundled = await build({
-  stdin: { contents: "export {createReadingQueues} from './src/state-host.ts'; export {TFile} from 'obsidian';", resolveDir: root },
-  write: false, bundle: true, platform: 'node', format: 'esm', external: ['file:*'],
-  plugins: [{ name: 'obsidian-test-host', setup(builder) {
-    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'test' }));
-    builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({
-      contents: `import {parse} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
-        export class TFile { constructor(path) {this.path = path; this.extension = 'md';} }
+const { createReadingQueues, TFile } = await bundleTest(
+  "export {createReadingQueues} from './src/states/host.ts'; export {TFile} from 'obsidian';",
+  {
+    external: ['file:*'],
+    obsidian: `import {parse} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
+        export {TFile} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
         export const parseYaml = parse;
         export function getFrontMatterInfo(text) {
           const match = text.match(/^---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/);
           return {exists: !!match, frontmatter: match?.[1] ?? ''};
         }`,
-      resolveDir: root,
-    }));
-  } }],
-});
-const { createReadingQueues, TFile } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
+  },
+);
 
 function fixture() {
   const file = new TFile('Article.md');
-  let content = '---\nkind: article\nreading: inbox\nextraction: complete\ncustom: kept\n---\nUser **writing**.\n';
+  let content =
+    '---\nkind: article\nreading: inbox\nextraction: complete\ncustom: kept\n---\nUser **writing**.\n';
   let member = true;
   let active = true;
   const calls = [];
   const api = {
     version: '1.1',
-    async getSchema(name) { return name === 'article' ? { name } : null; },
-    async listNotes(name, options) { calls.push(['list', name, options]); return member ? [{ path: file.path, values: parse(content.split('---\n')[1]) }] : []; },
-    async explain(path) { calls.push(['explain', path]); return member ? { fileClasses: ['article'] } : null; },
+    async getSchema(name) {
+      return name === 'article' ? { name } : null;
+    },
+    async listNotes(name, options) {
+      calls.push(['list', name, options]);
+      return member ? [{ path: file.path, values: parse(content.split('---\n')[1]) }] : [];
+    },
+    async explain(path) {
+      calls.push(['explain', path]);
+      return member ? { fileClasses: ['article'] } : null;
+    },
     async setValue(path, field, state) {
       calls.push(['set', path, field, state]);
       const [, yaml, body] = content.split('---\n');
@@ -44,14 +47,32 @@ function fixture() {
       return { ok: true };
     },
   };
-  const plugin = { api }; // No settings/alias access: membership belongs entirely to Fileclass.
-  const app = { vault: {
-    getAbstractFileByPath: (path) => file.path === path ? file : null,
-    read: async () => content,
-  } };
-  const queues = createReadingQueues(app, () => active ? plugin : null, () => 'article');
-  return { app, file, api, calls, queues, content: () => content,
-    disable: () => { active = false; }, unclassify: () => { member = false; } };
+  const plugin = fakeFileclass(api); // Configuration is validated; membership still belongs to Fileclass.
+  const app = {
+    vault: {
+      getAbstractFileByPath: (path) => (file.path === path ? file : null),
+      read: async () => content,
+    },
+  };
+  const queues = createReadingQueues(
+    app,
+    () => (active ? plugin : null),
+    () => 'article',
+  );
+  return {
+    app,
+    file,
+    api,
+    calls,
+    queues,
+    content: () => content,
+    disable: () => {
+      active = false;
+    },
+    unclassify: () => {
+      member = false;
+    },
+  };
 }
 
 test('adapter uses Fileclass membership and its validated writer, not a binding alias or type field', async () => {
@@ -59,7 +80,10 @@ test('adapter uses Fileclass membership and its validated writer, not a binding 
   assert.equal((await f.queues.list('inbox')).length, 1);
   assert.deepEqual(f.calls[0], ['list', 'article', { columns: ['title', 'reading'] }]);
   assert.equal((await f.queues.move('Article.md', 'later')).outcome, 'saved');
-  assert.deepEqual(f.calls.find(([action]) => action === 'set'), ['set', 'Article.md', 'reading', 'later']);
+  assert.deepEqual(
+    f.calls.find(([action]) => action === 'set'),
+    ['set', 'Article.md', 'reading', 'later'],
+  );
   const values = parse(f.content().split('---\n')[1]);
   assert.equal(values.kind, 'article');
   assert.equal(values.extraction, 'complete');
@@ -79,28 +103,48 @@ test('adapter refuses unavailable Fileclass or schema, rather than reporting emp
 test('reclassification during inspection prevents writing; moved identities use their new paths', async () => {
   const f = fixture();
   let inspections = 0;
-  f.api.explain = async () => ++inspections === 1 ? { fileClasses: ['article'] } : null;
+  f.api.explain = async () => (++inspections === 1 ? { fileClasses: ['article'] } : null);
   assert.equal((await f.queues.move('Article.md', 'done')).outcome, 'unconfirmed');
-  assert.equal(f.calls.some(([action]) => action === 'set'), false);
+  assert.equal(
+    f.calls.some(([action]) => action === 'set'),
+    false,
+  );
   const moved = fixture();
-  moved.api.explain = async () => { moved.file.path = 'Moved.md'; return { fileClasses: ['article'] }; };
+  moved.api.explain = async () => {
+    moved.file.path = 'Moved.md';
+    return { fileClasses: ['article'] };
+  };
   assert.equal((await moved.queues.move('Article.md', 'done')).path, 'Moved.md');
-  assert.deepEqual(moved.calls.find(([action]) => action === 'set'), ['set', 'Moved.md', 'reading', 'done']);
+  assert.deepEqual(
+    moved.calls.find(([action]) => action === 'set'),
+    ['set', 'Moved.md', 'reading', 'done'],
+  );
 });
 
 test('replacement files and dependency unloads during inspection cannot authorize writes', async () => {
   const replaced = fixture();
   let inspections = 0;
   replaced.api.explain = async () => {
-    if (++inspections === 2) replaced.app.vault.getAbstractFileByPath = () => new TFile('Article.md');
+    if (++inspections === 2)
+      replaced.app.vault.getAbstractFileByPath = () => new TFile('Article.md');
     return { fileClasses: ['article'] };
   };
   assert.equal((await replaced.queues.move('Article.md', 'done')).outcome, 'unconfirmed');
-  assert.equal(replaced.calls.some(([action]) => action === 'set'), false);
+  assert.equal(
+    replaced.calls.some(([action]) => action === 'set'),
+    false,
+  );
   const disabled = fixture();
-  disabled.api.explain = async () => { disabled.disable(); return { fileClasses: ['article'] }; };
-  assert.equal((await disabled.queues.move('Article.md', 'done')).outcome, 'unconfirmed');
-  assert.equal(disabled.calls.some(([action]) => action === 'set'), false);
+  disabled.api.explain = async () => {
+    disabled.disable();
+    return { fileClasses: ['article'] };
+  };
+  // The pinned read fails before mutation eligibility; no write has started to report as uncertain.
+  await assert.rejects(disabled.queues.move('Article.md', 'done'), /changed/u);
+  assert.equal(
+    disabled.calls.some(([action]) => action === 'set'),
+    false,
+  );
 });
 
 test('schema validation errors and failed verification remain unconfirmed', async () => {

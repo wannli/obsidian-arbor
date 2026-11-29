@@ -1,34 +1,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
+import { bundleTest } from './support/bundle.mjs';
 import { stringify } from 'yaml';
-import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-const bundled = await build({
-  stdin: { contents: "export {default as Arbor} from './src/main.ts'; export {Notice, TFile} from 'obsidian';", resolveDir: root },
-  bundle: true, write: false, platform: 'node', format: 'esm', loader: { '.md': 'text' }, external: ['file:*'],
-  banner: { js: `import {createRequire} from 'node:module'; const require = createRequire(${JSON.stringify(new URL('../package.json', import.meta.url).href)});` },
-  plugins: [{ name: 'obsidian', setup(builder) {
-    builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'test' }));
-    builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: `
+const { Arbor, Notice, TFile } = await bundleTest(
+  "export {default as Arbor} from './src/main.ts'; export {Notice, TFile} from 'obsidian';",
+  {
+    external: ['file:*'],
+    loader: { '.md': 'text' },
+    banner: {
+      js: `import {createRequire} from 'node:module'; const require = createRequire(${JSON.stringify(new URL('../package.json', import.meta.url).href)});`,
+    },
+    obsidian: `
       export {parse as parseYaml, stringify as stringifyYaml} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
-      export class TFile { constructor(path) { this.path = path; this.extension = 'md'; } }
+      export {TFile, MarkdownView, Notice, parseLinktext} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
       export class TFolder {}
-      export class MarkdownView {}
+
       export class MarkdownRenderChild {}
       export class SuggestModal {}
       export const editorInfoField = {};
-      export function parseLinktext(text) {
-        const at = text.indexOf('#');
-        return at < 0 ? {path: text, subpath: ''} : {path: text.slice(0, at), subpath: text.slice(at)};
-      }
+
       export class Modal {}
       export class ItemView {}
       export class Menu {}
       export class Setting {}
       export class PluginSettingTab {}
-      export class Notice { static messages = []; constructor(message) { Notice.messages.push(message); } }
+
       export function requestUrl() { throw Error('Return must not fetch'); }
       export function getFrontMatterInfo(text) {
         const match = text.match(/^---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/);
@@ -43,56 +40,89 @@ const bundled = await build({
         registerEvent() {} registerView() {} addSettingTab() {}
         registerMarkdownPostProcessor() {} registerEditorExtension() {} register() {}
       }
-    `, resolveDir: root }));
-  } }],
-});
-const { Arbor, Notice, TFile } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
+    `,
+  },
+);
 
 async function fixture(values) {
   Notice.messages.length = 0;
-  const files = values.map((value, index) => ({ file: new TFile(`${index}.md`), bytes: `---\n${stringify({ kind: 'article', ...value })}---\nArticle body.\n` }));
+  const files = values.map((value, index) => ({
+    file: new TFile(`${index}.md`),
+    bytes: `---\n${stringify({ kind: 'article', ...value })}---\nArticle body.\n`,
+  }));
   const opened = [];
-  const fileclass = { settings: { classFilesPath: 'Classes', fileClassAlias: 'kind' }, api: {
-    version: '1.1', async listFileClasses() { return []; }, async getSchema() { return {}; },
-    async listNotes() { return files.map(({ file }) => ({ path: file.path, values: {} })); },
-    async explain() { return { fileClasses: ['article'], fields: [] }; },
-  } };
+  const fileclass = {
+    settings: { classFilesPath: 'Classes', fileClassAlias: 'kind' },
+    api: {
+      version: '1.1',
+      async listFileClasses() {
+        return [];
+      },
+      async getSchema() {
+        return {};
+      },
+      async listNotes() {
+        return files.map(({ file }) => ({ path: file.path, values: {} }));
+      },
+      async explain() {
+        return { fileClasses: ['article'], fields: [] };
+      },
+    },
+  };
   const app = {
     plugins: { getPlugin: () => fileclass },
     workspace: {
-      getLeavesOfType: () => [], getActiveFile: () => null, on: () => ({}), onLayoutReady() {},
-      getLeaf: () => ({ async openFile(file) { opened.push(file.path); } }),
+      getLeavesOfType: () => [],
+      getActiveFile: () => null,
+      on: () => ({}),
+      onLayoutReady() {},
+      getLeaf: () => ({
+        async openFile(file) {
+          opened.push(file.path);
+        },
+      }),
     },
     metadataCache: { on: () => ({}) },
     vault: {
       on: () => ({}),
       getName: () => 'Synthetic Vault',
-      getAbstractFileByPath: path => files.find(({ file }) => file.path === path)?.file ?? null,
-      getFileByPath: path => files.find(({ file }) => file.path === path)?.file ?? null,
-      read: async file => files.find(row => row.file === file).bytes,
+      getAbstractFileByPath: (path) => files.find(({ file }) => file.path === path)?.file ?? null,
+      getFileByPath: (path) => files.find(({ file }) => file.path === path)?.file ?? null,
+      read: async (file) => files.find((row) => row.file === file).bytes,
     },
   };
   const plugin = new Arbor(app);
   await plugin.onload();
   return { plugin, opened, files, notices: Notice.messages };
 }
-const settle = () => new Promise(resolve => setImmediate(resolve));
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('registered return command opens the dog-ear without changing article bytes or fetching', async () => {
-  const f = await fixture([{ dog_ear: true, reading: 'stream', bookmark: 'Article body.' }, { reading: 'inbox' }]);
-  const before = f.files.map(row => row.bytes);
+  const f = await fixture([
+    { dog_ear: true, reading: 'stream', bookmark: 'Article body.' },
+    { reading: 'inbox' },
+  ]);
+  const before = f.files.map((row) => row.bytes);
   await f.plugin.commands.get('return-to-dog-ear').callback();
   assert.deepEqual(f.opened, ['0.md']);
-  assert.deepEqual(f.files.map(row => row.bytes), before);
+  assert.deepEqual(
+    f.files.map((row) => row.bytes),
+    before,
+  );
   f.plugin.onunload();
 });
 
 test('registered vault-aware URI ignores other vaults and opens the same return target', async () => {
-  const f = await fixture([{ reading: 'inbox', published: '2026-01-01' }, { reading: 'inbox', published: '2026-02-01' }]);
+  const f = await fixture([
+    { reading: 'inbox', published: '2026-01-01' },
+    { reading: 'inbox', published: '2026-02-01' },
+  ]);
   const handler = f.plugin.protocols.get('arbor');
-  handler({ vault: 'Other', view: 'dog-ear' }); await settle();
+  handler({ vault: 'Other', view: 'dog-ear' });
+  await settle();
   assert.deepEqual(f.opened, []);
-  handler({ vault: 'Synthetic Vault', view: 'dog-ear' }); await settle();
+  handler({ vault: 'Synthetic Vault', view: 'dog-ear' });
+  await settle();
   assert.deepEqual(f.opened, ['1.md']);
   f.plugin.onunload();
 });

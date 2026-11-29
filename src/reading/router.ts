@@ -1,0 +1,167 @@
+import { MarkdownView } from 'obsidian';
+import type { App, Plugin, TFile, WorkspaceLeaf } from 'obsidian';
+import { isArticle } from './article.ts';
+import type { NativeReadingView } from './native-view.ts';
+import type { ReadingPositionView } from './position-view.ts';
+
+/** Owns per-leaf routing choices and rejects stale membership and host transitions. */
+export class ReadingRouter {
+  private readonly seen = new Map<WorkspaceLeaf, TFile>();
+  private readingTurn = 0;
+
+  constructor(
+    private readonly app: App,
+    private readonly getFileclass: () => unknown,
+    private readonly articleClass: () => string,
+    private readonly signal: AbortSignal,
+    private readonly reading: Pick<NativeReadingView, 'show' | 'remove' | 'dispose'>,
+    private readonly positionView: Pick<ReadingPositionView, 'reconcile' | 'show'>,
+  ) {}
+
+  register(plugin: Plugin, opened: (file: TFile) => void): void {
+    plugin.registerEvent(
+      this.app.workspace.on('file-open', (file) => {
+        void this.route(file);
+        if (file) opened(file);
+      }),
+    );
+    plugin.registerEvent(
+      this.app.workspace.on('active-leaf-change', () => {
+        void this.route(this.app.workspace.getActiveFile());
+      }),
+    );
+    plugin.registerEvent(
+      this.app.workspace.on('layout-change', () => {
+        void this.route(this.app.workspace.getActiveFile());
+      }),
+    );
+    plugin.registerEvent(
+      this.app.metadataCache.on('changed', (file) => {
+        if (
+          this.app.workspace.activeLeaf?.view instanceof MarkdownView &&
+          this.app.workspace.activeLeaf.view.file === file &&
+          this.seen.get(this.app.workspace.activeLeaf) !== file
+        ) {
+          void this.route(file);
+        }
+      }),
+    );
+    this.app.workspace.onLayoutReady(() => {
+      if (this.signal.aborted) return;
+      const file = this.app.workspace.getActiveFile();
+      void this.route(file);
+      if (file) opened(file);
+    });
+  }
+
+  hasSeen(leaf: WorkspaceLeaf, file: TFile): boolean {
+    return this.seen.get(leaf) === file;
+  }
+
+  articleClassChanged(): void {
+    const leaf = this.app.workspace.activeLeaf;
+    if (leaf) this.seen.delete(leaf);
+    void this.route(this.app.workspace.getActiveFile());
+  }
+
+  dispose(): void {
+    this.readingTurn++;
+    this.reading.dispose();
+    this.seen.clear();
+  }
+
+  async openAsMarkdown(view: MarkdownView): Promise<void> {
+    if (!view.file || this.seen.get(view.leaf) !== view.file) return;
+    const state = view.leaf.getViewState();
+    await view.leaf.setViewState({
+      ...state,
+      state: { ...state.state, file: view.file.path, mode: 'source' },
+    });
+    this.reading.show(view.leaf, view, view.file);
+  }
+
+  async route(file: TFile | null, attempt = 0): Promise<void> {
+    if (this.signal.aborted) return;
+    this.positionView.reconcile(
+      this.app.workspace.getLeavesOfType('markdown'),
+      this.app.workspace.activeLeaf,
+    );
+    const turn = ++this.readingTurn;
+    const leaf = this.app.workspace.activeLeaf;
+    if (!leaf || !(leaf.view instanceof MarkdownView) || !file || leaf.view.file !== file) return;
+    const view = leaf.view;
+    const previous = this.seen.get(leaf);
+    // A source-mode choice remains in force for this file in this leaf.
+    if (previous === file) {
+      this.reading.show(leaf, view, file);
+      void this.positionView.show(leaf, view, file);
+      return;
+    }
+    this.reading.remove(leaf);
+    const article = await isArticle(this.getFileclass, file.path, this.articleClass());
+    if (
+      this.signal.aborted ||
+      turn !== this.readingTurn ||
+      this.app.workspace.activeLeaf !== leaf ||
+      leaf.view !== view ||
+      view.file !== file
+    )
+      return;
+    const retry = () => {
+      if (attempt >= 2) return;
+      setTimeout(
+        () => {
+          if (
+            !this.signal.aborted &&
+            this.app.workspace.activeLeaf === leaf &&
+            leaf.view === view &&
+            view.file === file &&
+            this.seen.get(leaf) !== file
+          ) {
+            void this.route(file, attempt + 1);
+          }
+        },
+        attempt === 0 ? 250 : 750,
+      );
+    };
+    // New files can open before Fileclass finishes indexing their binding.
+    if (!article) {
+      retry();
+      return;
+    }
+    // Confirmed articles get controls even when the host keeps a focused editor open.
+    this.reading.show(leaf, view, file);
+    if (view.getMode() === 'source' && view.editor.hasFocus()) {
+      this.seen.set(leaf, file);
+      return;
+    }
+    if (view.getMode() !== 'preview') {
+      const state = leaf.getViewState();
+      try {
+        await leaf.setViewState({
+          ...state,
+          state: { ...state.state, file: file.path, mode: 'preview' },
+        });
+      } catch {
+        return; /* Keep the host's Markdown view if it declines a mode switch. */
+      }
+    }
+    if (
+      this.signal.aborted ||
+      turn !== this.readingTurn ||
+      this.app.workspace.activeLeaf !== leaf ||
+      leaf.view !== view ||
+      view.file !== file
+    )
+      return;
+    // Obsidian may accept a preview request while a prior openFile transition is still
+    // in flight, then finish that older transition in source mode. Confirm the outcome.
+    if (view.getMode() !== 'preview') {
+      retry();
+      return;
+    }
+    this.seen.set(leaf, file);
+    this.reading.show(leaf, view, file);
+    void this.positionView.show(leaf, view, file);
+  }
+}

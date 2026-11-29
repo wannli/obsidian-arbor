@@ -7,7 +7,9 @@ import { parseDocument } from 'yaml';
 const modulePath = process.argv[2];
 if (!modulePath) {
   console.error('Usage: npm run test:schemas:fileclass -- /path/to/reviewed-fileclass-pure.mjs');
-  console.error('The module must export parseFileClass, fileClassNameFromPath, resolveValues, validateField, and isRequired.');
+  console.error(
+    'The module must export parseFileClass, fileClassNameFromPath, resolveValues, validateField, and isRequired.',
+  );
   process.exit(1);
 }
 
@@ -20,7 +22,20 @@ function equal(actual, expected, message) {
   assertions++;
 }
 
-for (const name of ['article', 'feed', 'clipping', 'person', 'entity', 'location', 'topic', 'claim', 'ground', 'warrant', 'backing', 'question']) {
+for (const name of [
+  'article',
+  'feed',
+  'clipping',
+  'person',
+  'entity',
+  'location',
+  'topic',
+  'claim',
+  'ground',
+  'warrant',
+  'backing',
+  'question',
+]) {
   const raw = await readFile(new URL(`../schemas/${name}.md`, import.meta.url), 'utf8');
   const match = /^---\n([\s\S]*?)\n---(?:\n|$)/u.exec(raw);
   assert.ok(match, `${name}: complete frontmatter`);
@@ -31,7 +46,11 @@ for (const name of ['article', 'feed', 'clipping', 'person', 'entity', 'location
   equal(result.errors, [], `${name}: Fileclass parse errors`);
   equal(result.fields.length, declaration.fields.length, `${name}: no silently skipped fields`);
   equal(result.name, name, `${name}: exact case`);
-  equal(fileClassNameFromPath('Classes/', `Classes/${name}.md`), name, `${name}: lowercase path identity`);
+  equal(
+    fileClassNameFromPath('Classes/', `Classes/${name}.md`),
+    name,
+    `${name}: lowercase path identity`,
+  );
   parsed.set(name, result);
 }
 
@@ -73,18 +92,42 @@ for (const [schema, name, sample] of [
 }
 
 for (const current of parsed.get('article').fields) {
-  equal(validateField(current, undefined, resolveValues(current)).ok, true,
-    `article.${current.name}: all article fields optional`);
+  equal(
+    validateField(current, undefined, resolveValues(current)).ok,
+    true,
+    `article.${current.name}: all article fields optional`,
+  );
 }
-equal(validateField(field('feed', 'enabled'), false).ok, true, 'false is a valid explicit preference');
+equal(
+  validateField(field('feed', 'enabled'), false).ok,
+  true,
+  'false is a valid explicit preference',
+);
 equal(validateField(field('article', 'dog_ear'), false).ok, true, 'false is valid for dog-ear');
-equal(validateField(field('article', 'topics'), ['[[Topics/Example]]']).ok, true, 'topic link list accepted');
-equal(validateField(field('feed', 'deleted_urls'), ['https://example.test/article']).ok, true,
-  'suppressed URL list accepted');
-equal(validateField(field('article', 'published'), '2026-11-24T09:30').ok, true,
-  'existing publication string accepted');
-equal(validateField(field('feed', 'url'), 'not-a-url').ok, true,
-  'Input is not HTTP validation; feed operations must still validate URLs');
+equal(
+  validateField(field('article', 'topics'), ['[[Topics/Example]]']).ok,
+  true,
+  'topic link list accepted',
+);
+equal(
+  validateField(field('feed', 'deleted_urls'), ['https://example.test/article']).ok,
+  true,
+  'suppressed URL list accepted',
+);
+equal(
+  validateField(field('article', 'published'), '2026-11-24T09:30').ok,
+  true,
+  'existing publication string accepted',
+);
+equal(
+  validateField(field('feed', 'url'), 'not-a-url').ok,
+  true,
+  'Input is not HTTP validation; feed operations must still validate URLs',
+);
 
-console.log(`PASS: ${parsed.size} schemas parsed by the supplied Fileclass module; ${assertions} assertions.`);
-console.log('Source-parser/value compatibility only: no live Fileclass indexing, Obsidian, Sync, or other-plugin behavior tested.');
+console.log(
+  `PASS: ${parsed.size} schemas parsed by the supplied Fileclass module; ${assertions} assertions.`,
+);
+console.log(
+  'Source-parser/value compatibility only: no live Fileclass indexing, Obsidian, Sync, or other-plugin behavior tested.',
+);

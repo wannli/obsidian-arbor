@@ -3,7 +3,7 @@
   "name": "Arbor",
   "version": "0.0.1",
   "minAppVersion": "1.12.7",
-  "description": "File-first reading and marking. Initial development build: supplied Fileclass schema loading.",
+  "description": "File-first reading and marking with Fileclass, offline URL capture, feed import, bookmarks and clippings.",
   "author": "wannli",
   "authorUrl": "https://github.com/wannli",
   "isDesktopOnly": false

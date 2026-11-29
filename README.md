@@ -37,6 +37,15 @@ See the [state-management contract and verification limits](specs/features/state
 - [Reader preservation audit](docs/research/261124-reader-preservation-audit.md).
 - [Mega course synthesis](docs/research/261124-mega-practices-draft.md).
 
+## Source layout and checks
+
+See [the source map](src/README.md) for feature folders, shared infrastructure and dependency rules.
+`npm run format` applies Prettier; `npm run check` checks formatting, unused code and types, runs Node tests, and builds the plugin.
+Installable artifacts in `dist/` include `main.js`, `manifest.json` and `styles.css`.
+The older explicit-filename **Create and extract** command is removed; use **Save URL to Inbox** and **Extract current article**.
+The completed native-reading prototype is retained in Git history and research notes, not as a second runtime implementation.
+See the [codebase improvement record](docs/development/codebase-improvements.md) for the refactor's verification and integration limits.
+
 ## Development quick start
 
 ```sh

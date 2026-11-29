@@ -18,4 +18,6 @@ await build({
   loader: { '.md': 'text' },
   logLevel: 'info',
 });
-await copyFile(new URL('manifest.json', root), new URL('dist/manifest.json', root));
+for (const name of ['manifest.json', 'styles.css']) {
+  await copyFile(new URL(name, root), new URL(`dist/${name}`, root));
+}
