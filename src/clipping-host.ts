@@ -1,6 +1,6 @@
 import { MarkdownRenderChild, MarkdownView, Notice, getFrontMatterInfo, parseYaml, parseLinktext } from 'obsidian';
 import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
-import { clippingParagraphs, editorClipping, previewClipping } from './clipping-selection.ts';
+import { clippingParagraphs, editorClipping, previewClippingPassage } from './clipping-selection.ts';
 import type { ClippingSelection } from './clipping-selection.ts';
 import { keepClipping } from './clipping.ts';
 import { clippingFileclass } from './clipping-fileclass.ts';
@@ -27,15 +27,14 @@ export function registerClipping(plugin: Plugin, getFileclass: () => unknown, ge
     const original = selection.getRangeAt(0);
     if (!root.contains(original.commonAncestorContainer)) throw new Error('Select a passage in the current note.');
     const unsupported = 'img, input, button, .internal-embed, .math, .footnote-ref, hr';
-    const reject = () => new Error('Select text within one ordinary prose paragraph. Embedded and generated content is not supported.');
+    const reject = () => new Error('Select text within ordinary prose paragraphs. Embedded and generated content is not supported.');
     if (original.cloneContents().querySelector(unsupported)) throw reject();
     // Browser paragraph selection may use the parent element's child offsets, or
     // end at offset zero in the next paragraph. Inspect selected text, not the
     // endpoint containers, without expanding into any unselected words.
     const walker = root.ownerDocument.createTreeWalker(root, 4);
-    let paragraph: HTMLParagraphElement | null = null;
-    let first: { node: Text; offset: number } | undefined;
-    let last: { node: Text; offset: number } | undefined;
+    type Point = { node: Text; offset: number };
+    const paragraphs = new Map<HTMLParagraphElement, { first: Point; last: Point }>();
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!original.intersectsNode(node)) continue;
       const text = node as Text;
@@ -44,35 +43,38 @@ export function registerClipping(plugin: Plugin, getFileclass: () => unknown, ge
       // intersectsNode can include a node touched only at its endpoint.
       if (original.comparePoint(text, text.length) < 0 || original.comparePoint(text, 0) > 0
         || to <= from || !text.data.slice(from, to).trim()) continue;
-      const owner = text.parentElement?.closest<HTMLParagraphElement>('p');
-      if (!owner || (paragraph && paragraph !== owner)) throw reject();
-      paragraph = owner;
-      first ??= { node: text, offset: from };
-      last = { node: text, offset: to };
+      const paragraph = text.parentElement?.closest<HTMLParagraphElement>('p');
+      if (!paragraph || !root.contains(paragraph) || paragraph.querySelector(unsupported)) throw reject();
+      const selected = paragraphs.get(paragraph);
+      if (selected) selected.last = { node: text, offset: to };
+      else paragraphs.set(paragraph, { first: { node: text, offset: from }, last: { node: text, offset: to } });
     }
-    if (!paragraph || !first || !last || !root.contains(paragraph) || paragraph.querySelector(unsupported)) throw reject();
-    const range = root.ownerDocument.createRange();
-    range.setStart(first.node, first.offset);
-    range.setEnd(last.node, last.offset);
+    if (!paragraphs.size) throw reject();
     const owning = (node: Node) => [...sections].filter(section => section.element.isConnected
       && root.contains(section.element) && section.element.contains(node))
       .sort((a, b) => a.element.contains(b.element) ? 1 : -1)[0];
-    const start = owning(range.startContainer), end = owning(range.endContainer);
-    if (!start || !end || start.context.sourcePath !== view.file.path || end.context.sourcePath !== view.file.path
-      || start.context.docId !== end.context.docId
-      || [...sections].some(section => section.context.sourcePath !== view.file!.path && section.element.isConnected
-        && root.contains(section.element) && original.intersectsNode(section.element)))
+    if ([...sections].some(section => section.context.sourcePath !== view.file!.path && section.element.isConnected
+      && root.contains(section.element) && original.intersectsNode(section.element)))
       throw new Error('The selection has foreign or unavailable source provenance.');
-    const info = start.context.getSectionInfo(paragraph), endInfo = end.context.getSectionInfo(paragraph);
     const snapshot = view.previewMode.get();
-    if (!info || !endInfo || info.text !== snapshot || endInfo.text !== snapshot
-      || info.lineStart !== endInfo.lineStart || info.lineEnd !== endInfo.lineEnd)
-      throw new Error('The preview is stale or its source section is unavailable.');
-    const before = range.cloneRange();
-    before.selectNodeContents(paragraph);
-    before.setEnd(range.startContainer, range.startOffset);
-    const from = before.toString().length;
-    return previewClipping(snapshot, info.lineStart, info.lineEnd, paragraph.textContent ?? '', from, from + range.toString().length);
+    const docId = owning(paragraphs.values().next().value!.first.node)?.context.docId;
+    return previewClippingPassage(snapshot, [...paragraphs].map(([paragraph, { first, last }]) => {
+      const start = owning(first.node), end = owning(last.node);
+      if (!start || !end || start.context.sourcePath !== view.file!.path || end.context.sourcePath !== view.file!.path
+        || start.context.docId !== docId || end.context.docId !== docId)
+        throw new Error('The selection has foreign or unavailable source provenance.');
+      const info = start.context.getSectionInfo(paragraph), endInfo = end.context.getSectionInfo(paragraph);
+      if (!info || !endInfo || info.text !== snapshot || endInfo.text !== snapshot
+        || info.lineStart !== endInfo.lineStart || info.lineEnd !== endInfo.lineEnd)
+        throw new Error('The preview is stale or its source section is unavailable.');
+      const range = root.ownerDocument.createRange();
+      range.setStart(first.node, first.offset); range.setEnd(last.node, last.offset);
+      const before = range.cloneRange();
+      before.selectNodeContents(paragraph); before.setEnd(first.node, first.offset);
+      const from = before.toString().length;
+      return { lineStart: info.lineStart, lineEnd: info.lineEnd, rendered: paragraph.textContent ?? '',
+        from, to: from + range.toString().length };
+    }));
   };
   const run = async (view: MarkdownView, selection: ClippingSelection): Promise<void> => {
     if (busy || signal.aborted || !view.file) return;

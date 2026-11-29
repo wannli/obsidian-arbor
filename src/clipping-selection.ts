@@ -4,6 +4,7 @@ import { decodeHTML } from 'entities';
 
 export interface ClippingSelection {
   snapshot: string;
+  /** Bounds of the first paragraph, which owns the native origin link. */
   paragraphFrom: number;
   paragraphTo: number;
   markdown: string;
@@ -119,6 +120,19 @@ export function clippingParagraphs(snapshot: string): { from: number; to: number
   return paragraphs;
 }
 
+/** Join only adjacent ordinary paragraphs. Unsupported intervening blocks are never silently omitted. */
+function joinClippingParagraphs(parts: ClippingSelection[]): ClippingSelection {
+  if (!parts.length) throw new Error('Select a passage first.');
+  const first = parts[0];
+  for (let at = 1; at < parts.length; at++) {
+    const previous = parts[at - 1], next = parts[at];
+    if (next.snapshot !== first.snapshot || next.paragraphFrom <= previous.paragraphTo
+      || first.snapshot.slice(previous.paragraphTo, next.paragraphFrom).trim())
+      throw new Error('Select one continuous passage across ordinary prose paragraphs.');
+  }
+  return { ...first, markdown: parts.map(part => part.markdown).join('\n\n'), text: parts.map(part => part.text).join('\n\n') };
+}
+
 /** Editor offsets are exact; require complete inline syntax rather than saving broken fragments. */
 export function editorClipping(snapshot: string, from: number, to: number): ClippingSelection {
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to > snapshot.length || to <= from)
@@ -128,17 +142,24 @@ export function editorClipping(snapshot: string, from: number, to: number): Clip
   while (from < to && /\s/u.test(snapshot[from]!)) from++;
   while (to > from && /\s/u.test(snapshot[to - 1]!)) to--;
   if (to <= from) throw new Error('Select a passage first.');
-  const paragraph = clippingParagraphs(snapshot).find(p => from >= p.from && to <= p.from + p.content.length);
-  if (!paragraph) throw new Error('Select text within one ordinary prose paragraph. Lists, tables and multi-paragraph selections are not supported yet.');
-  const markdown = snapshot.slice(from, to);
-  // Compare isolated and enclosing projections. Cutting a delimiter/link must not silently change meaning.
-  const projected = inline(paragraph.content);
-  const before = inline(snapshot.slice(paragraph.from, from)).text;
-  const after = inline(snapshot.slice(to, paragraph.from + paragraph.content.length)).text;
-  const selected = inline(markdown).text;
-  if (before + selected + after !== projected.text || !selected.trim())
-    throw new Error('Include complete Markdown formatting around the selected words.');
-  return { snapshot, paragraphFrom: paragraph.from, paragraphTo: paragraph.to, markdown, text: selected };
+  const paragraphs = clippingParagraphs(snapshot).filter(p => p.from < to && p.to > from);
+  const first = paragraphs[0], last = paragraphs[paragraphs.length - 1];
+  if (!first || !last || from < first.from || to > last.to
+    || (to > last.from + last.content.length && to !== last.to))
+    throw new Error('Select text within ordinary prose paragraphs. Lists, tables and other blocks are not supported.');
+  const parts = paragraphs.map(paragraph => {
+    const start = Math.max(from, paragraph.from), end = Math.min(to, paragraph.from + paragraph.content.length);
+    const markdown = snapshot.slice(start, end);
+    // Compare isolated and enclosing projections. Cutting a delimiter/link must not silently change meaning.
+    const projected = inline(paragraph.content);
+    const before = inline(snapshot.slice(paragraph.from, start)).text;
+    const after = inline(snapshot.slice(end, paragraph.from + paragraph.content.length)).text;
+    const selected = inline(markdown).text;
+    if (before + selected + after !== projected.text || !selected.trim())
+      throw new Error('Include complete Markdown formatting around the selected words.');
+    return { snapshot, paragraphFrom: paragraph.from, paragraphTo: paragraph.to, markdown, text: selected };
+  });
+  return joinClippingParagraphs(parts);
 }
 
 /** Full rendered-paragraph agreement plus DOM offsets disambiguates repeated words without text search. */
@@ -150,12 +171,27 @@ export function previewClipping(snapshot: string, lineStart: number, lineEnd: nu
   const candidates = matches.flatMap(paragraph => {
     try {
       const projected = inline(paragraph.content);
-      return projected.text === rendered ? [{ paragraph, projected }] : [];
+      return projected.text.trimEnd() === rendered.trimEnd() ? [{ paragraph, projected }] : [];
     } catch { return []; }
   });
   if (candidates.length !== 1 || from < 0 || to > rendered.length || to <= from || !rendered.slice(from, to).trim())
     throw new Error('The rendered selection cannot be mapped uniquely to current Markdown.');
   const { paragraph, projected } = candidates[0];
+  // Native rendering can retain the space before a removed block ID. It is not quoted text.
+  to = Math.min(to, projected.text.length);
+  if (from >= to || !projected.text.slice(from, to).trim()) throw new Error('Select a passage first.');
   return { snapshot, paragraphFrom: paragraph.from, paragraphTo: paragraph.to,
-    markdown: projected.markdown(from, to), text: rendered.slice(from, to) };
+    markdown: projected.markdown(from, to), text: projected.text.slice(from, to) };
+}
+
+/** Each paragraph retains its own native source section and exact DOM selection offsets. */
+export function previewClippingPassage(snapshot: string, parts: {
+  lineStart: number; lineEnd: number; rendered: string; from: number; to: number;
+}[]): ClippingSelection {
+  for (const [at, part] of parts.entries()) {
+    if ((at > 0 && part.rendered.slice(0, part.from).trim())
+      || (at < parts.length - 1 && part.rendered.slice(part.to).trim()))
+      throw new Error('Select one continuous passage across ordinary prose paragraphs.');
+  }
+  return joinClippingParagraphs(parts.map(part => previewClipping(snapshot, part.lineStart, part.lineEnd, part.rendered, part.from, part.to)));
 }

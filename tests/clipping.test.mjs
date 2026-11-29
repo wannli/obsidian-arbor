@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const bundle = await build({ stdin: { contents: `export * from './src/clipping.ts'; export * from './src/clipping-selection.ts';`,
   resolveDir: fileURLToPath(new URL('../', import.meta.url)) }, bundle: true, write: false, format: 'esm', platform: 'browser' });
-const { keepClipping, editorClipping, previewClipping, clippingParagraphs, clippingName } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { keepClipping, editorClipping, previewClipping, previewClippingPassage, clippingParagraphs, clippingName } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 
 const snapshot = '---\nkind: article\nunknown: keep\n---\n\nBefore **rich words** and [a link](https://example.org).\n\nPersonal writing.\n';
 const full = () => {
@@ -63,7 +63,7 @@ test('unsupported or ambiguous selections fail before writes', () => {
   const from = snapshot.indexOf('rich');
   assert.throws(() => editorClipping(snapshot, from, from + 4), /complete Markdown/);
   assert.throws(() => editorClipping(snapshot, 0, 3), /ordinary prose/);
-  assert.throws(() => editorClipping(snapshot, snapshot.indexOf('Before'), snapshot.length), /ordinary prose/);
+  assert.throws(() => editorClipping(snapshot + '\n# A heading\n', snapshot.indexOf('Before'), snapshot.length + 13), /ordinary prose/);
   for (const source of ['A ![[embed]] here.', 'A <span>generated</span> word.', 'A [local](Other.md) link.', 'A %%hidden%% word.', '- A list item.']) {
     assert.throws(() => editorClipping(source, 0, source.length));
   }
@@ -76,11 +76,54 @@ test('editor paragraph boundary whitespace is excluded without accepting another
     assert.equal(selection.markdown, 'A **complete paragraph**.');
     assert.equal(selection.text, 'A complete paragraph.');
     if (/(?:\r?\n){2}/u.test(ending))
-      assert.throws(() => editorClipping(source, 0, source.length), /ordinary prose/);
+      assert.equal(editorClipping(source, 0, source.length).markdown, `A **complete paragraph**.${ending.startsWith('  ')?'  ':''}\n\nNext paragraph.`);
   }
   assert.throws(() => editorClipping('  \n', 0, 3), /Select a passage/);
   for (const [from, to] of [[-1, 5], [0, 99], [0.5, 5], [0, NaN]])
     assert.throws(() => editorClipping('A paragraph.', from, to), /Select a passage/);
+});
+
+test('multi-paragraph editor capture preserves partial boundaries, formatting and paragraph breaks with one origin',async()=>{
+  const source='Ignored **first words**. ^first\n\nMiddle &amp; `code` paragraph. ^middle\n\nLast [web link](https://example.org) ignored.\n';
+  const selection=editorClipping(source,source.indexOf('**first'),source.indexOf(' ignored.'));
+  assert.equal(selection.markdown,'**first words**.\n\nMiddle &amp; `code` paragraph.\n\nLast [web link](https://example.org)');
+  assert.equal(selection.text,'first words.\n\nMiddle & code paragraph.\n\nLast web link');
+  const f=fixture();f.source.content=source;const result=await f.save(selection);
+  assert.equal(result.outcome,'complete');assert.equal(f.source.content,source);
+  assert.match(result.file.content,/origin:.*#\^first/);
+  assert.ok(result.file.content.endsWith(selection.markdown.split('\n').map(line=>'> '+line).join('\n')+'\n'));
+  assert.doesNotMatch(result.file.content,/\^middle|\^first.*\n>/);
+});
+
+test('multi-paragraph capture anchors only its first paragraph and preserves CRLF source bytes',async()=>{
+  const source='First paragraph.\r\n\r\nSecond **paragraph**.\r\n';
+  const selection=editorClipping(source,0,source.length);const f=fixture();f.source.content=source;
+  const result=await f.save(selection);assert.equal(result.outcome,'complete');
+  assert.equal(f.source.content,source.replace('First paragraph.','First paragraph. ^arbor-test'));
+  assert.equal(selection.markdown,'First paragraph.\n\nSecond **paragraph**.');
+  assert.match(result.file.content,/> First paragraph\.\n> \n> Second \*\*paragraph\*\*\./);
+});
+
+test('multi-paragraph preview maps each native paragraph and ignores only anchor-rendering boundary whitespace',()=>{
+  const source='Before **rich words**. ^first\n\nA middle paragraph.\n\nLast [web link](https://example.org) after.\n';
+  const selection=previewClippingPassage(source,[
+    {lineStart:0,lineEnd:0,rendered:'Before rich words. ',from:7,to:19},
+    {lineStart:2,lineEnd:2,rendered:'A middle paragraph.',from:0,to:19},
+    {lineStart:4,lineEnd:4,rendered:'Last web link after.',from:0,to:13},
+  ]);
+  assert.equal(selection.markdown,'**rich words**.\n\nA middle paragraph.\n\nLast [web link](https://example.org)');
+  assert.equal(selection.paragraphFrom,0);assert.equal(selection.paragraphTo,source.indexOf('\n'));
+});
+
+test('multi-paragraph passages never skip blocks, omit intermediate words or cut native IDs',()=>{
+  for(const block of ['# Heading','- List item','> A quotation','---','```\ncode\n```','![[embed]]']){
+    const source='First paragraph.\n\n'+block+'\n\nLast paragraph.';
+    assert.throws(()=>editorClipping(source,0,source.length),/ordinary prose|unsupported/);
+  }
+  const source='First paragraph.\n\nMiddle paragraph.\n\nLast paragraph.';
+  assert.throws(()=>previewClippingPassage(source,[{lineStart:0,lineEnd:0,rendered:'First paragraph.',from:0,to:5},{lineStart:2,lineEnd:2,rendered:'Middle paragraph.',from:0,to:17}]),/continuous/);
+  assert.throws(()=>previewClippingPassage(source,[{lineStart:0,lineEnd:0,rendered:'First paragraph.',from:0,to:16},{lineStart:4,lineEnd:4,rendered:'Last paragraph.',from:0,to:15}]),/continuous/);
+  assert.throws(()=>editorClipping('First paragraph. ^existing',0,20),/ordinary prose/);
 });
 
 test('existing block IDs are reused; duplicate or generated colliding IDs are rejected before writes', async () => {

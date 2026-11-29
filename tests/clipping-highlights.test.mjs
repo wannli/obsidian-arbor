@@ -46,8 +46,36 @@ test('missing passages, repeated phrases, duplicate IDs and unsupported source c
 test('snapshot reading ignores personal writing, fenced quotations, later quotations and unsupported quote content', () => {
   assert.equal(clippingQuotation('Personal prose.\n\n> **rich words**\n\nMore writing.\n\n> other words\n'), 'rich words');
   assert.equal(clippingQuotation('```\n> fake\n```\n\n> real quotation\n'), 'real quotation');
-  assert.equal(clippingQuotation('> paragraph one\n>\n> paragraph two\n'), undefined);
+  assert.equal(clippingQuotation('> paragraph one\n>\n> paragraph two\n'), 'paragraph one\n\nparagraph two');
   assert.equal(clippingQuotation('> ![[embed]]\n'), undefined);
+});
+
+test('multi-paragraph quotations produce a highlight for every paragraph without including block IDs or separators',()=>{
+  const snapshot='Before **first words**. ^arbor-a\n\nMiddle &amp; words. ^middle\n\nLast `words` after.\n';
+  const ranges=clippingHighlights(snapshot,[reference('first words.\n\nMiddle & words.\n\nLast words')]);
+  assert.equal(ranges.length,3);
+  assert.deepEqual(ranges.map(range=>range.paragraphText.slice(range.textFrom,range.textTo)),['first words.','Middle & words.','Last words']);
+  assert.deepEqual(ranges.map(range=>snapshot.slice(range.from,range.to)),['first words**.','Middle &amp; words.','Last `words']);
+  assert.ok(ranges.every(range=>range.paths[0]==='Clippings/One.md'));
+  const together=clippingHighlights(snapshot,[reference('first words.\n\nMiddle & words.\n\nLast words'),reference('words.','middle','Two.md')]);
+  assert.equal(together.length,4);assert.deepEqual(clippingSegments(together.filter(range=>range.paragraphText==='Middle & words.')).at(-1).paths,['Clippings/One.md','Two.md']);
+});
+
+test('multi-paragraph matching requires the complete contiguous quoted sequence and its first paragraph ID',()=>{
+  const quotation='First words.\n\nMiddle words.\n\nLast words';
+  const source='Before First words. ^arbor-a\n\nMiddle words.\n\nLast words after.\n';
+  assert.equal(clippingHighlights(source,[reference(quotation)]).length,3);
+  for(const snapshot of [source.replace('Middle words.','Changed words.'),source.replace('Middle words.\n\n',''),source.replace('^arbor-a','^other'),source.replace('\n\nMiddle','\n\n# Heading\n\nMiddle'),source.replace('First words. ^','First words. more ^'),source.replace('Last words after.','Before Last words after.')])
+    assert.deepEqual(clippingHighlights(snapshot,[reference(quotation)]),[],snapshot);
+  assert.equal(clippingQuotation('> first\n>\n> - a list\n'),undefined);
+  assert.equal(clippingQuotation('> first\n>\n> # heading\n'),undefined);
+});
+
+test('multi-paragraph matching uses boundary context rather than guessing at repeated words',()=>{
+  const source='same same ^arbor-a\n\nsame same\n';
+  assert.deepEqual(clippingHighlights(source,[reference('same')]),[]);
+  const ranges=clippingHighlights(source,[reference('same\n\nsame')]);
+  assert.equal(ranges.length,2);assert.equal(ranges[0].textFrom,5);assert.equal(ranges[1].textFrom,0);
 });
 
 test('identical clippings share a target; overlapping quotations retain all eligible choices', () => {

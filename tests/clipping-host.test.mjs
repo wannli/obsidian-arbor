@@ -91,7 +91,7 @@ function fixture({ mode = 'source', required = false, stream = false } = {}) {
     range.setStart(text, 0); range.setEnd(text, text.length);
     doc.getSelection().removeAllRanges(); doc.getSelection().addRange(range);
   };
-  return { plugin, token, get, controller, source, files, view, cursor, commands, events, context, doc, preview, select, children, retained, values, schema };
+  return { plugin, token, get, controller, source, files, view, cursor, commands, events, context, doc, preview, select, children, retained, values, schema, postprocess: (element, context) => postprocess(element, context) };
 }
 
 test('editor command and reading-mode command reach the same snapshot/provenance save operation', async () => {
@@ -127,7 +127,7 @@ test('whole-paragraph preview selections accept both text and enclosing element 
   }
 });
 
-test('normalizing preview boundaries still rejects selected second paragraphs, headings and images', async () => {
+test('normalizing preview boundaries still rejects unmapped paragraphs, headings and images', async () => {
   for (const content of ['<p>Another paragraph.</p>', '<h2>A heading</h2>', '<img src="fixture.png">', '<hr>']) {
     const f = fixture({ mode: 'preview' });
     f.preview.insertAdjacentHTML('beforeend', content);
@@ -135,8 +135,54 @@ test('normalizing preview boundaries still rejects selected second paragraphs, h
     f.doc.getSelection().removeAllRanges(); f.doc.getSelection().addRange(range);
     f.commands[0].callback(); await settle();
     assert.equal(f.files.size, 1, content);
-    assert.match(Notice.messages.at(-1), /ordinary prose paragraph/);
+    assert.match(Notice.messages.at(-1), /ordinary prose paragraph|uniquely/);
     assert.equal(f.source.content, 'Before **rich words** after.\n');
+  }
+});
+
+function multipleParagraphs(f){
+  f.source.content='First **bold tail**. ^existing\n\nMiddle &amp; paragraph.\n\nLast `code` rest.\n';
+  f.preview.innerHTML='<p>First <strong>bold tail</strong>. </p><p>Middle &amp; paragraph.</p><p>Last <code>code</code> rest.</p>';
+  f.context.getSectionInfo=paragraph=>{const line=[...f.preview.querySelectorAll('p')].indexOf(paragraph)*2;return{text:f.source.content,lineStart:line,lineEnd:line};};
+}
+
+test('reading-mode and editor commands capture partial-boundary multi-paragraph passages with one origin',async()=>{
+  for(const mode of ['source','preview']){
+    const f=fixture({mode});multipleParagraphs(f);const before=f.source.content;
+    if(mode==='source')f.view.editor.getCursor=side=>({ch:side==='from'?f.source.content.indexOf('**bold'):f.source.content.indexOf(' rest.')});
+    else{
+      const range=f.doc.createRange();range.setStart(f.preview.querySelector('strong').firstChild,0);range.setEnd(f.preview.querySelector('code').firstChild,4);
+      f.doc.getSelection().addRange(range);
+    }
+    f.commands[0].callback();await settle();assert.equal(f.files.size,2,Notice.messages.join('\n'));
+    const saved=[...f.files.values()].find(file=>file!==f.source);
+    assert.equal(f.source.content,before);assert.match(saved.content,/origin:.*#\^existing/);
+    assert.match(saved.content,/> \*\*bold tail\*\*\.\n> \n> Middle (?:&amp;|&) paragraph\.\n> \n> Last ` ?code ?`\n$/);
+    assert.doesNotMatch(saved.content,/> First|rest\./);assert.match(Notice.messages.at(-1),/clipping complete/);
+  }
+});
+
+test('whole multi-paragraph preview selection excludes native IDs and untouched end-boundary paragraphs',async()=>{
+  for(const boundary of ['contents','next-start']){
+    const f=fixture({mode:'preview'});multipleParagraphs(f);
+    const range=f.doc.createRange();range.selectNodeContents(f.preview);
+    if(boundary==='next-start'){const next=f.doc.createElement('p');next.textContent='Not selected.';f.preview.append(next);range.setEnd(next.firstChild,0);}
+    f.doc.getSelection().addRange(range);f.commands[0].callback();await settle();
+    assert.equal(f.files.size,2,Notice.messages.join('\n'));
+    const saved=[...f.files.values()].find(file=>file!==f.source);
+    assert.match(saved.content,/> First \*\*bold tail\*\*\./);assert.match(saved.content,/> Last ` ?code ?` rest\./);
+    assert.doesNotMatch(saved.content,/> .*\^existing|Not selected/);
+  }
+});
+
+test('multi-paragraph previews reject stale and foreign later paragraphs before writing',async()=>{
+  for(const fault of ['stale','foreign','document']){
+    const f=fixture({mode:'preview'});multipleParagraphs(f);const before=f.source.content;
+    const last=f.preview.lastElementChild;
+    f.postprocess(last,{...f.context,sourcePath:fault==='foreign'?'Foreign.md':f.source.path,docId:fault==='document'?'another-document':f.context.docId,
+      getSectionInfo:()=>({text:fault==='stale'?'stale':f.source.content,lineStart:4,lineEnd:4})});
+    const range=f.doc.createRange();range.selectNodeContents(f.preview);f.doc.getSelection().addRange(range);
+    f.commands[0].callback();await settle();assert.equal(f.files.size,1,fault);assert.equal(f.source.content,before);
   }
 });
 
