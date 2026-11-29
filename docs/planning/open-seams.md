@@ -68,13 +68,14 @@ Only unanswered questions belong here.
 
 **Question:** How do article-default Reader routing, explicit Markdown escape, and the separate state interface compose in real Obsidian navigation?
 
-- Review the [view architecture recommendation](../research/261125-reader-view-options.md): a dedicated file-view type in the existing leaf, with native Markdown rendering and an explicit Markdown escape. Wannes asked to compare approaches across desktop, iPad, iPhone, and Boox; the recommendation is not yet approved or implemented.
+- The [earlier source-only comparison](../research/261125-reader-view-options.md) recommended a dedicated file view. Wannes then authorised a native-reading-mode feasibility prototype, not a production architecture. The [native-host findings](../research/261125-native-reading-feasibility.md) now recommend native Markdown reading mode if instant vertical screenfuls are acceptable; preserve horizontal book pages through the dedicated-view direction otherwise. Internal-wrapper columns reached content but broke native paragraph-citation navigation. The paged interaction still requires a human choice; physical-device evidence remains outstanding.
 - Define what counts as a normal open and how long an explicit view choice persists.
 - Cover links, tabs, back/forward, moved files, and source-citation entry.
 - Preserve reading position, dog-ear behavior, and filtered article navigation without moving state ownership into rendering.
 - Reconcile existing queue/selection shortcuts and toolbar controls with separate interfaces and the removal of standalone highlights.
 
-**Next artifact:** Small opening/navigation contract plus real-host acceptance scenarios, not a redesign of all reading screens.
+**Next decision:** Native reading mode with instant screenful steps, or preserved horizontal book pages with a dedicated file view. The completed throwaway proof is not permission to change the paged interaction silently.
+**Next artifact:** Small opening/navigation contract plus real-host acceptance scenarios for the chosen direction, not a redesign of all reading screens.
 **Candidate ticket:** Focused investigation and human-led decision where host constraints require tradeoffs.
 
 ## Extraction lifecycle
