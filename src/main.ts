@@ -127,28 +127,31 @@ export default class ArborPlugin extends Plugin {
     const article = await isArticle(this.getFileclass, file.path, this.articleClass);
     if (this.lifetime.signal.aborted || turn !== this.readingTurn
       || this.app.workspace.activeLeaf !== leaf || leaf.view !== view || view.file !== file) return;
-    if (!article) {
-      // New files can open before Fileclass finishes indexing their binding.
-      if (attempt < 2) setTimeout(() => {
+    const retry = () => {
+      if (attempt >= 2) return;
+      setTimeout(() => {
         if (!this.lifetime.signal.aborted && this.app.workspace.activeLeaf === leaf
           && leaf.view === view && view.file === file && this.seen.get(leaf) !== file) {
           void this.route(file, attempt + 1);
         }
       }, attempt === 0 ? 250 : 750);
-      return;
-    }
-    this.seen.set(leaf, file);
-    // Never interrupt a focused editor on a host open. A later explicit open can use native preview.
-    if (view.getMode() === 'source' && view.editor.hasFocus()) return;
+    };
+    // New files can open before Fileclass finishes indexing their binding.
+    if (!article) { retry(); return; }
+    // A newly opened source editor can briefly take focus. Do not override it.
+    if (view.getMode() === 'source' && view.editor.hasFocus()) { retry(); return; }
     if (view.getMode() !== 'preview') {
       const state = leaf.getViewState();
       try { await leaf.setViewState({ ...state, state: { ...state.state, file: file.path, mode: 'preview' } }); }
       catch { return; /* Keep the host's Markdown view if it declines a mode switch. */ }
     }
-    if (!this.lifetime.signal.aborted && turn === this.readingTurn && leaf.view instanceof MarkdownView
-      && leaf.view.file === file && leaf.view.getMode() === 'preview') {
-      this.reading.show(leaf, leaf.view, file);
-    }
+    if (this.lifetime.signal.aborted || turn !== this.readingTurn
+      || this.app.workspace.activeLeaf !== leaf || leaf.view !== view || view.file !== file) return;
+    // Obsidian may accept a preview request while a prior openFile transition is still
+    // in flight, then finish that older transition in source mode. Confirm the outcome.
+    if (view.getMode() !== 'preview') { retry(); return; }
+    this.seen.set(leaf, file);
+    this.reading.show(leaf, view, file);
   }
 
   private getFileclass = (): unknown => {
