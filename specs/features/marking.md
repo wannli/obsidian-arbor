@@ -1,7 +1,7 @@
 ---
 created: 2026-11-24
 updated: 2026-11-29
-status: corrected-feature-awaiting-integration-and-native-proof
+status: integrated-native-relationship-proof-pending
 ---
 
 # Marking and contextual enrichment
@@ -29,9 +29,11 @@ Do not delete, rewrite or migrate earlier footnotes or other saved content.
 Ordinary authored Markdown links and footnotes remain ordinary Markdown. Old generated footnote shapes no longer create highlights or pills.
 Retired saved preferences remain inert; unrelated settings saves do not remove them automatically.
 
-This correction is implemented on `feat/link-or-create`, based on `dev` at `de5bb83`.
-Shared `dev`, installed sandbox artifacts and the running development app have not been changed by this correction.
-Integration and native proof require coordination first.
+The user authorised integration and sandbox deployment. `dev` now includes the correction at `7e12054`, based on `de5bb83`.
+The main-worktree check passed 338 tests; sandbox artifacts match the build and Arbor was reloaded in the existing isolated app.
+The generic passage command is absent. Existing content/schema/Fileclass/configuration hashes are unchanged.
+The loader created the missing Base using the actual `type` binding alias; the occupied clipping schema still declares only origin.
+Full relationship and native-layout proof remains pending explicit schema handling; see the [deployment record](../../docs/development/sandbox.md#corrected-sandbox-deployment).
 
 ## Initial clipping implementation
 
@@ -182,7 +184,7 @@ multi-paragraph/overlapping owners, native links, selection offsets, keyboard ac
 Pure Fileclass parser/value checks use unchanged pinned 0.2.15 source, not the rejected extension branch.
 
 The rewritten `npm run test:typed-notes:host` is **prepared and syntax-tested, not run for this correction**.
-It requires coordinated main-worktree `dev` integration, `sandbox:update`, reload and explicit schema/Base setup.
+Integration, `sandbox:update` and reload are complete. The full scenario still requires explicit schema setup; occupied definitions are not upgraded automatically.
 Occupied old schemas are a visible prerequisite, not permission for the check to overwrite them.
 The scenario captures through Keep clipping, edits that same owner, uses named destinations and checks no later source writes.
 It checks the two supplied candidate views against deliberate scalar/multi-type/wrong-type fixtures,

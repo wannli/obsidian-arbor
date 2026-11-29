@@ -1,6 +1,6 @@
 ---
 created: 2026-11-24
-status: corrected-feature-awaiting-integration-and-native-proof
+status: integrated-native-relationship-proof-pending
 ---
 
 # Supplied Fileclass schemas
@@ -119,7 +119,8 @@ The earlier expanded bundle passed the pure parser/value checker against unchang
 The checker now also inspects both existing Base/view options and MultiFile value kinds; current results belong in the schema-check record.
 That source-only check used a disposable fixture, not installed plugins, dependency upgrades or a live vault.
 Earlier native Obsidian 1.15.1 with Fileclass 0.2.15 recognised all twelve definitions; the explicit command preserved occupied paths.
-That result predates the relationship/Base correction. The corrected feature is not integrated, installed or natively proved yet.
+That result predates the relationship/Base correction. The corrected runtime is integrated at `7e12054`, installed and reloaded. The native loader created the missing Base with the live `type` alias and preserved all twelve occupied schemas.
+The occupied clipping schema remains origin-only. Base-view execution, fresh relationship schema creation and the full corrected enrichment scenario are not yet natively proved.
 The updated host checker expects twelve definitions, three clipping fields and the separately reported Base, and never overwrites occupied paths to satisfy those prerequisites.
 The original fresh-creation evidence still covers only the original three. Fresh native creation of the nine added schemas has not been separately established.
 The automated and native desktop checks for the original initial slice passed; the [sandbox record](../../docs/development/sandbox.md) distinguishes source, filesystem-adapter, and actual-host evidence.

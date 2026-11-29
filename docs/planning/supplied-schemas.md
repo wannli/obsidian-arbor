@@ -79,6 +79,7 @@ Bundle, create-only loader and source-format compatibility checks cover all twel
 The original three had nine declaration tests and 68 pinned-source assertions; that historical result is not native evidence for the expanded bundle.
 See [schema verification](../development/schema-checks.md) for those original checks and the [loading spec](../../specs/features/schema-loading.md) for expanded synthetic coverage.
 The earlier main-worktree `dev` sandbox recognised all twelve definitions on native Obsidian 1.15.1 with unchanged Fileclass 0.2.15 and preserved occupied definitions.
-That evidence predates these relationship fields/Base. Their corrected feature branch has not been installed or natively proved; see the [sandbox guide](../development/sandbox.md).
+That evidence predates these relationship fields/Base. The corrected runtime is now integrated, installed and reloaded at `7e12054`; the missing Base was created using the live alias.
+Occupied schemas remain unchanged, so fresh relationship schema creation and native Base/view behavior remain unproved; see the [sandbox guide](../development/sandbox.md).
 Occupied old clipping schemas require deliberate inspection/editing through Fileclass, not loader reconciliation.
 This does not change preserved capture/feed/navigation behavior or approve migration of existing notes.

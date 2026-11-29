@@ -88,7 +88,8 @@ This run exported the immutable local Git revision into a disposable `.sandbox/t
 No Fileclass worktree or installed plugin was modified. No replacement schema engine or target-type extension was used.
 The native Base predicates/readback are covered separately by Arbor tests; the source-only checker does not execute native Bases or certify target enforcement.
 Current full `npm run check`: **338 tests passed**, plus formatting, unused-code, typechecking and build.
-The corrected feature has not been integrated into shared `dev`, installed, reloaded or natively proved. Historical native reports are not proof of it.
+The corrected runtime is now integrated into `dev` at `7e12054`, installed and reloaded in the owned sandbox.
+The missing native Base was created using the live binding alias; existing schemas remain unchanged. Full corrected relationship/native-layout proof is pending, and historical reports are not proof of it.
 
 ## Recorded results and limits
 

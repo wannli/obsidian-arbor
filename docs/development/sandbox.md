@@ -12,7 +12,7 @@ It integrates schema loading, native reading controls, queues, URL capture, expl
 The recorded schema-host evidence below covers the original three schemas, not every integrated feature or the expanded twelve-schema bundle.
 Keep clipping and derived highlights have later native checks in the marking spec. Automatic schema installation is intentionally absent.
 The earlier typed-note interface is integrated into main-worktree `dev`; its bounded desktop evidence is historical after the clipping-centred correction.
-The corrected feature must be coordinated before integration, rebuild or reload; the running app still uses its earlier artifact.
+The user subsequently authorised integration and deployment. The running sandbox now uses corrected runtime `7e12054`; full native relationship proof remains pending.
 
 The plugin ID is `arbor`; its command is **Arbor: Load supplied Fileclass schemas**.
 The same action is available in native **Settings → Arbor → Load Fileclass schemas → Load**.
@@ -39,7 +39,8 @@ Setup preserves existing files; it neither adopts a personal vault nor resets fi
 These guards reject existing links; they are not a claim of resistance to a hostile process racing filesystem replacement.
 
 Fileclass is pinned to release **0.2.15**, revision `9a1d7a981bdf409f31724476c65413703a5ad13e`.
-The synthetic configuration uses folder `Classes/` and the deliberately nondefault binding alias **`kind`**.
+The setup seed uses folder `Classes/` and binding alias **`kind`**.
+At the corrected deployment, the existing live configuration instead used `classes/` and **`type`**; deployment respected these values without changing settings.
 Canvas automation and schema logging are disabled only in this initial test fixture.
 Runtime Arbor never changes those settings, installs mover rules, or enables unrelated automation.
 No Automatic Note Mover is installed in this sandbox, so its behavior is not verified here.
@@ -122,8 +123,8 @@ Do not expose the debugger over the tailnet or leave it running as a service: it
 
 ## Corrected clipping-centred native scenario: prepared, not run
 
-Do not integrate, rebuild/reload or change installed plugins until the shared integration coordinator agrees.
-Then use `dev` in the main worktree: run `npm run check`, `npm run sandbox:update`, and reload Arbor in the synthetic app.
+The user authorised integration and deployment, and these steps are complete for runtime `7e12054`.
+For later updates, coordinate shared integration, then use main-worktree `dev` for `npm run check`, `npm run sandbox:update` and reload.
 Explicitly load the twelve schemas and the native Base asset. Occupied paths stay untouched.
 Inspect any old clipping schema and deliberately edit it through Fileclass if the two approved optional fields are wanted; do not reset historical notes/footnotes or silently replace schemas/Bases.
 
@@ -138,6 +139,24 @@ It verifies the owned vault and fixture identities, creates uniquely named notes
 It requires no global-primary class, does not change Fileclass settings, and leaves a normal Obsidian process alone.
 A Base fallback/wrong candidate fails the intended fixture check without claiming arbitrary target enforcement.
 Implicit class membership, physical touch/keyboard, native required fields, mover timing, popouts, Sync and real devices remain unproved.
+
+## Corrected sandbox deployment
+
+Runtime `7e12054` is integrated into main-worktree `dev`, built, installed and reloaded in the existing isolated app.
+`npm run check` passed all **338 tests**, formatting, strict types and build.
+Installed `main.js` SHA-256: `f8c14ed4ec5cef551fda109c47b81ef838e706b5dd95c43b02b908d291490417`.
+The manifest and stylesheet also match `dist/`. The previous build is backed up under `.sandbox/backups/1795987373991-arbor`.
+Native runtime checks confirm Keep clipping remains registered and the generic passage-attachment command is absent.
+Fileclass remains **0.2.15**. No normal Obsidian process or personal vault was touched.
+
+The explicit loader created the missing `arbor-relationships.base` using the actual `type` alias.
+A repeated load preserved all thirteen occupied schema/Base paths.
+All **38 protected existing note/schema/Fileclass/configuration files** retained their pre-update hashes, including historical footnotes.
+The occupied `classes/clipping.md` still has only origin. Adding the approved optional fields requires a separate explicit edit, not an automatic loader upgrade.
+Full `test:typed-notes:host` was not run because that schema prerequisite is unmet.
+
+Local evidence: `.sandbox/evidence/native-reading/clipping-centred-installed.{json,png}` and `clipping-centred-deployment.json`.
+This proves installation, reload, command removal, alias-aware Base creation and file preservation, not the complete relationship flow or physical-device behavior.
 
 ### Historical typed-note desktop evidence, not current-model proof
 
