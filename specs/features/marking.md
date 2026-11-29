@@ -95,12 +95,18 @@ Show saved relationship destinations beneath the captured-note pill, grouped by 
 **Other fields…** exposes additional supported schema fields.
 Adding a new relationship definition goes through Fileclass rather than silently creating a property from arbitrary picker text.
 
-Destination eligibility is specific to each relationship, not a universal note-picker filter.
-For example, `written_by` can allow Person, while `supports` can allow Claim and Conclusion.
-Filter existing destinations and offered creation types using that relationship's configured eligibility.
-Recheck destination membership before writing; a recognised allowed type suffices even when the destination has other types.
-The mechanism for expressing and enforcing these restrictions in Fileclass remains unresolved.
-Do not treat the examples as permission to install a type catalogue or silently extend Fileclass.
+Use Fileclass's existing relationship candidate configuration, including a field's Base/view binding.
+For example, the configured view for `written_by` can select Person notes.
+Do not infer a declarative allowed-type list from an arbitrary Base filter.
+Creation uses an explicit Fileclass type choice where necessary, not a guessed type derived from existing candidates.
+Existing Fileclass membership, inspection, field-write, and creation capabilities remain the integration boundary.
+Do not claim that Fileclass's existing writer enforces destination-type membership.
+
+The user explicitly rejected a Fileclass extension after reviewing the proposed integration scope.
+The isolated `feat/relationship-target-types` policy work is parked, not an Arbor dependency or a selected schema option.
+Do not add `allowedFileClasses`, extend Fileclass, or introduce an Arbor-owned substitute schema engine for this slice.
+The earlier strict destination-type proposal is superseded by existing Fileclass filtering and explicit creation-type selection.
+Failure/fallback detection for configured filters still needs verification; do not present an unverified fallback as successful filtering.
 
 ### Source associations and write safety
 
@@ -138,7 +144,7 @@ Do not treat a candidate list as proof that destination-type constraints are enf
 ### Remaining interaction decisions and proof
 
 - Verify multiple-type binding, primary presentation, field conflicts, and Fileclass's destination-choice guarantees.
-- Establish Fileclass-owned destination eligibility for both existing-note selection and typed creation, without Arbor presets.
+- Verify existing Fileclass candidate filtering and explicit typed creation, without Arbor presets or a Fileclass extension.
 - Select a compact editing interface without duplicating Fileclass configuration.
 - Define required-field completion after classification and destination creation.
 - Define single-link replacement versus multi-link append/removal, preserving unrelated values.
