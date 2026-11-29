@@ -23,7 +23,7 @@ interface ReadingControls {
   next: HTMLElement;
 }
 
-/** Always-visible page controls on an article's native reading view. */
+/** Page controls shared by an article's native reading and editing modes. */
 export class NativeReadingView {
   private readonly controls = new Map<WorkspaceLeaf, ReadingControls>();
 
@@ -38,10 +38,18 @@ export class NativeReadingView {
 
   step(leaf: WorkspaceLeaf, direction: -1 | 1): void {
     const control = this.controls.get(leaf);
-    if (!control || leaf.view !== control.view || control.view.file !== control.file
-      || control.view.getMode() !== 'preview') return;
-    const viewport = nativeViewport(control.view.previewMode.containerEl);
-    if (viewport) stepScreen(viewport, direction);
+    if (!control || leaf.view !== control.view || control.view.file !== control.file) return;
+    const view = control.view;
+    if (view.getMode() === 'source') {
+      const source = view.contentEl.querySelector<HTMLElement>('.markdown-source-view');
+      const viewport = source && nativeViewport(source);
+      if (!viewport) return;
+      const { top, left } = view.editor.getScrollInfo();
+      view.editor.scrollTo(left, nextScreenPosition(top, viewport.clientHeight, viewport.scrollHeight, direction));
+    } else {
+      const viewport = nativeViewport(view.previewMode.containerEl);
+      if (viewport) stepScreen(viewport, direction);
+    }
   }
 
   remove(leaf: WorkspaceLeaf): void {

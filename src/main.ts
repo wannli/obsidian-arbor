@@ -69,6 +69,7 @@ export default class ArborPlugin extends Plugin {
       } });
     this.registerEvent(this.app.workspace.on('file-open', (file) => { void this.route(file); }));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => { void this.route(this.app.workspace.getActiveFile()); }));
+    this.registerEvent(this.app.workspace.on('layout-change', () => { void this.route(this.app.workspace.getActiveFile()); }));
     this.registerEvent(this.app.metadataCache.on('changed', (file) => {
       if (this.app.workspace.activeLeaf?.view instanceof MarkdownView
         && this.app.workspace.activeLeaf.view.file === file && this.seen.get(this.app.workspace.activeLeaf) !== file) {
@@ -111,7 +112,7 @@ export default class ArborPlugin extends Plugin {
     if (!view.file || this.seen.get(view.leaf) !== view.file) return;
     const state = view.leaf.getViewState();
     await view.leaf.setViewState({ ...state, state: { ...state.state, file: view.file.path, mode: 'source' } });
-    this.reading.remove(view.leaf);
+    this.reading.show(view.leaf, view, view.file);
   }
 
   private async route(file: TFile | null, attempt = 0): Promise<void> {
@@ -121,8 +122,7 @@ export default class ArborPlugin extends Plugin {
     const view = leaf.view;
     const previous = this.seen.get(leaf);
     // A source-mode choice remains in force for this file in this leaf.
-    if (previous === file && view.getMode() === 'source') { this.reading.remove(leaf); return; }
-    if (previous === file && view.getMode() === 'preview') { this.reading.show(leaf, view, file); return; }
+    if (previous === file) { this.reading.show(leaf, view, file); return; }
     this.reading.remove(leaf);
     const article = await isArticle(this.getFileclass, file.path, this.articleClass);
     if (this.lifetime.signal.aborted || turn !== this.readingTurn
@@ -138,8 +138,12 @@ export default class ArborPlugin extends Plugin {
     };
     // New files can open before Fileclass finishes indexing their binding.
     if (!article) { retry(); return; }
-    // A newly opened source editor can briefly take focus. Do not override it.
-    if (view.getMode() === 'source' && view.editor.hasFocus()) { retry(); return; }
+    // Confirmed articles get controls even when the host keeps a focused editor open.
+    this.reading.show(leaf, view, file);
+    if (view.getMode() === 'source' && view.editor.hasFocus()) {
+      this.seen.set(leaf, file);
+      return;
+    }
     if (view.getMode() !== 'preview') {
       const state = leaf.getViewState();
       try { await leaf.setViewState({ ...state, state: { ...state.state, file: file.path, mode: 'preview' } }); }
@@ -276,7 +280,7 @@ class ArborSettings extends PluginSettingTab {
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons appear on each article. Save URL to Inbox and the external-link context menu save automatically named articles without fetching. Existing URL matches stay unchanged. Position persistence, dog-ear, feed expiry/deletion, and marking are not implemented yet.' });
+    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Previous and Next screenful buttons work in both reading and editing modes on each article. Save URL to Inbox and the external-link context menu save automatically named articles without fetching. Existing URL matches stay unchanged. Position persistence, dog-ear, feed expiry/deletion, and marking are not implemented yet.' });
   }
 }
 
