@@ -11,11 +11,12 @@ The `dev` branch in the main worktree is the source for the local sandbox vault 
 It integrates schema loading, native reading controls, queues, URL capture, explicit create-and-extract, and feed subscriptions/refresh.
 The recorded schema-host evidence below covers the original three schemas, not every integrated feature or the expanded twelve-schema bundle.
 Keep clipping and derived highlights have later native checks in the marking spec. Automatic schema installation is intentionally absent.
-The typed-note interface is now integrated into main-worktree `dev`; its bounded native desktop check is recorded below.
+The earlier typed-note interface is integrated into main-worktree `dev`; its bounded desktop evidence is historical after the clipping-centred correction.
+The corrected feature must be coordinated before integration, rebuild or reload; the running app still uses its earlier artifact.
 
 The plugin ID is `arbor`; its command is **Arbor: Load supplied Fileclass schemas**.
 The same action is available in native **Settings → Arbor → Load Fileclass schemas → Load**.
-The build embeds the approved Markdown assets; it does not ship a second YAML engine or import Node filesystem/Electron modules into the mobile-capable plugin.
+The build embeds the approved Markdown schemas and generates one bounded alias-aware native candidate Base; it does not ship a second YAML engine or import Node filesystem/Electron modules into the mobile-capable plugin.
 
 ## Layout and isolation
 
@@ -115,30 +116,36 @@ It exercises the registered command, queries Fileclass's public inspection metho
 It waits for native focus and handles Settings popouts instead of assuming every dialog belongs to the main vault document.
 A temporary identity marker binds a Settings target to the verified sandbox app before its UI is inspected; window titles alone are not trusted.
 The reports distinguish fresh creation from occupied-only repeats. Occupied checks also retain and compare the exact tested Arbor artifact hashes.
+The current checker expects twelve schemas, three fields on clipping, and the separately reported `arbor-relationships.base` asset.
+A stale occupied schema/Base fails the relevant prerequisite; the checker does not replace it to manufacture a pass.
 Do not expose the debugger over the tailnet or leave it running as a service: it grants control over the test app.
 
-## Typed-note native desktop check
+## Corrected clipping-centred native scenario: prepared, not run
 
-After authorised integration into `dev` in the main worktree, run `npm run check`, `npm run sandbox:update`, and reload Arbor in this synthetic app.
-Explicitly load the twelve supplied schemas; occupied paths remain untouched, so inspect any pre-existing definitions rather than replacing them.
+Do not integrate, rebuild/reload or change installed plugins until the shared integration coordinator agrees.
+Then use `dev` in the main worktree: run `npm run check`, `npm run sandbox:update`, and reload Arbor in the synthetic app.
+Explicitly load the twelve schemas and the native Base asset. Occupied paths stay untouched.
+Inspect any old clipping schema and deliberately edit it through Fileclass if the two approved optional fields are wanted; do not reset historical notes/footnotes or silently replace schemas/Bases.
 
-`npm run test:typed-notes:host` exercises the native command and modals, same-note classification, an existing alias destination,
-a saved relationship omitted from the action preset, Other fields, explicit typed creation, reading/Live Preview/source pills,
-narrow desktop wrapping, existing-destination bytes, and unload/reload cleanup.
-It refuses another vault through the shared ownership/identity checks and checks fixture identities before cleanup.
-It adds only uniquely named synthetic notes and one temporary schema, deleting those fixtures afterward without changing Fileclass settings.
-The bounded scenario requires no configured global-primary class and does not install or extend Fileclass.
-The check passed on **Obsidian 1.15.1**, unchanged **Fileclass 0.2.15**, at runtime commit `2f81ec9`.
-The report records installed `main.js` SHA-256 `406ae991b5fe3d49bfed831e8a6af0a0f4ce19f2ecd8589c287533e74dd1a892` at `.sandbox/evidence/native-reading/typed-notes-host.json`, with no captured errors during the successful scenario.
-The native loader command also confirmed all twelve schemas and preserved occupied paths; this is not a fresh-creation proof for the nine added schemas.
+The rewritten `npm run test:typed-notes:host` captures a partial-boundary multi-paragraph passage through **Keep clipping**, classifies that same owner and selects **Written by / Related to** before finding or explicitly creating a destination.
+It checks explicit multi-type candidate fixtures, a saved relationship outside the action preset, preserved source bytes after capture,
+ordinary authored footnotes, unchanged existing destination writing, one inline primary-type control, reading/Live Preview/source modes,
+390px desktop wrapping and unload/reload cleanup. Future reports use `.sandbox/evidence/native-reading/clipping-centred-host.json`.
+The removed generic passage picker is a failing prerequisite, not a path through the test.
 
-Initial runs exposed a native Modal `selection` property collision and a changed close-control selector.
-The snapshot now uses a non-colliding property, the mock reproduces native focus-state ownership, and the driver closes its own native forms correctly.
-The script neither builds nor installs anything; its recorded desktop pass is not physical-device certification.
-The isolated app uses this sandbox's profile and leaves any normal Obsidian process untouched.
-The general schema-host script now expects all twelve schemas; its historical reports below still cover three.
-Physical touch/keyboard focus, required-field native forms, configured Base fallback detection, mover timing, popouts, Sync and real devices need separate proof.
-The pinned API cannot certify a Base/view filter's success; Arbor discloses that limitation before relationship choices.
+The script is syntax-tested only for this correction. It neither builds nor installs anything.
+It verifies the owned vault and fixture identities, creates uniquely named notes plus one temporary schema, and deletes only those owned fixtures.
+It requires no global-primary class, does not change Fileclass settings, and leaves a normal Obsidian process alone.
+A Base fallback/wrong candidate fails the intended fixture check without claiming arbitrary target enforcement.
+Implicit class membership, physical touch/keyboard, native required fields, mover timing, popouts, Sync and real devices remain unproved.
+
+### Historical typed-note desktop evidence, not current-model proof
+
+The old scenario passed on **Obsidian 1.15.1**, unchanged **Fileclass 0.2.15**, runtime commit `2f81ec9`.
+It included the rejected source-footnote model and below-paragraph title/Edit controls, so it does **not** verify this correction.
+Its report remains `.sandbox/evidence/native-reading/typed-notes-host.json`, artifact SHA-256 `406ae991b5fe3d49bfed831e8a6af0a0f4ce19f2ecd8589c287533e74dd1a892`.
+The earlier command recognised all twelve schemas and preserved occupied paths; it did not prove fresh creation of the nine added schemas or the later relationships/Base.
+The native Modal focus-state collision found then remains fixed; its mock regression remains useful, independently of the superseded flow.
 
 ## Recorded evidence and limits
 

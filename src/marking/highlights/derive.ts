@@ -17,7 +17,7 @@ export interface ClippingHighlight {
   textFrom: number;
   textTo: number;
   paths: string[];
-  /** Present notes after the last paragraph of the full passage. */
+  /** Present owner controls inline after the final matched fragment of the full passage. */
   pillPaths?: string[];
 }
 

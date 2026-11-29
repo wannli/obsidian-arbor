@@ -87,7 +87,7 @@ It checks exact Base/view bindings and MultiFile values as well as the preserved
 This run exported the immutable local Git revision into a disposable `.sandbox/tests/` directory, used the local esbuild binary, and removed the fixture afterward.
 No Fileclass worktree or installed plugin was modified. No replacement schema engine or target-type extension was used.
 The native Base predicates/readback are covered separately by Arbor tests; the source-only checker does not execute native Bases or certify target enforcement.
-Current full `npm run check`: **337 tests passed**, plus formatting, unused-code, typechecking and build.
+Current full `npm run check`: **338 tests passed**, plus formatting, unused-code, typechecking and build.
 The corrected feature has not been integrated into shared `dev`, installed, reloaded or natively proved. Historical native reports are not proof of it.
 
 ## Recorded results and limits

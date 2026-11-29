@@ -1,4 +1,6 @@
 import { clippingSegments } from './derive.ts';
+import { renderNotePills } from './note-pills.ts';
+import type { NotePillProvider } from './note-pills.ts';
 import type { ClippingHighlight } from './derive.ts';
 
 /** Native rendering removes a block ID but can retain its separating whitespace. */
@@ -19,6 +21,7 @@ export function decorateClippingParagraph(
   paragraph: HTMLElement,
   ranges: readonly ClippingHighlight[],
   open: (paths: string[], newTab: boolean) => void,
+  pills?: NotePillProvider,
 ): () => void {
   if (hasClippingSelection(paragraph)) return () => {};
   if (
@@ -42,6 +45,8 @@ export function decorateClippingParagraph(
     ranges.map((range) => ({ from: range.textFrom, to: range.textTo, paths: range.paths })),
   );
   const marks: HTMLElement[] = [];
+  const ends = new Map<HTMLElement, number>();
+  const controls: HTMLElement[] = [];
   for (const segment of [...segments].reverse()) {
     for (const entry of [...textNodes].reverse()) {
       const from = Math.max(0, segment.from - entry.from),
@@ -81,9 +86,28 @@ export function decorateClippingParagraph(
       selected.replaceWith(mark);
       mark.appendChild(selected);
       marks.push(mark);
+      ends.set(mark, Math.min(entry.to, segment.to));
+    }
+  }
+  if (pills) {
+    const owners = new Map<number, Set<string>>();
+    for (const range of ranges) {
+      const paths = owners.get(range.textTo) ?? new Set<string>();
+      for (const path of range.pillPaths ?? []) paths.add(path);
+      owners.set(range.textTo, paths);
+    }
+    for (const [end, paths] of owners) {
+      const mark = marks.find((mark) => ends.get(mark) === end);
+      if (!mark || !paths.size) continue;
+      const element = renderNotePills(paragraph.ownerDocument, [...paths], pills);
+      if (!element.childElementCount) continue;
+      // Do not nest controls inside a native source hyperlink.
+      (mark.closest('a') ?? mark).after(element);
+      controls.push(element);
     }
   }
   return () => {
+    controls.forEach((control) => control.remove());
     for (const mark of marks) if (mark.parentNode) mark.replaceWith(...Array.from(mark.childNodes));
   };
 }

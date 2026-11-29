@@ -14,7 +14,7 @@ import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
 import { ClippingHighlightIndex } from './index.ts';
 import { clippingHighlights } from './derive.ts';
 import { clippingEditorExtension } from './editor.ts';
-import { renderNotePills, notePillCss } from './note-pills.ts';
+import { notePillCss } from './note-pills.ts';
 import type { NotePillProvider } from './note-pills.ts';
 import {
   decorateClippingParagraph,
@@ -109,7 +109,10 @@ export function registerClippingHighlights(
   const pills: NotePillProvider | undefined = edit
     ? {
         note: (path) => index.presentation(path),
-        edit,
+        edit: (path) => {
+          if (valid() && index.has(path)) edit(path);
+          else if (valid()) notifyUser('The captured owner changed. Refresh the passage.');
+        },
         open: (path, newTab) => {
           const file = index.destination(path);
           if (!valid() || !file) {
@@ -174,15 +177,7 @@ export function registerClippingHighlights(
           sameClippingParagraphText(paragraph.textContent, range.paragraphText),
         );
         if (new Set(matches.map((range) => range.paragraphFrom)).size !== 1) continue;
-        section.clean.push(decorateClippingParagraph(paragraph, matches, open));
-        if (pills) {
-          const paths = [...new Set(matches.flatMap((match) => match.pillPaths ?? []))];
-          const element = renderNotePills(paragraph.ownerDocument, paths, pills);
-          if (element.childElementCount) {
-            paragraph.after(element);
-            section.clean.push(() => element.remove());
-          }
-        }
+        section.clean.push(decorateClippingParagraph(paragraph, matches, open, pills));
       }
     } catch {
       /* Stale/missing source contexts have no indicators; never recover by global text search. */
@@ -246,10 +241,7 @@ export function registerClippingHighlights(
           !configurationCurrent() ||
           file.path !== path ||
           plugin.app.vault.getFileByPath(path) !== file ||
-          fileclassMembership(membership, getClass().trim()) !== 'nonmember' ||
-          plugin.app.metadataCache
-            .getFileCache?.(file)
-            ?.footnotes?.some((note) => note.id.startsWith('arbor-'))
+          fileclassMembership(membership, getClass().trim()) !== 'nonmember'
         )
           request();
         return;

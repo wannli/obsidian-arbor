@@ -18,5 +18,9 @@ test('native typed-note scenario compiles without connecting to Obsidian or gene
   assert.match(source, /connect\(\{ timeout: 90_000 \}\)/);
   assert.match(source, /app\.vault\.getFileByPath\(file\.path\)!==file/);
   assert.doesNotMatch(source, /execSync|spawnSync|child_process/);
+  assert.match(source, /executeCommandById\('arbor:keep-clipping'\)/);
+  assert.match(source, /sourceUnchangedAfterCapture:true/);
+  assert.match(source, /clipping-centred-host\.json/);
+  assert.match(source, /Picker lost owner\/relationship context/);
   // Syntax/guard coverage only. This test does not run the native scenario or establish host proof.
 });

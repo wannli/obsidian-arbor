@@ -49,7 +49,7 @@ const wait = async () => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-async function previewFixture(t, { multi = false, hyperlink = false } = {}) {
+async function previewFixture(t, { multi = false, hyperlink = false, overlap } = {}) {
   const f = noteFixture();
   const service = await f.service();
   await service.classify(f.clipping, 'Book');
@@ -61,6 +61,11 @@ async function previewFixture(t, { multi = false, hyperlink = false } = {}) {
       '---\nkind: [Book, clipping]\norigin: "[[Article#^passage]]"\nwritten_by: "[[People/Person]]"\n---\n\n> tail.\n>\n> Second finish.\n';
   } else if (hyperlink)
     f.source.content = 'Before [rich words](https://example.test) after. ^passage\n';
+  if (overlap)
+    f.add(
+      'Other clip.md',
+      `---\nkind: [Book, clipping]\norigin: "[[Article#^passage]]"\nsupports: ["[[Missing]]"]\n---\n\n> **rich words**${overlap === 'different' ? ' after.' : ''}\n`,
+    );
   const root = f.app.doc.createElement('div');
   root.className = 'markdown-preview-view';
   root.innerHTML = multi
@@ -118,12 +123,20 @@ async function previewFixture(t, { multi = false, hyperlink = false } = {}) {
   };
 }
 
-test('reading pills sit beneath the passage with all saved note-owned relationships, including fields absent from presets', async (t) => {
+test('reading type pill is inline after the highlighted fragment, edits its owner, and keeps named non-preset relations', async (t) => {
   const f = await previewFixture(t),
     before = f.source.content;
   const paragraph = f.root.querySelector('p'),
-    pills = paragraph.nextElementSibling;
+    pills = paragraph.querySelector('.arbor-note-pills');
   assert.equal(pills.className, 'arbor-note-pills');
+  assert.equal(pills.previousElementSibling.className, 'arbor-clipped');
+  assert.equal(pills.querySelectorAll('button').length, 1);
+  assert.equal(pills.querySelector('button').textContent, 'Book');
+  assert.match(
+    pills.querySelector('button').getAttribute('aria-label'),
+    /Edit captured Book.*Clip/,
+  );
+  assert.doesNotMatch(pills.textContent, /Clip|Edit…/);
   assert.equal(pills.querySelector('.arbor-note-type').textContent, 'Book');
   assert.deepEqual(
     [...pills.querySelectorAll('[data-relationship]')].map((el) => el.dataset.relationship),
@@ -136,8 +149,8 @@ test('reading pills sit beneath the passage with all saved note-owned relationsh
     'Before rich words after.',
     'bookmark text excludes generated pills and relationship names',
   );
-  pills
-    .querySelector('a')
+  paragraph
+    .querySelector('.arbor-clipped')
     .dispatchEvent(
       new f.dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
     );
@@ -148,7 +161,68 @@ test('reading pills sit beneath the passage with all saved note-owned relationsh
   assert.equal(f.opened.at(-1).file, f.person);
   pills.querySelector('button').click();
   assert.deepEqual(f.edits, [f.clipping.path]);
+  pills
+    .querySelector('button')
+    .dispatchEvent(
+      new f.dom.window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
+    );
+  assert.deepEqual(f.edits, [f.clipping.path, f.clipping.path]);
+  pills
+    .querySelector('button')
+    .dispatchEvent(
+      new f.dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+  const touchClick = new f.dom.window.MouseEvent('click', { bubbles: true, cancelable: true });
+  Object.defineProperty(touchClick, 'pointerType', { value: 'touch' });
+  pills.querySelector('button').dispatchEvent(touchClick);
+  assert.deepEqual(
+    f.edits,
+    Array(4).fill(f.clipping.path),
+    'Enter, Space and synthesized touch clicks edit only the captured owner; physical touch remains unproved',
+  );
+  pills.querySelector('button').dispatchEvent(
+    new f.dom.window.KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  assert.equal(f.edits.length, 4);
   assert.equal(f.source.content, before);
+});
+
+test('overlapping captured owners keep separate type controls and named relationship groups at their own fragment ends', async (t) => {
+  for (const overlap of ['same', 'different']) {
+    const f = await previewFixture(t, { overlap }),
+      types = [...f.root.querySelectorAll('.arbor-note-type')];
+    assert.equal(types.length, 2);
+    const groups = [...f.root.querySelectorAll('.arbor-note-group')];
+    assert.equal(new Set(groups.map((g) => g.getAttribute('aria-label'))).size, 2);
+    const owner = f.root.querySelector('[data-note-path="Clip.md"]'),
+      other = f.root.querySelector('[data-note-path="Other clip.md"]');
+    assert.equal(owner.querySelector('.arbor-relationship-label').textContent, 'Written by:');
+    assert.equal(other.querySelector('.arbor-relationship-label').textContent, 'Supports:');
+    assert.equal(owner.querySelector('[data-relationship="supports"]'), null);
+    assert.equal(other.querySelector('[data-relationship="written_by"]'), null);
+    const root = owner.closest('.arbor-note-pills'),
+      otherRoot = other.closest('.arbor-note-pills');
+    if (overlap === 'same') assert.equal(root, otherRoot);
+    else {
+      assert.notEqual(root, otherRoot);
+      assert.equal(root.previousElementSibling.textContent, 'rich words');
+      assert.match(otherRoot.previousElementSibling.textContent, /after\./);
+    }
+    assert.equal(
+      JSON.parse(f.root.querySelector('.arbor-clipped').dataset.arborClippings).length,
+      2,
+    );
+    types.forEach((button) => button.click());
+    assert.deepEqual(new Set(f.edits), new Set(['Clip.md', 'Other clip.md']));
+    assert.doesNotMatch(
+      f.root.querySelector('.arbor-note-pills').textContent,
+      /Edit…|Other clip|Clip/,
+    );
+  }
 });
 
 test('multi-paragraph pills follow only the final matched paragraph; no source or quotation is rewritten', async (t) => {
@@ -158,7 +232,10 @@ test('multi-paragraph pills follow only the final matched paragraph; no source o
   assert.equal(f.root.querySelectorAll('.arbor-clipped').length, 2);
   const paragraphs = f.root.querySelectorAll('p');
   assert.equal(paragraphs[0].nextElementSibling, paragraphs[1]);
-  assert.equal(paragraphs[1].nextElementSibling.className, 'arbor-note-pills');
+  assert.equal(paragraphs[0].querySelector('.arbor-note-pills'), null);
+  const inline = paragraphs[1].querySelector('.arbor-note-pills');
+  assert.ok(inline);
+  assert.equal(inline.previousElementSibling.className, 'arbor-clipped');
   assert.equal(f.root.querySelectorAll('.arbor-note-group').length, 1);
   f.host.refresh();
   await wait();
@@ -179,10 +256,18 @@ test('source hyperlinks keep their destination while separate pills remain actio
     .dispatchEvent(new f.dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
   await wait();
   assert.equal(f.opened.length, 0);
+  assert.equal(f.edits.length, 0);
+  f.root.querySelector('.arbor-note-relations a').click();
+  assert.equal(f.opened.length, 0);
   f.app.doc.getSelection().removeAllRanges();
   f.root.querySelector('.arbor-note-pill').click();
   await wait();
-  assert.equal(f.opened.at(-1).file, f.clipping);
+  assert.deepEqual(f.edits, [f.clipping.path]);
+  assert.equal(
+    sourceLink.querySelector('button,a'),
+    null,
+    'owner controls are outside the native anchor',
+  );
 });
 
 test('external relationship edits repaint, empty fields disappear, stale file identities cannot be opened, and unload removes pills/styles', async (t) => {
@@ -197,12 +282,91 @@ test('external relationship edits repaint, empty fields disappear, stale file id
   old.click();
   await wait();
   assert.equal(f.opened.length, 0);
+  assert.equal(f.edits.length, 0);
   f.host.dispose();
   assert.equal(f.root.querySelector('.arbor-note-pills'), null);
   assert.equal(f.app.doc.querySelector('style[data-arbor-note-pills]'), null);
 });
 
-test('real CM6 block widgets expose keyboard/editor pills, preserve source text/selection and disappear on dirty-buffer mismatches', () => {
+test('real CM6 groups overlapping owners at exact endpoints and waits for the final paragraph of multi-paragraph captures', () => {
+  const cases = [
+    {
+      source: 'Before rich words after. ^passage\n',
+      a: 'rich words',
+      b: 'words',
+      groups: [['Clip.md', 'Other.md']],
+    },
+    {
+      source: 'Before rich words after. ^passage\n',
+      a: 'rich words',
+      b: 'words after.',
+      groups: [['Clip.md'], ['Other.md']],
+    },
+    {
+      source: 'First tail. ^passage\n\nSecond finish. Other.\n',
+      a: 'tail.\n\nSecond finish.',
+      b: 'tail.',
+      groups: [['Other.md'], ['Clip.md']],
+    },
+  ];
+  for (const scenario of cases) {
+    document.getSelection().removeAllRanges();
+    const parent = document.createElement('div'),
+      edits = [];
+    document.body.append(parent);
+    const ranges = clippingHighlights(scenario.source, [
+      { path: 'Clip.md', blockId: 'passage', quotation: scenario.a },
+      { path: 'Other.md', blockId: 'passage', quotation: scenario.b },
+    ]);
+    const extension = clippingEditorExtension({
+      path: () => 'Source.md',
+      ranges: () => ranges,
+      open() {},
+      subscribe: () => () => {},
+      pills: {
+        note: (path) => ({
+          path,
+          name: path,
+          type: path === 'Clip.md' ? 'Book' : 'person',
+          relationships: [],
+        }),
+        open() {},
+        edit: (path) => edits.push(path),
+      },
+    });
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({ doc: scenario.source, extensions: [extension] }),
+    });
+    try {
+      const positions = [];
+      view.state.field(extension[0]).between(0, scenario.source.length, (from, to, value) => {
+        if (value.spec.widget) positions.push({ from, to, block: value.spec.block });
+      });
+      const expected = [...new Set(ranges.filter((r) => r.pillPaths.length).map((r) => r.to))].sort(
+        (a, b) => a - b,
+      );
+      assert.deepEqual(
+        positions,
+        expected.map((at) => ({ from: at, to: at, block: false })),
+      );
+      assert.deepEqual(
+        [...parent.querySelectorAll('.arbor-note-pills')].map((root) =>
+          [...root.querySelectorAll('.arbor-note-group')].map((group) => group.dataset.notePath),
+        ),
+        scenario.groups,
+      );
+      parent.querySelectorAll('.arbor-note-type').forEach((button) => button.click());
+      assert.deepEqual(new Set(edits), new Set(['Clip.md', 'Other.md']));
+      assert.equal(view.state.doc.toString(), scenario.source);
+    } finally {
+      view.destroy();
+      parent.remove();
+    }
+  }
+});
+
+test('real CM6 inline widgets expose keyboard/editor type pills, preserve source text/selection and disappear on dirty-buffer mismatches', () => {
   const parent = document.createElement('div');
   parent.style.width = '280px';
   document.body.append(parent);
@@ -236,7 +400,9 @@ test('real CM6 block widgets expose keyboard/editor pills, preserve source text/
             { path: 'Clip.md', blockId: 'passage', quotation: 'rich words' },
           ])
         : [],
-    open() {},
+    open(paths, newTab) {
+      opened.push({ paths, newTab });
+    },
     pills,
     subscribe: (update) => {
       updates.add(update);
@@ -256,14 +422,29 @@ test('real CM6 block widgets expose keyboard/editor pills, preserve source text/
     link.dispatchEvent(
       new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
     );
-    assert.deepEqual(opened, [{ path: 'Clip.md', newTab: false }]);
+    assert.deepEqual(opened, []);
+    assert.deepEqual(edited, ['Clip.md']);
+    const positions = [];
+    view.state.field(extension[0]).between(0, source.length, (from, to, value) => {
+      if (value.spec.widget) positions.push({ from, to, block: value.spec.block });
+    });
+    const end = source.indexOf(' after.');
+    assert.deepEqual(positions, [{ from: end, to: end, block: false }]);
+    assert.ok(widget.closest('.cm-line'));
+    const mark = parent.querySelector('.arbor-clipped');
+    mark.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    assert.equal(opened.length, 0, 'ordinary caret clicks remain native');
+    mark.dispatchEvent(
+      new dom.window.MouseEvent('click', { ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    assert.deepEqual(opened, [{ paths: ['Clip.md'], newTab: true }]);
     assert.equal(
       view.state.doc.toString(),
       source,
       'keyboard activation does not insert a newline',
     );
     widget.querySelector('button').click();
-    assert.deepEqual(edited, ['Clip.md']);
+    assert.deepEqual(edited, ['Clip.md', 'Clip.md']);
     view.dispatch({ selection: { anchor: 7, head: 11 } });
     note = { ...note, type: 'person' };
     updates.forEach((update) => update());

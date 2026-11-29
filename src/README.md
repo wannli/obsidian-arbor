@@ -27,9 +27,11 @@
 
 `marking/typed-notes.ts` owns conservative binding/field comparison, relationship value edits, action ordering and create-only outcomes.
 `typed-note-service.ts` adapts those operations to pinned public Fileclass sessions and guarded native note writes; `typed-note-ui.ts` owns native modal lifetimes.
-`passage-references.ts` produces and strictly recognises ordinary source-side footnotes; it is not a persistent association store.
-`highlights/index.ts` derives native/clipping associations and complete note-owned relationships from saved files. Presets never filter this projection.
-`highlights/note-pills.ts` renders the shared native-theme groups; reading and direct CM6 StateField adapters own their presentation lifecycles.
+Only saved clipping quotation/origin and retained clipping membership associate passages; there is no source-footnote writer or index.
+`highlights/index.ts` derives clipping highlights and complete captured-owner relationships. Presets never filter this projection.
+`highlights/note-pills.ts` renders an inline primary-type control with owner-nested named relationships; reading and direct inline CM6 StateField adapters own placement/lifecycles. Native source links stay separate from generated controls.
+`preview-selection.ts` excludes generated controls from quotation text, paragraph offsets and selection provenance.
+`schemas/relationship-base.ts` produces the two alias-aware native candidate views; the explicit loader creates missing assets only and verifies Base readback.
 No Fileclass extension, private field editor, API 1.2 creation requirement, or alternate schema authority is added.
 
 ## Dependency and test seams

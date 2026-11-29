@@ -16,25 +16,37 @@ export interface NotePillProvider {
 
 export const notePillTheme = {
   '.arbor-note-pills': {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.25em',
-    margin: '0.3em 0 0.65em',
+    display: 'inline-flex',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    gap: '0.35em',
+    marginInlineStart: '0.35em',
+    marginInlineEnd: '0.25em',
     maxWidth: '100%',
     whiteSpace: 'normal',
     userSelect: 'none',
     fontFamily: 'var(--font-interface)',
     fontSize: 'var(--font-ui-small)',
+    fontWeight: 'normal',
+    verticalAlign: 'baseline',
   },
-  '.arbor-note-group': { display: 'flex', flexDirection: 'column', gap: '0.2em', minWidth: '0' },
+  '.arbor-note-group': {
+    display: 'inline-flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: '0.2em',
+    minWidth: '0',
+    maxWidth: '100%',
+  },
   '.arbor-note-row': {
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'baseline',
     gap: '0.25em 0.5em',
     minWidth: '0',
+    maxWidth: '100%',
   },
-  'a.arbor-note-pill': {
+  'a.arbor-note-pill, button.arbor-note-pill': {
     display: 'inline-block',
     maxWidth: '100%',
     boxSizing: 'border-box',
@@ -49,12 +61,15 @@ export const notePillTheme = {
     overflowWrap: 'anywhere',
     whiteSpace: 'normal',
     cursor: 'pointer',
+    height: 'auto',
+    lineHeight: 'inherit',
+    boxShadow: 'none',
   },
-  'a.arbor-note-pill:hover': {
+  'a.arbor-note-pill:hover, button.arbor-note-pill:hover': {
     backgroundColor: 'var(--tag-background-hover)',
     color: 'var(--tag-color-hover)',
   },
-  '.arbor-note-pill:focus-visible, .arbor-note-edit:focus-visible': {
+  '.arbor-note-pill:focus-visible': {
     outline: '2px solid var(--interactive-accent)',
     outlineOffset: '2px',
   },
@@ -62,19 +77,15 @@ export const notePillTheme = {
     display: 'flex',
     flexDirection: 'column',
     gap: '0.2em',
-    paddingInlineStart: '1em',
+    paddingInlineStart: '0.5em',
+    borderInlineStart: '1px solid var(--background-modifier-border)',
     minWidth: '0',
+    maxWidth: '100%',
   },
-  '.arbor-relationship-label, .arbor-note-type': {
+  '.arbor-relationship-label': {
     color: 'var(--text-muted)',
     fontSize: 'var(--font-ui-smaller)',
     overflowWrap: 'anywhere',
-  },
-  '.arbor-note-edit': {
-    fontSize: 'var(--font-ui-smaller)',
-    padding: '0.1em 0.4em',
-    height: 'auto',
-    whiteSpace: 'normal',
   },
 };
 const kebab = (name: string) => name.replace(/[A-Z]/gu, (letter) => '-' + letter.toLowerCase());
@@ -87,38 +98,45 @@ export const notePillCss = Object.entries(notePillTheme)
   )
   .join('\n');
 
-/** Presentation only: values belong to the captured note, never to an article association store. */
+/** Inline owner controls; relationships remain nested under their captured owner, never the article. */
 export function renderNotePills(
   doc: Document,
   paths: readonly string[],
   provider: NotePillProvider,
 ): HTMLElement {
-  const root = doc.createElement('div');
+  const root = doc.createElement('span');
   root.className = 'arbor-note-pills';
   root.dataset.arborDecoration = 'notes';
   root.setAttribute('role', 'group');
-  root.setAttribute('aria-label', 'Passage notes');
+  root.setAttribute('aria-label', 'Captured passage notes');
+  const activate = (event: MouseEvent | KeyboardEvent, action: () => void, button = false) => {
+    if (
+      event.type === 'keydown' &&
+      !(
+        (event as KeyboardEvent).key === 'Enter' ||
+        (button && (event as KeyboardEvent).key === ' ')
+      )
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const selection = doc.getSelection();
+    if (selection && !selection.isCollapsed) return;
+    action();
+  };
   const link = (parent: HTMLElement, text: string, path?: string) => {
     const pill = doc.createElement('a');
     pill.className = 'arbor-note-pill';
     pill.textContent = text;
     if (path) {
       pill.setAttribute('href', path);
-      pill.setAttribute('role', 'link');
       pill.tabIndex = 0;
-      const activate = (event: MouseEvent | KeyboardEvent) => {
-        if (event.type === 'keydown' && (event as KeyboardEvent).key !== 'Enter') return;
-        const selection = doc.getSelection();
-        if (selection && !selection.isCollapsed) {
-          event.preventDefault();
-          return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        provider.open(path, event.ctrlKey || event.metaKey || event.shiftKey);
-      };
-      pill.addEventListener('click', activate);
-      pill.addEventListener('keydown', activate);
+      const open = (event: MouseEvent | KeyboardEvent) =>
+        activate(event, () =>
+          provider.open(path, event.ctrlKey || event.metaKey || event.shiftKey),
+        );
+      pill.addEventListener('click', open);
+      pill.addEventListener('keydown', open);
     } else {
       pill.title = 'Unresolved saved relationship; inspect this link in the captured note';
       pill.classList.add('is-unresolved');
@@ -128,32 +146,28 @@ export function renderNotePills(
   for (const path of new Set(paths)) {
     const note = provider.note(path);
     if (!note) continue;
-    const group = doc.createElement('div');
+    const group = doc.createElement('span');
     group.className = 'arbor-note-group';
     group.dataset.notePath = path;
-    const row = doc.createElement('div');
-    row.className = 'arbor-note-row';
-    group.append(row);
-    link(row, note.name, note.path);
-    const type = doc.createElement('span');
-    type.className = 'arbor-note-type';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', `Captured ${note.type}: ${note.name} (${path})`);
+    const type = doc.createElement('button');
+    type.type = 'button';
+    type.className = 'arbor-note-pill arbor-note-type';
     type.textContent = note.type;
-    row.append(type);
-    const edit = doc.createElement('button');
-    edit.className = 'arbor-note-edit';
-    edit.textContent = 'Edit…';
-    edit.setAttribute('aria-label', `Edit captured note ${note.name}`);
-    edit.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      provider.edit(path);
-    });
-    row.append(edit);
-    const relations = doc.createElement('div');
+    type.title = `Edit captured ${note.type}: ${note.name} (${path})`;
+    type.setAttribute('aria-label', type.title);
+    const edit = (event: MouseEvent | KeyboardEvent) =>
+      activate(event, () => provider.edit(path), true);
+    type.addEventListener('click', edit);
+    type.addEventListener('keydown', edit);
+    group.append(type);
+    const relations = doc.createElement('span');
     relations.className = 'arbor-note-relations';
+    relations.setAttribute('aria-label', `Relationships of ${note.name} (${path})`);
     for (const field of note.relationships) {
       if (!field.links.length) continue;
-      const values = doc.createElement('div');
+      const values = doc.createElement('span');
       values.className = 'arbor-note-row';
       values.dataset.relationship = field.name;
       const label = doc.createElement('span');

@@ -27,13 +27,16 @@ A return pointer to an article. It identifies which article to return to; its bo
 ## Marking
 
 **Mark**:
-The umbrella action for keeping a clipping or linking selected text to an existing or newly created typed note. It does not include a standalone highlight action.
+The umbrella workflow for capturing a passage and enriching its captured note. It does not mean attaching arbitrary passages to existing notes or creating standalone highlights.
 
 **Keep clipping**:
 Save a selected passage as an independent clipping, preserving its quotation and provenance.
 
-**Link or create note**:
-Choose an existing typed note or create one, with an explicit choice about linking the selected source words.
+**Captured owner**:
+The clipping note whose quotation and provenance identify a passage, even after that same note gains a semantic type.
+
+**Relationship destination**:
+An existing or explicitly created note linked through a named relationship on a captured owner. It does not become a separate association with the source passage.
 
 ## Reading states
 

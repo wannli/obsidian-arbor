@@ -7,7 +7,7 @@ These are separate behavioral specs, not a predetermined package structure.
 | --- | --- |
 | [Reading](features/reading.md) | Default view, Markdown escape, reading surface, position, pagination, and navigation. |
 | [State management](features/state-management.md) | Reading states and their separate interface; later state sets remain undefined. |
-| [Marking and typed-note creation](features/marking.md) | Keep clippings, link or create notes, Fileclass forms, and file-move handling. |
+| [Marking and typed-note creation](features/marking.md) | Keep clippings, classify the same note, edit named owner relationships, and render inline type controls. |
 | [Supplied Fileclass schemas](features/schema-loading.md) | Simply load Arbor-supplied definitions into Fileclass; no schema-management framework. |
 | [Feeds](features/feeds.md) | Preserve subscription acquisition, refresh, deduplication, expiry, and protection. |
 | [URL capture](features/url-capture.md) | Preserve manual, bulk, native, and offline capture independently of extraction. |

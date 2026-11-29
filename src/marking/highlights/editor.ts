@@ -38,7 +38,7 @@ class NoteWidget extends WidgetType {
   }
 }
 
-/** CM6 direct StateField decorations allow block widgets in both Live Preview and source mode.
+/** CM6 direct StateField decorations place inline controls at each owner's final matched offset.
  * All widgets/marks are read-only presentation; editing never dispatches document changes.
  */
 export function clippingEditorExtension(provider: ClippingEditorProvider): Extension {
@@ -66,10 +66,9 @@ export function clippingEditorExtension(provider: ClippingEditorProvider): Exten
     if (provider.pills) {
       const rows = new Map<number, Set<string>>();
       for (const range of ranges) {
-        const end = range.paragraphTo ?? range.to;
-        if (end < 0 || end > state.doc.length) continue;
-        const at = state.doc.lineAt(end).to,
-          paths = rows.get(at) ?? new Set<string>();
+        const at = range.to;
+        if (at < 0 || at > state.doc.length) continue;
+        const paths = rows.get(at) ?? new Set<string>();
         for (const path of range.pillPaths ?? range.paths)
           if (provider.pills.note(path)) paths.add(path);
         rows.set(at, paths);
@@ -79,7 +78,7 @@ export function clippingEditorExtension(provider: ClippingEditorProvider): Exten
           marks.push(
             Decoration.widget({
               widget: new NoteWidget([...paths], provider.pills),
-              block: true,
+              block: false,
               side: 1,
             }).range(at),
           );
