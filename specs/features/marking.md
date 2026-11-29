@@ -1,5 +1,6 @@
 ---
 created: 2026-11-24
+updated: 2026-11-29
 status: consolidated-draft
 ---
 
@@ -13,17 +14,120 @@ There is no separate highlight object, store, or highlight-only action.
 
 ## Agreed actions
 
-**Mark → Keep clipping** creates an independent typed note containing the selected quotation and source provenance.
+**Keep clipping** creates an independent typed note containing the selected quotation and source provenance.
 The default Fileclass is `clipping`, lowercase. Use the existing clipping implementation as the behavioral baseline, subject to the changes below.
 The initial filename is suggested from the passage's opening words.
 Quotations are snapshots, not synchronized extracts. Users can move, rename, and develop the note normally.
 Source edits and deletion do not cascade into clipping deletion or quotation rewriting.
 
-**Mark → Link or create note** searches existing typed notes by name and alias with type visible, or explicitly creates another typed note.
+**Link or create note…** searches existing typed notes by name and alias with type visible, or explicitly creates another typed note.
 Choosing an existing note preserves its properties, body, and origin. Name equality does not authorize merging.
 Creation can use `person`, `entity`, or another configured type through the same capability.
 Offer an explicit source-linking choice with a configurable default.
 Clipping capture leaves selected words intact; a native paragraph reference may be added for provenance.
+
+## Agreed semantic interface direction
+
+The 2026-11-29 discussion selected separate **Keep clipping** and **Link or create note…** actions.
+Quick clipping must not require an intermediate Mark menu.
+The following behavior is agreed direction, not an implemented interface.
+
+### Classify the captured note
+
+A clipping can gain another Fileclass type while retaining clipping membership, quotation, and provenance.
+The added semantic type becomes primary for type presentation and contextual editing.
+For example, classifying a clipping as Book makes that same note represent the book itself.
+It does not create a second Book note or a separate relationship named Book.
+The exact Fileclass binding order and primary-type behavior still need a verified contract.
+
+The captured note remains editable as ordinary Markdown.
+Choosing an existing destination does not authorize quotation insertion, origin replacement, or merging.
+How several captured passages attach to an existing semantic note remains open.
+
+### Edit relationships in context
+
+Reading and editing views expose the captured note and its relationships under the corresponding highlighted passage.
+Use Obsidian-tag-like clickable pills, following native theme styling rather than hard-coding purple.
+The captured note's pill represents that note, with its current semantic identity.
+Relationship destinations appear beneath it, grouped by relationship label.
+A related Topic is not another independent article-to-passage association.
+
+For example, these properties belong to the captured note:
+
+```yaml
+written_by: "[[Wannes]]"
+supports:
+  - "[[Conclusion A]]"
+opposes:
+  - "[[Claim B]]"
+similar_to:
+  - "[[Claim C]]"
+related_to:
+  - "[[Topic]]"
+```
+
+These are examples, not an approved supplied schema or fixed relationship catalogue.
+Single-link or list storage follows the declared Fileclass field kind.
+Classification and relationship editing are available from the article's reading/editing interface.
+Finding or creating a relationship destination must not require navigating away from that context.
+Choosing an existing destination changes only the relationship owner's field, not the destination's body or origin.
+Do not write inverse properties automatically.
+Incoming relationships may be derived without duplicating stored connections.
+
+### Relationship vocabulary and presets
+
+Keep a consistent, configurable relationship vocabulary that can grow through use.
+Fileclass owns field declarations, field kinds, destination choices, and validation where supported.
+Arbor must not introduce a competing schema engine or an independent relationship database.
+
+Type-specific interaction presets choose which declared relationships to offer prominently and how to label and order them.
+Presets also control contextual relationship presentation.
+They do not define new field kinds, change schema validation, or limit access to other declared relationships.
+**Other relationships…** includes applicable relationship fields from all of the note's recognised Fileclass types.
+**Other fields…** exposes additional supported schema fields.
+Adding a new relationship definition goes through Fileclass rather than silently creating a property from arbitrary picker text.
+Shared definitions across types and the preset configuration format still need investigation and design.
+
+### Source associations and write safety
+
+The user selected ordinary source-side Markdown references rather than a separate association-record store.
+This applies to passage associations that need a durable source-to-destination reference.
+It does not replace the existing clipping quotation/origin contract or authorize rewriting source text during classification.
+Exact selection anchoring and citation syntax remain open; a paragraph ID alone cannot identify a partial-paragraph passage.
+
+Rendered pills are presentation, not a new persistent annotation entity.
+Keep relationships in destination-note YAML and preserve existing source and destination writing.
+Report classification, relationship writes, destination creation, and source-reference writes as separate outcomes.
+Do not roll back successful writes or blindly repeat uncertain operations.
+
+### Initial Fileclass capability inspection
+
+Read-only inspection used the locally pinned Fileclass bundle `9a1d7a981bdf409f31724476c65413703a5ad13e` on 2026-11-29.
+Its `main.js` SHA-256 is `2ef2199710b4b9a2b9e2307ba6218b591557667e4fa11b09906844f0bcc78d64`.
+This is bundle inspection, not a native-host or multiple-type runtime test.
+
+- The configured binding alias accepts several classes as a YAML list; the native add-class action preserves existing entries.
+- Explicit bindings retain their order, but a configured global class can precede them in resolved membership.
+- The first resolved class supplies the note icon; later classes win when fields share the same name and path.
+- Consequently, putting Book first does not guarantee its conflicting field definitions win over Clipping.
+- Public inspection exposes resolved classes, schemas, field owners, values, and note-specific file candidates.
+- Public `setValue` validates field value shape, but File/MultiFile validation does not enforce candidate membership or target class.
+- File candidates may fall back to all files when a configured Base is unavailable or fails.
+- There is no public primary-class setter or binding-write method in this inspected API.
+
+Primary-type ordering and degraded candidate behavior require an explicit contract before implementation.
+Do not treat a candidate list as proof that destination-type constraints are enforced.
+
+### Remaining interaction decisions and proof
+
+- Verify multiple-type binding, primary presentation, field conflicts, and Fileclass's destination-choice guarantees.
+- Select preset storage and a compact editing interface without duplicating Fileclass configuration.
+- Define required-field completion after classification and destination creation.
+- Define single-link replacement versus multi-link append/removal, preserving unrelated values.
+- Define pill placement for multi-paragraph and overlapping passages, focus behavior, and source-mode presentation.
+- Preserve passage matching after a captured note gains a semantic type while retaining clipping membership.
+- Test relationship ownership, external property edits, moves, broken links, dependency changes, and uncertain writes.
+- Verify reading mode, Live Preview, source editing, narrow panes, and keyboard/touch behavior in the authorised synthetic environment.
 
 ## Shared creation flow
 
