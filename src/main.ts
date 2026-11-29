@@ -219,7 +219,7 @@ class ArborSettings extends PluginSettingTab {
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Toggle vertical screenful buttons with the reading command or pane action. Manual capture creates a new, explicitly named article only. Position persistence, dog-ear, feeds, and marking are not implemented yet.' });
+    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Toggle vertical screenful buttons with the reading command or pane action. Save URL to Inbox and the external-link context menu save automatically named articles without fetching. Existing URL matches stay unchanged. Position persistence, dog-ear, feeds, and marking are not implemented yet.' });
   }
 }
 
