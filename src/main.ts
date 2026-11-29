@@ -1,6 +1,7 @@
-import { MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder } from 'obsidian';
+import { MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder, requestUrl } from 'obsidian';
 import type { App, TFile, WorkspaceLeaf } from 'obsidian';
 import { registerArticleCapture } from './article-capture-command.ts';
+import { FeedHost } from './feed-host.ts';
 import { isArticle } from './reading/article.ts';
 import { NativeReadingView } from './reading/native-view.ts';
 import { createReadingQueues } from './state-host.ts';
@@ -22,6 +23,9 @@ export default class ArborPlugin extends Plugin {
 
   articleClass = 'article';
   readonly queues = createReadingQueues(this.app, () => this.getFileclass(), () => this.articleClass);
+  private readonly feeds = new FeedHost(this.app, () => this.getFileclass(), () => this.articleClass,
+    async (url) => { const result = await requestUrl({ url, headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' }, throw: false });
+      return { status: result.status, text: result.text }; }, this.lifetime.signal);
   private saving = Promise.resolve();
 
   async onload(): Promise<void> {
@@ -35,7 +39,9 @@ export default class ArborPlugin extends Plugin {
     }
     this.registerView(queueViewType, (leaf) => new QueueView(leaf, this.queues));
     registerArticleCapture(this, this.getFileclass, () => this.articleClass);
-    this.addCommand({ id: 'open-reading-queues', name: 'Open reading queues', callback: async () => {
+    this.addCommand({ id: 'add-feed', name: 'Add feed subscription', callback: () => new AddFeedModal(this.app, this.feeds).open() });
+    this.addCommand({ id: 'refresh-feeds', name: 'Refresh feeds', callback: () => { void this.refreshFeeds(); } });
+    this.addCommand({ id: 'open-reading-queues' , name: 'Open reading queues', callback: async () => {
       const leaf = this.app.workspace.getLeavesOfType(queueViewType)[0] ?? this.app.workspace.getLeaf(true);
       if (leaf.view.getViewType() !== queueViewType) await leaf.setViewState({ type: queueViewType, active: true });
       await this.app.workspace.revealLeaf(leaf);
@@ -161,6 +167,17 @@ export default class ArborPlugin extends Plugin {
     return readFileclassConfiguration(this.getFileclass);
   }
 
+  addFeedDialog(): void { new AddFeedModal(this.app, this.feeds).open(); }
+  async refreshFeeds(): Promise<void> {
+    const notice = new Notice('Arbor: refreshing feeds…', 0);
+    try {
+      const report = await this.feeds.refresh();
+      new Notice(`Arbor: ${report.imported} imported, ${report.existing} existing, ${report.suppressed} suppressed, ${report.conflicts.length} conflicts, ${report.failures.length} failures.`);
+      if (report.conflicts.length || report.failures.length) new FeedResults(this.app, report.conflicts, report.failures).open();
+    } catch (error) { new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`); }
+    finally { notice.hide(); }
+  }
+
   async loadSchemas(): Promise<void> {
     if (this.loading || this.lifetime.signal.aborted) return;
     this.loading = true;
@@ -195,6 +212,44 @@ export default class ArborPlugin extends Plugin {
   }
 }
 
+class AddFeedModal extends Modal {
+  private url = '';
+  private busy = false;
+  constructor(app: App, private readonly feeds: FeedHost) { super(app); }
+  onOpen(): void {
+    this.setTitle('Add feed');
+    new Setting(this.contentEl).setName('RSS or Atom URL')
+      .addText((text) => text.setPlaceholder('https://example.org/feed.xml').onChange((url) => { this.url = url; }));
+    new Setting(this.contentEl).addButton((button) => button.setButtonText('Save subscription').setCta().onClick(async () => {
+      if (this.busy) return;
+      this.busy = true;
+      button.setDisabled(true);
+      try {
+        const result = await this.feeds.add(this.url);
+        new Notice(`Arbor: ${result.created ? 'Saved' : 'Already subscribed'} — ${result.file.path}.`);
+        this.close();
+      } catch (error) { new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`); }
+      finally { this.busy = false; button.setDisabled(false); }
+    }));
+    this.contentEl.createEl('p', { text: 'Adding does not fetch or import. Use Refresh feeds explicitly.' });
+  }
+  onClose(): void { this.contentEl.empty(); }
+}
+
+class FeedResults extends Modal {
+  constructor(app: App, private readonly conflicts: string[], private readonly failures: string[]) { super(app); }
+  onOpen(): void {
+    this.setTitle('Feed refresh issues');
+    for (const [title, items] of [['Duplicate article URLs', this.conflicts], ['Failures', this.failures]] as const) {
+      if (!items.length) continue;
+      this.contentEl.createEl('h3', { text: title });
+      const list = this.contentEl.createEl('ul');
+      for (const item of items) list.createEl('li', { text: item });
+    }
+  }
+  onClose(): void { this.contentEl.empty(); }
+}
+
 class ArborSettings extends PluginSettingTab {
   private readonly arbor: ArborPlugin;
   constructor(app: App, plugin: ArborPlugin) { super(app, plugin); this.arbor = plugin; }
@@ -207,6 +262,11 @@ class ArborSettings extends PluginSettingTab {
       .addText((text) => text.setValue(this.arbor.articleClass).onChange(async (value) => {
         await this.arbor.setArticleClass(value);
       }));
+    new Setting(containerEl).setName('Feeds').setHeading();
+    new Setting(containerEl).setName('Add subscription').setDesc('Save a feed URL locally. No network request until Refresh feeds.')
+      .addButton((button) => button.setButtonText('Add feed').onClick(() => this.arbor.addFeedDialog()));
+    new Setting(containerEl).setName('Refresh feeds').setDesc('Explicitly fetch enabled RSS/Atom subscriptions and import recent entries.')
+      .addButton((button) => button.setButtonText('Refresh').onClick(() => { void this.arbor.refreshFeeds(); }));
     new Setting(containerEl).setName('Supplied schemas').setHeading();
     let description: string;
     try {
@@ -219,7 +279,7 @@ class ArborSettings extends PluginSettingTab {
         try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
       }));
     containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Toggle vertical screenful buttons with the reading command or pane action. Manual capture creates a new, explicitly named article only. Position persistence, dog-ear, feeds, and marking are not implemented yet.' });
+    containerEl.createEl('p', { text: 'Native reading mode is the article default when Fileclass confirms membership. Toggle vertical screenful buttons with the reading command or pane action. Manual capture creates a new, explicitly named article only. Position persistence, dog-ear, feed expiry/deletion, and marking are not implemented yet.' });
   }
 }
 

@@ -37,6 +37,12 @@ Proposed tests exercise subscription refresh and retention outcomes against fixt
 Verify saved bytes, skipped entries, deletion records, source protections, cancellation, and partial failures.
 Use controlled clocks for calendar expiry and distinguish inspected tests from tests actually run.
 
+## First implementation slice (branch `feat/feeds-first-slice`)
+
+This branch implements offline add and explicit refresh commands/settings, RSS/Atom parsing, a latest-20-occurrences window, local URL reuse/conflict reports, per-subscription `deleted_urls` suppression on import, and creation of Fileclass-bound `reading: stream` notes in Obsidian's configured new-note location. Existing articles are never modified. Subscription options (`url`, `enabled`, `deleted_urls`) are managed in their ordinary Markdown/YAML notes; there is no second settings database. Feed text is imported as conservative literal text, not publisher Markdown or HTML. Tests use synthetic vault and XML fixtures, not a running Obsidian host.
+
+**Not implemented here:** full-text extraction for empty/summary-only entries, rich feed formatting, subscription editor UI, expiry, trash/deletion commands, reference protection, unsubscribe, scheduled polling, or personal-vault migration. This is not complete Reader feed parity. A new note whose Fileclass recognition or content save fails is retained and reported; retry only after inspecting it. Native-host and physical-device validation remain outstanding. Do not use the absence of expiry/delete commands as permission to add a simpler destructive policy later.
+
 ## Open integration details
 
 See [feed retention and marking](../../docs/planning/open-seams.md#feed-retention-and-marking).
