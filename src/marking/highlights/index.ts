@@ -1,10 +1,9 @@
-import { parseLinktext } from 'obsidian';
 import { splitFrontmatter, tryFrontmatterProperties } from '../../platform/note/frontmatter.ts';
 import type { App, TFile } from 'obsidian';
 import { pinFileclass, fileclassMembership, fileclassNames } from '../../platform/fileclass.ts';
 import type { FileclassApi } from '../../platform/fileclass.ts';
 import { passageReferences } from '../passage-references.ts';
-import { resolveNoteLink } from '../native-note-links.ts';
+import { nativeNoteLink, resolveNoteLink } from '../native-note-links.ts';
 import { relationshipLabel } from '../typed-notes.ts';
 import type { PillNote } from './note-pills.ts';
 import { clippingQuotation } from './derive.ts';
@@ -12,22 +11,9 @@ import type { ClippingReference } from './derive.ts';
 
 /** Parse only native paragraph links. No external URLs, fuzzy origins or name-based recovery. */
 export function clippingOriginLink(origin: unknown): { path: string; blockId: string } | undefined {
-  if (typeof origin !== 'string') return;
-  const wiki = /^\[\[([^|\]]+)(?:\|[^\]]*)?\]\]$/u.exec(origin.trim());
-  const markdown = /^\[[^\]]*\]\((?:<([^>]+)>|([^\s)]+))\)$/u.exec(origin.trim());
-  const link = wiki?.[1] ?? markdown?.[1] ?? markdown?.[2];
-  if (!link) return;
-  try {
-    const parsed = parseLinktext(wiki ? link : decodeURIComponent(link));
-    if (
-      !/^#\^[a-zA-Z0-9-]+$/u.test(parsed.subpath) ||
-      /^(?:[a-z][\w+.-]*:|\/\/)/iu.test(parsed.path)
-    )
-      return;
-    return { path: parsed.path, blockId: parsed.subpath.slice(2) };
-  } catch {
-    return;
-  }
+  const parsed = nativeNoteLink(origin);
+  if (!parsed || !/^#\^[a-zA-Z0-9-]+$/u.test(parsed.subpath)) return;
+  return { path: parsed.path, blockId: parsed.subpath.slice(2) };
 }
 
 /** Ephemeral reverse index. Fileclass owns membership; ordinary clipping files own quotation and origin. */

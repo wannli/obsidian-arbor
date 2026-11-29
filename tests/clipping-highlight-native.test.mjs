@@ -169,6 +169,9 @@ test('origin parser accepts native paragraph links only, including encoded Markd
     '[[Source#heading]]',
     '[[Source]]',
     '[source](https://example.org/#^id)',
+    '[source](https%3A%2F%2Fexample.org%2F%23%5Eid)',
+    '[source](%2F%2Fexample.org%2F%23%5Eid)',
+    '[source](Source%ZZ%23%5Eid)',
     '[[Source#^bad id]]',
   ])
     assert.equal(clippingOriginLink(bad), undefined);
