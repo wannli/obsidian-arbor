@@ -6,6 +6,7 @@ import type { ReadingPosition } from './position.ts';
 export class ReadingPositionView {
   private readonly sessions = new Map<WorkspaceLeaf, ReadingPositionSession>();
   private readonly entering = new Map<WorkspaceLeaf, { file: TFile }>();
+  private readonly showing = new Map<WorkspaceLeaf, { file: TFile; promise: Promise<void> }>();
   private stopped = false;
   private lastShown?: WorkspaceLeaf;
   private readonly position: ReadingPosition<TFile>;
@@ -40,7 +41,20 @@ export class ReadingPositionView {
     }
   }
 
-  async show(leaf: WorkspaceLeaf, view: MarkdownView, file: TFile): Promise<void> {
+  show(leaf: WorkspaceLeaf, view: MarkdownView, file: TFile): Promise<void> {
+    const ongoing = this.showing.get(leaf);
+    if (ongoing?.file === file) return ongoing.promise;
+    const promise = this.showOnce(leaf, view, file);
+    const entry = { file, promise };
+    this.showing.set(leaf, entry);
+    const clear = () => {
+      if (this.showing.get(leaf) === entry) this.showing.delete(leaf);
+    };
+    void promise.then(clear, clear);
+    return promise;
+  }
+
+  private async showOnce(leaf: WorkspaceLeaf, view: MarkdownView, file: TFile): Promise<void> {
     if (this.stopped || view.getMode() !== 'preview') return;
     if (this.sessions.has(leaf)) {
       if (this.lastShown !== leaf) {
@@ -108,6 +122,7 @@ export class ReadingPositionView {
     for (const session of this.sessions.values()) session.stop();
     this.sessions.clear();
     this.entering.clear();
+    this.showing.clear();
     this.lastShown = undefined;
   }
 
