@@ -32,6 +32,7 @@ interface ReadingControls {
   view: MarkdownView;
   previous: HTMLElement;
   next: HTMLElement;
+  stack?: HTMLElement;
 }
 
 /** Page controls shared by an article's native reading and editing modes. */
@@ -42,9 +43,21 @@ export class NativeReadingView {
     const current = this.controls.get(leaf);
     if (current?.view === view && current.file === file) return;
     this.remove(leaf);
-    const previous = view.addAction('chevron-up', 'Previous screenful', () => this.step(leaf, -1));
-    const next = view.addAction('chevron-down', 'Next screenful', () => this.step(leaf, 1));
-    this.controls.set(leaf, { file, view, previous, next });
+    const previous = view.addAction('chevron-up', 'Page up', () => this.step(leaf, -1));
+    const next = view.addAction('chevron-down', 'Page down', () => this.step(leaf, 1));
+    let stack: HTMLElement | undefined;
+    if (view.contentEl.ownerDocument.body.classList.contains('is-mobile')) {
+      stack = view.contentEl.ownerDocument.createElement('div');
+      stack.className = 'arbor-reading-page-controls';
+      stack.setAttribute('role', 'group');
+      stack.setAttribute('aria-label', 'Page controls');
+      previous.classList.add('arbor-reading-page-button');
+      next.classList.add('arbor-reading-page-button');
+      stack.append(previous, next);
+      view.contentEl.classList.add('arbor-reading-page-host');
+      view.contentEl.append(stack);
+    }
+    this.controls.set(leaf, { file, view, previous, next, stack });
   }
 
   step(leaf: WorkspaceLeaf, direction: -1 | 1): void {
@@ -71,6 +84,8 @@ export class NativeReadingView {
     if (!control) return;
     control.previous.remove();
     control.next.remove();
+    control.stack?.remove();
+    if (control.stack) control.view.contentEl.classList.remove('arbor-reading-page-host');
     this.controls.delete(leaf);
   }
 

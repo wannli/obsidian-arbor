@@ -1,4 +1,37 @@
 /* Obsidian loads this stylesheet into native and pop-out documents. Editor rules stay CM-scoped. */
+.is-mobile .arbor-reading-page-host {
+  position: relative;
+}
+.is-mobile .arbor-reading-page-controls {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 12px;
+  inset-block-end: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.is-mobile .arbor-reading-page-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: var(--shadow-s);
+  opacity: 1;
+}
+.is-mobile .arbor-reading-page-button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+/* Keep the final passage scrollable above the floating controls. */
+.is-mobile .arbor-reading-page-host .markdown-preview-sizer {
+  padding-block-end: 140px;
+}
 .arbor-captured-note .setting-item,
 .arbor-captured-note .setting-item-control {
   flex-wrap: wrap;
