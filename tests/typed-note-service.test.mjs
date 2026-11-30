@@ -128,8 +128,7 @@ test('single/multi relationship writes affect only the owner; stale values/defin
   let fields = await service.fields(f.clipping),
     single = fields.find((row) => row.info.name === 'written_by');
   const candidates = await service.choices(f.clipping, single);
-  assert.match(candidates.warning, /Filtering is unverified.*fall back.*not enforced/);
-  assert.equal(candidates.unverified, true);
+  assert.deepEqual(candidates, { values: [{ label: 'Person', value: '[[People/Person]]' }] });
   await service.relationship(f.clipping, single, '[[People/Person]]', 'add');
   fields = await service.fields(f.clipping);
   single = fields.find((row) => row.info.name === 'written_by');

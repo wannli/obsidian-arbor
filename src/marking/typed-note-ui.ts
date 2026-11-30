@@ -155,9 +155,6 @@ class CreateNoteModal extends Modal {
     this.contentEl.createEl('p', { text: `Captured owner and relationship: ${this.context}` });
     let name = '',
       type = '';
-    this.contentEl.createEl('p', {
-      text: 'Choose the type explicitly. Base filters do not declare a creation type. The new note uses Obsidian’s new-note folder. No template or inferred defaults are applied.',
-    });
     new Setting(this.contentEl).setName('Fileclass').addDropdown((dropdown) => {
       dropdown.addOption('', 'Choose a type…');
       this.service.classes.forEach((name) => dropdown.addOption(name, name));
@@ -321,68 +318,51 @@ class CapturedNoteModal extends Modal {
                 const ownerPath = this.file.path;
                 const choices = await this.service.choices(this.file, field);
                 if (this.closed || this.ui.signal.aborted) return;
-                const proceed = () => {
-                  if (this.closed || this.ui.signal.aborted) return;
-                  void this.ui
-                    .chooseDestination(
-                      this.service,
-                      this.file,
-                      field,
-                      (choice) => {
-                        if (this.closed || this.ui.signal.aborted) return;
-                        if (
-                          this.file.path !== ownerPath ||
-                          this.app.vault.getFileByPath(choice.file.path) !== choice.file ||
-                          (choice.link &&
-                            resolveNoteLink(this.app, choice.link, this.file.path) !== choice.file)
-                        ) {
-                          status.setText(
-                            'The relationship owner or destination moved or changed. Reopen this action. Any created note was kept.',
-                          );
-                          return;
-                        }
-                        const link =
-                          choice.link ??
-                          this.app.fileManager.generateMarkdownLink(choice.file, this.file.path);
-                        const save = () => {
-                          void run(() =>
-                            this.service.relationship(
-                              this.file,
-                              field,
-                              link,
-                              field.info.type === 'File' && !!field.value ? 'replace' : 'add',
-                              choice.file,
-                            ),
-                          );
-                        };
-                        if (field.info.type === 'File' && field.value && field.value !== link)
-                          this.ui.show(
-                            new ConfirmModal(
-                              this.app,
-                              `Replace ${relationshipLabel(name)}?`,
-                              `Current: ${String(field.value)}\nNew: ${link}`,
-                              'Replace link',
-                              save,
-                            ),
-                          );
-                        else save();
-                      },
-                      choices.values,
-                      () => !this.closed,
-                    )
-                    .catch((error) => {
-                      if (!this.closed) status.setText(errorText(error));
-                    });
-                };
-                // API v1 cannot distinguish Base success from fallback. Make that limitation actionable.
-                this.ui.show(
-                  new ConfirmModal(
-                    this.app,
-                    'Relationship destinations',
-                    `Captured owner: ${this.file.path}. Relationship: ${relationshipLabel(name)}. ${choices.warning} Newly created destinations use an explicit type and are not proven to match the Base.`,
-                    'I will check the destination',
-                    proceed,
-                  ),
+                await this.ui.chooseDestination(
+                  this.service,
+                  this.file,
+                  field,
+                  (choice) => {
+                    if (this.closed || this.ui.signal.aborted) return;
+                    if (
+                      this.file.path !== ownerPath ||
+                      this.app.vault.getFileByPath(choice.file.path) !== choice.file ||
+                      (choice.link &&
+                        resolveNoteLink(this.app, choice.link, this.file.path) !== choice.file)
+                    ) {
+                      status.setText(
+                        'The relationship owner or destination moved or changed. Reopen this action. Any created note was kept.',
+                      );
+                      return;
+                    }
+                    const link =
+                      choice.link ??
+                      this.app.fileManager.generateMarkdownLink(choice.file, this.file.path);
+                    const save = () => {
+                      void run(() =>
+                        this.service.relationship(
+                          this.file,
+                          field,
+                          link,
+                          field.info.type === 'File' && !!field.value ? 'replace' : 'add',
+                          choice.file,
+                        ),
+                      );
+                    };
+                    if (field.info.type === 'File' && field.value && field.value !== link)
+                      this.ui.show(
+                        new ConfirmModal(
+                          this.app,
+                          `Replace ${relationshipLabel(name)}?`,
+                          `Current: ${String(field.value)}\nNew: ${link}`,
+                          'Replace link',
+                          save,
+                        ),
+                      );
+                    else save();
+                  },
+                  choices.values,
+                  () => !this.closed,
                 );
               } catch (error) {
                 status.setText(errorText(error));

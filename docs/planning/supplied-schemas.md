@@ -64,7 +64,8 @@ Each declares `fields: []`: no invented meanings, relationship fields, requiredn
 Other configured Fileclasses remain available for explicit creation; this bundle is not a closed ontology.
 No inheritance hierarchy, icons, automatic class bindings, destination rules, templates or computed fields are added.
 The explicit loader can create one vault-root `arbor-relationships.base` with Topics/People views, using the configured binding alias and exact scalar/list membership.
-These starter filters cover explicit bindings, not every implicit Fileclass membership rule. Missing/failed Bases can fall back to all files; the picker discloses that limitation.
+These starter filters cover explicit bindings, not every implicit Fileclass membership rule. Missing/failed Bases can fall back to all files.
+The picker opens directly, without a filtering disclaimer or acknowledgement; it does not enforce destination types.
 Existing schema/Base paths are never overwritten or migrated, including after an alias change.
 Existing Reader data is not migrated by loading these definitions.
 

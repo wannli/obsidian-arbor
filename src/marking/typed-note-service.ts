@@ -191,28 +191,17 @@ export async function typedNoteService(
       inspect(file, (path) => provider.api.getValue(path, info.name)),
     choices: async (file: TFile, field: NoteField) => {
       if (['File', 'MultiFile'].includes(field.info.type)) {
-        const options = field.definition.options;
-        const base =
-          options && !Array.isArray(options) && typeof options.baseFile === 'string'
-            ? options.baseFile.trim()
-            : '';
         const candidates = await inspect(file, (path) =>
           provider.api.fileCandidates(path, field.info.name),
         );
         return {
           values: candidates.map((c) => ({ label: c.display, value: c.link })),
-          warning: base
-            ? `Fileclass candidates for ${base}${options?.viewName ? ` / ${options.viewName}` : ''}. Filtering is unverified: this API may silently fall back to all files. Target membership is not enforced. Confirm each destination.`
-            : 'No Base filter is configured. Fileclass offers unrestricted candidates; target membership is not enforced.',
-          unverified: !!base,
         };
       }
       return {
         values: (
           await inspect(file, (path) => provider.api.allowedValues(path, field.info.name))
         ).map((value) => ({ label: value, value })),
-        warning: '',
-        unverified: false,
       };
     },
     relationship: async (

@@ -30,15 +30,21 @@ const pick = (choice) => {
 };
 async function relationship(f, field, foreground = false) {
   const parent = latest(),
+    count = host.Modal.opened.length,
     setting = row(foreground ? 'Add relationship…' : 'Other relationships…');
   setting.change(field);
   await setting.buttons[0].click();
   await settle();
-  const confirm = latest();
-  assert.equal(confirm.title, 'Relationship destinations');
-  assert.match(confirm.contentEl.textContent, /not enforced|not proven/);
-  await button('I will check the destination').click();
-  await settle();
+  assert.equal(
+    host.Modal.opened.length,
+    count + 1,
+    'Open one picker directly, without an acknowledgement modal',
+  );
+  assert.ok(latest() instanceof host.SuggestModal);
+  assert.doesNotMatch(
+    latest().contentEl.textContent,
+    /filtering|fallback|not enforced|not proven/i,
+  );
   return parent;
 }
 
@@ -69,6 +75,27 @@ test('named relationship context is visible before choosing or creating; cancell
   latest().close();
   assert.equal(f.writes.length, writes);
   assert.equal(f.source.content, before);
+});
+
+test('repeated Base-bound and unrestricted relationship searches open directly without a warning or note', async (t) => {
+  const f = setup(t);
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  const owner = f.clipping.content,
+    source = f.source.content,
+    destination = f.person.content,
+    writes = f.writes.length;
+  for (const field of ['written_by', 'supports', 'written_by']) {
+    await relationship(f, field, true);
+    assert.match(latest().placeholder, /Clip.*(Written by|Supports)/);
+    latest().close();
+  }
+  assert.ok(host.Modal.opened.every((modal) => modal.title !== 'Relationship destinations'));
+  assert.equal(f.clipping.content, owner);
+  assert.equal(f.source.content, source);
+  assert.equal(f.person.content, destination);
+  assert.equal(f.writes.length, writes);
 });
 
 test('created destinations survive a stale owner, without attaching passages or editing source', async (t) => {

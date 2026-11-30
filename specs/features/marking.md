@@ -83,7 +83,7 @@ Required-field cancellation preserves the saved semantic binding, clipping membe
 
 The contextual form identifies the captured owner before offering relationship actions.
 Choose a declared field such as **Written by** or **Related to** before opening a destination picker.
-The candidate warning, search placeholder and creation form retain that owner/field context.
+The search placeholder and creation form retain that owner/field context.
 There is no general passage-to-existing-note picker.
 Captured membership is rechecked for field access, relationship writes and destination creation.
 Stale owner paths, lost membership, dirty buffers, changed field definitions and replaced destinations block unsafe continuations.
@@ -129,7 +129,9 @@ An old clipping schema will **not** gain the two fields automatically; inspect a
 See [schema loading](schema-loading.md) for exact effects, readback and partial outcomes.
 
 Fileclass public v1 `fileCandidates` exposes no success/fallback status.
-A missing/failed Base may silently return all files. Arbor discloses that limitation before selection and asks the user to check destinations.
+A missing/failed Base may silently return all files.
+Open relationship search directly, without a filtering disclaimer or an acknowledgement dialog.
+Keep confirmations for replacing or removing saved relationships.
 A new destination's explicit type is not proof that it matches an arbitrary Base.
 No `allowedFileClasses`, Fileclass extension or Arbor-owned target enforcement is added.
 

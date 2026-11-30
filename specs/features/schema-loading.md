@@ -93,7 +93,8 @@ It contains a Markdown-only filter and Topics/People table views using `list(not
 The actual asset uses separate exact-class expressions, not a union string or primary-type/order check.
 These predicates include explicit scalar/list bindings, not all implicit folder/tag/global/inherited memberships.
 The clipping fields refer to its existing Fileclass `baseFile`/`viewName` options; arbitrary Base filters do not enforce destination type.
-Public `fileCandidates` cannot distinguish successful filtering from all-files fallback; the relationship UI discloses that limit.
+Public `fileCandidates` cannot distinguish successful filtering from all-files fallback.
+Relationship search opens directly, without a filtering disclaimer or an acknowledgement dialog; this does not add target validation.
 
 This is not a generic asset installer. No automatic startup, upgrade, migration or alias-change rewrite is added.
 An occupied Base path, including a folder, is reported separately and left untouched, as are occupied schemas.

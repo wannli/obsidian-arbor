@@ -84,13 +84,10 @@ try {
       await wait(async()=>(await api.explain(clipping.path))?.fileClasses[0]===semantic,'same-note primary classification');
       await wait(()=>row(edit,'Other relationships…'),'other named relationship');
       select(edit,'Other relationships…','written_by');click(row(edit,'Other relationships…'),'Find or create destination…');
-      const warning=await wait(()=>modal('Relationship destinations'),'candidate limitation notice');
-      if(!warning.textContent.includes(clipping.path)||!warning.textContent.includes('Written by')||!warning.textContent.includes('not enforced'))throw Error('Owner, field or filtering limitation missing.');
-      click(warning,'I will check the destination');await pick('Proof alias '+suffix,person.basename,clipping,'Written by');
+      await pick('Proof alias '+suffix,person.basename,clipping,'Written by');
       await wait(async()=>Array.isArray(await api.getValue(clipping.path,'written_by'))&&(await api.getValue(clipping.path,'written_by')).some(link=>decodeURIComponent(link).includes(person.basename)),'owner list write');
       await wait(()=>row(edit,'Add relationship…'),'foreground action');
       select(edit,'Add relationship…','related_to');click(row(edit,'Add relationship…'),'Find or create destination…');
-      click(await wait(()=>modal('Relationship destinations'),'second limitation notice'),'I will check the destination');
       await pick('No match '+suffix,'Create new typed note…',clipping,'Related to');
       const create=await wait(()=>modal('Create relationship destination'),'explicit destination creation');
       if(!create.textContent.includes(clipping.basename)||!create.textContent.includes('Related to'))throw Error('Creation lost named owner context.');
@@ -115,7 +112,7 @@ try {
       return {suppliedSchemas:12,clippingCapture:true,sameCapturedOwner:true,namedRelationships:true,multiTypeCandidateFixtures:true,sourceUnchangedAfterCapture:true,authoredFootnotesPreserved:true,noSourceAssociations:true,existingDestinationUnchanged:true,allSavedRelationshipsVisible:true,explicitDestinationCreation:true,inlineTypePill:true,multiParagraphFinalPlacement:true,readingPills:true,livePreviewPills:true,sourcePills:true,narrowWidth:innerWidth,pillBackground,unloadCleanup:true,artifactScope:'native desktop synthetic scenario only; no physical touch, arbitrary Base-filter guarantee, implicit-membership, mover or cross-device proof'};
     } finally {
       if(createEvent)app.vault.offref(createEvent);
-      for(const dialog of [...document.querySelectorAll('.modal')])if(['Create relationship destination','Relationship destinations',clipping?.basename].includes(dialog.querySelector('.modal-title')?.textContent))close(dialog);
+      for(const dialog of [...document.querySelectorAll('.modal')])if(['Create relationship destination',clipping?.basename].includes(dialog.querySelector('.modal-title')?.textContent))close(dialog);
       if(leaf)leaf.detach();if(original)await app.workspace.revealLeaf(original);
       for(const file of created.reverse()){if(app.vault.getFileByPath(file.path)!==file)throw Error('Fixture identity changed; refusing cleanup: '+file.path);await app.vault.delete(file);}
     }
