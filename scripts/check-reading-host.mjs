@@ -31,8 +31,8 @@ try {
       const root = view.previewMode.containerEl;
       const actions = () => [...view.containerEl.querySelectorAll('[aria-label]')];
       const button = (name) => actions().find((element) => element.getAttribute('aria-label') === name);
-      await waitFor(() => button('Next screenful') && button('Previous screenful'));
-      if (button('Next screenful').hidden || button('Previous screenful').hidden)
+      await waitFor(() => button('Page down') && button('Page up'));
+      if (button('Page down').hidden || button('Page up').hidden)
         throw new Error('Page controls are unexpectedly hidden.');
       const viewport = await waitFor(() => [root, ...root.querySelectorAll('*')].find((element) =>
           /auto|scroll/.test(getComputedStyle(element).overflowY)
@@ -40,18 +40,18 @@ try {
         let next = 0, previous = 0;
         for (let i = 0; i < 35; i++) {
           const before = viewport.scrollTop, end = viewport.scrollHeight - viewport.clientHeight;
-          button('Next screenful')?.click();
+          button('Page down')?.click();
           await new Promise((resolve) => setTimeout(resolve, 100));
           if (before < end - 2 && viewport.scrollTop <= before)
-            throw new Error('Next screenful stopped before the end of the article.');
+            throw new Error('Page down stopped before the end of the article.');
           next++;
         }
         for (let i = 0; i < 35; i++) {
           const before = viewport.scrollTop;
-          button('Previous screenful')?.click();
+          button('Page up')?.click();
           await new Promise((resolve) => setTimeout(resolve, 100));
           if (before > 2 && viewport.scrollTop >= before)
-            throw new Error('Previous screenful did not move back.');
+            throw new Error('Page up did not move back.');
           previous++;
         }
         return { next, previous, finalTop: viewport.scrollTop, mode: view.getMode() };
