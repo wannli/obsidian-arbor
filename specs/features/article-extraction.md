@@ -46,7 +46,7 @@ Automated synthetic HTML tests cover extraction, streamed content, inert publish
 
 The coordinator, Obsidian vault adapter (`src/article-extraction-host.ts`), and bounded create-and-extract action (`src/article-capture.ts`, `src/article-extraction-command.ts`) have synthetic tests. The action requires the user to choose a **new** filename, uses Obsidian's configured new-note parent, creates the configured article class (initially `article`) with `url`, `reading: inbox`, and `extraction: pending` through the configured Fileclass alias, waits for Fileclass's public `explain` recognition, then invokes extraction. It never modifies an existing note; an occupied filename fails. It does not scan for duplicate URLs, perform bulk/native/offline capture, complete additional custom required fields, or retry. These are unresolved capture contracts, not silently solved here.
 
-Both extraction commands are registered in `src/main.ts`. **Extract current article**, successful URL saves, and opening a pending article use `PendingArticleExtractor`. It verifies Fileclass membership, an HTTP(S) URL, pending status, an empty body, and exact current bytes. Concurrent triggers share one job per `TFile`. Offline and network-transport failures retain pending status without writing `failed`.
+Both extraction commands are registered in `src/main.ts`. **Extract current article**, successful URL saves, and opening a pending article use `PendingArticleExtractor`. It verifies Fileclass membership, an HTTP(S) URL, pending status, and exact current bytes. An ordinary pending article must have an empty body; a pending article with a feed wikilink may instead replace its inspected feed-provided body. Concurrent triggers share one job per `TFile`. Offline and network-transport failures retain pending status without writing `failed`.
 
 The vault adapter follows file identity across renames and uses `Vault.process` comparisons before every write. The legacy create-and-extract path still refuses open source editors. The shared pending-note path permits editing panes only when every buffer matches saved bytes, rechecks inside the atomic write, and waits for Obsidian to synchronise its own write before advancing status. It never replaces an editor buffer directly. Configuration changes, unload, deletion, replacement, authored text, and divergent editor buffers prevent writes. Fileclass membership is rechecked before each write, allowing a bounded indexing delay after a saved body.
 
@@ -54,8 +54,10 @@ Synthetic tests cover these guards and recovery paths. `npm run test:extraction:
 
 ## Save and recovery behavior
 
-Ordinary retry preserves user writing and only fills an eligible placeholder, following the audited capture rules.
-Replacing an existing body is a separate, explicit action; failed retrieval leaves current content intact.
+Opening a pending feed article authorizes background extraction and replacement of its inspected body. Feed imports retain their initial text until extraction succeeds and use a wikilink in `feed` as provenance.
+No body fingerprint is stored: writing saved before extraction begins is not distinguished from imported text. Writes still require the exact inspected bytes, unchanged Fileclass configuration, stable file identity and matching editor buffers.
+Failure preserves the existing body. Extraction failures set `failed`; offline and transport failures leave `pending`. Failed and completed notes do not automatically retry.
+Ordinary non-feed extraction still requires an eligible empty placeholder. Existing imports without the pending state and feed wikilink are not migrated.
 Set `complete` after verifying persistence, not just after Defuddle returns.
 Missing status never authorizes a body replacement.
 

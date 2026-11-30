@@ -154,6 +154,31 @@ test('add is offline and idempotent; explicit refresh imports once, preserves ex
   assert.equal((await f.host.refresh()).suppressed, 2);
 });
 
+test('new feed articles retain feed text, start pending, and link to their subscription', async () => {
+  const f = fixture();
+  await f.host.add('https://example.org/feed');
+  const result = await f.host.refresh();
+  assert.equal(result.failures.length, 0);
+  const articles = [...f.files.values()].filter(
+    (file) => file instanceof TFile && parse(file.content.split('---\n')[1])?.kind === 'article',
+  );
+  assert.equal(articles.length, 2);
+  for (const article of articles) {
+    const data = parse(article.content.split('---\n')[1]);
+    assert.equal(data.extraction, 'pending');
+    assert.equal(data.feed, '[[example org.md]]');
+    assert.equal(data.reading, 'stream');
+  }
+  assert.match(articles[0].content, /Hello world/);
+  assert.match(articles[1].content, /Second summary/);
+  const before = articles.map((file) => file.content);
+  await f.host.refresh();
+  assert.deepEqual(
+    articles.map((file) => file.content),
+    before,
+  );
+});
+
 test('duplicate subscriptions block refresh instead of importing from arbitrary provenance', async () => {
   const f = fixture();
   await f.host.add('https://example.org/feed');

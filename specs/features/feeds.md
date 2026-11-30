@@ -41,7 +41,17 @@ Use controlled clocks for calendar expiry and distinguish inspected tests from t
 
 This branch implements offline add and explicit refresh commands/settings, RSS/Atom parsing, a latest-20-occurrences window, local URL reuse/conflict reports, per-subscription `deleted_urls` suppression on import, and creation of Fileclass-bound `reading: stream` notes in Obsidian's configured new-note location. Existing articles are never modified. Subscription options (`url`, `enabled`, `deleted_urls`) are managed in their ordinary Markdown/YAML notes; there is no second settings database. Feed text is imported as conservative literal text, not publisher Markdown or HTML. Tests use synthetic vault and XML fixtures, not a running Obsidian host.
 
-**Not implemented here:** full-text extraction for empty/summary-only entries, rich feed formatting, subscription editor UI, expiry, trash/deletion commands, reference protection, unsubscribe, scheduled polling, or personal-vault migration. This is not complete Reader feed parity. A new note whose Fileclass recognition or content save fails is retained and reported; retry only after inspecting it. Native-host and physical-device validation remain outstanding. Do not use the absence of expiry/delete commands as permission to add a simpler destructive policy later.
+**Not implemented here:** rich feed formatting, subscription editor UI, expiry, trash/deletion commands, reference protection, unsubscribe, scheduled polling, or personal-vault migration. This is not complete Reader feed parity. A new note whose Fileclass recognition or content save fails is retained and reported; retry only after inspecting it. Native-host and physical-device validation remain outstanding. Do not use the absence of expiry/delete commands as permission to add a simpler destructive policy later.
+
+## Pending feed article extraction
+
+New imports keep their feed-provided text, set `extraction: pending`, and store `feed` as a quoted wikilink to the subscription note, not a plaintext path.
+Refresh does not fetch full article pages. Opening a pending feed article starts the shared Defuddle extraction in the background while its feed text remains readable.
+A successful extraction replaces the inspected body and sets `complete` only after verifying persistence. An extraction failure preserves the feed text and sets `failed`; offline or unavailable retrieval stays `pending`.
+Completed and failed articles are not automatically retried. Existing imports are not migrated or backfilled by refresh.
+
+No original-body fingerprint is recorded. A pending article's feed wikilink authorizes replacement of its existing body, including writing saved before extraction starts. Exact-byte and editor checks protect changes made during extraction, but cannot distinguish earlier personal writing from imported content.
+An article without a feed wikilink still requires an empty body for extraction. No new command is required; the existing extraction command remains available.
 
 ## Open integration details
 
