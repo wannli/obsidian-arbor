@@ -90,6 +90,62 @@ test('extracts an existing pending placeholder in place, preserving metadata and
   assert.equal(f.state.requests, 1);
 });
 
+test('opening a pending feed article replaces its summary in place and preserves its feed link', async () => {
+  const f = fixture();
+  f.file.content =
+    initial.replace('custom: keep', 'custom: keep\nfeed: "[[Subscriptions/News.md]]"') +
+    '\nFeed-provided summary.\n';
+  const result = await f.extractor.run(f.file);
+  assert.equal(result.outcome, 'complete');
+  assert.match(f.file.content, /extraction: complete/);
+  assert.match(f.file.content, /feed: "\[\[Subscriptions\/News\.md\]\]"/);
+  assert.match(f.file.content, /custom: keep/);
+  assert.match(f.file.content, /useful passage/);
+  assert.doesNotMatch(f.file.content, /Feed-provided summary/);
+  assert.equal(f.files.size, 1);
+});
+
+test('feed extraction failure preserves the summary and does not automatically retry a failed article', async () => {
+  const f = fixture();
+  const summary = '\nFeed-provided summary worth keeping.\n';
+  f.file.content = initial.replace('custom: keep', 'custom: keep\nfeed: "[[News.md]]"') + summary;
+  f.state.get = async () => ({ ...html, status: 403 });
+  assert.equal((await f.extractor.run(f.file)).outcome, 'failed');
+  assert.equal(
+    f.file.content,
+    initial
+      .replace('custom: keep', 'custom: keep\nfeed: "[[News.md]]"')
+      .replace('extraction: pending', 'extraction: failed') + summary,
+  );
+  assert.equal((await f.extractor.run(f.file)).outcome, 'skipped');
+  assert.equal(f.state.requests, 1);
+});
+
+test('changes made while fetching a feed article prevent replacing either body or status', async () => {
+  const f = fixture();
+  f.file.content =
+    initial.replace('custom: keep', 'custom: keep\nfeed: "[[News.md]]"') + '\nFeed summary.\n';
+  f.state.get = async () => {
+    f.file.content += '\nAdded while fetching.\n';
+    return html;
+  };
+  assert.equal((await f.extractor.run(f.file)).outcome, 'conflict');
+  assert.match(f.file.content, /Feed summary/);
+  assert.match(f.file.content, /Added while fetching/);
+  assert.match(f.file.content, /extraction: pending/);
+  assert.doesNotMatch(f.file.content, /useful passage/);
+});
+
+test('a plaintext feed path does not authorize replacing a populated article', async () => {
+  const f = fixture();
+  f.file.content =
+    initial.replace('custom: keep', 'custom: keep\nfeed: News.md') + '\nFeed summary.\n';
+  const before = f.file.content;
+  assert.equal((await f.extractor.run(f.file)).outcome, 'conflict');
+  assert.equal(f.state.requests, 0);
+  assert.equal(f.file.content, before);
+});
+
 test('offline and transport failures retain pending status and can be retried explicitly', async () => {
   const f = fixture();
   f.state.online = false;

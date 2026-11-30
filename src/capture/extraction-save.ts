@@ -4,7 +4,7 @@ import { errorMessage } from '../platform/async.ts';
 import { extractArticle } from './extraction.ts';
 import type { ArticleGetter } from './extraction.ts';
 
-/** A store bound to one verified pending note's identity, not a reusable path. */
+/** A store bound to one verified pending article's identity, not a reusable path. */
 export interface CreatedArticleStore {
   read(): Promise<string>;
   /** Atomically compare current bytes and replace them; false means no write occurred. */
@@ -12,7 +12,7 @@ export interface CreatedArticleStore {
 }
 
 export interface NewArticlePlaceholder {
-  /** Exact inspected bytes of an eligible empty pending article. */
+  /** Exact inspected bytes of an empty pending article or pending feed article. */
   initial: string;
   /** Fileclass's configured binding property, not an Arbor-owned type field. */
   bindingProperty: string;
@@ -32,13 +32,13 @@ export type NewArticleExtractionResult =
   | { outcome: 'conflict'; reason: string }
   | { outcome: 'uncertain'; reason: string };
 
-/** Verify only a simple, explicit YAML placeholder; never infer eligibility from type alone. */
+/** Verify explicit pending state; a feed wikilink also permits replacing an existing body. */
 export function pendingPlaceholder(
   initial: string,
   bindingProperty: string,
   articleClass: string,
   expectedUrl?: string,
-): { url: string; body: string; status: (value: 'failed' | 'complete') => string } {
+): { url: string; body: string; status: (value: 'failed' | 'complete', body?: string) => string } {
   const frontmatter = splitFrontmatter(initial);
   if (!frontmatter.exists) throw new Error('The new article must have YAML frontmatter.');
   const yaml = frontmatter.yaml;
@@ -59,29 +59,34 @@ export function pendingPlaceholder(
   )
     throw new Error('The new note is not a pending Fileclass article for this URL.');
   normalizeHttpUrl(url);
-  if (frontmatter.body.trim()) throw new Error('The article already contains writing.');
+  const feedLink = typeof data.feed === 'string' && /^\[\[([^\[\]\r\n|#]+)\]\]$/u.exec(data.feed);
+  const feedArticle =
+    feedLink && feedLink[1].trim() && !/^(?:[a-z][\w+.-]*:|\/\/)/iu.test(feedLink[1]);
+  if (frontmatter.body.trim() && !feedArticle)
+    throw new Error('The article already contains writing and is not a pending feed article.');
   // Do not re-serialize unrelated metadata or guess at nested/complex status declarations.
   const lines = [
     ...yaml.matchAll(/^extraction:[ \t]*(?:pending|"pending"|'pending')[ \t]*(?:#[^\r\n]*)?\r?$/gm),
   ];
   if (lines.length !== 1)
     throw new Error('The pending extraction field must be a simple root YAML property.');
-  const body = initial + (initial.endsWith('\n') ? '' : '\n') + '\n';
+  const prefix = frontmatter.body.trim() ? frontmatter.prefix : initial;
+  const body = prefix + (prefix.endsWith('\n') ? '' : '\n') + '\n';
   return {
     url,
     body,
-    status(value) {
+    status(value, body = frontmatter.body) {
       const prefix = frontmatter.prefix.replace(
         /^extraction:[ \t]*(?:pending|"pending"|'pending')(?=[ \t]*(?:#[^\r\n]*)?\r?$)/m,
         `extraction: ${value}`,
       );
-      return prefix + frontmatter.body;
+      return prefix + body;
     },
   };
 }
 
 /**
- * Single-use, empty-pending-placeholder save path. No body replacement or uncertain-write retries.
+ * Fill an empty pending article or replace the inspected body of a pending feed article.
  * Every write is conditional on exact bytes and followed by a read; never repeat an uncertain write.
  */
 export async function extractIntoNewArticle(
@@ -165,7 +170,7 @@ export async function extractIntoNewArticle(
   }
 
   // Only advance after confirmed body persistence, and only if the saved body is still unchanged.
-  const complete = contract.status('complete') + savedBody.slice(created.initial.length);
+  const complete = contract.status('complete', splitFrontmatter(savedBody).body);
   try {
     if (!(await created.store.replaceIfUnchanged(savedBody, complete)))
       return {

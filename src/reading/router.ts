@@ -8,6 +8,8 @@ import type { ReadingPositionView } from './position-view.ts';
 export class ReadingRouter {
   private readonly seen = new Map<WorkspaceLeaf, TFile>();
   private readingTurn = 0;
+  private opened: (file: TFile) => void = () => {};
+  private pendingOpen?: { leaf: WorkspaceLeaf | null; file: TFile };
 
   constructor(
     private readonly app: App,
@@ -19,12 +21,12 @@ export class ReadingRouter {
   ) {}
 
   register(plugin: Plugin, opened: (file: TFile) => void): void {
-    plugin.registerEvent(
-      this.app.workspace.on('file-open', (file) => {
-        void this.route(file);
-        if (file) opened(file);
-      }),
-    );
+    this.opened = opened;
+    const open = (file: TFile | null) => {
+      this.pendingOpen = file ? { leaf: this.app.workspace.activeLeaf, file } : undefined;
+      void this.route(file);
+    };
+    plugin.registerEvent(this.app.workspace.on('file-open', open));
     plugin.registerEvent(
       this.app.workspace.on('active-leaf-change', () => {
         void this.route(this.app.workspace.getActiveFile());
@@ -48,10 +50,21 @@ export class ReadingRouter {
     );
     this.app.workspace.onLayoutReady(() => {
       if (this.signal.aborted) return;
-      const file = this.app.workspace.getActiveFile();
-      void this.route(file);
-      if (file) opened(file);
+      open(this.app.workspace.getActiveFile());
     });
+  }
+
+  private notifyOpened(leaf: WorkspaceLeaf, file: TFile): void {
+    if (
+      !this.signal.aborted &&
+      this.pendingOpen?.leaf === leaf &&
+      this.pendingOpen.file === file &&
+      this.app.workspace.activeLeaf === leaf &&
+      (leaf.view as MarkdownView).file === file
+    ) {
+      this.pendingOpen = undefined;
+      this.opened(file);
+    }
   }
 
   hasSeen(leaf: WorkspaceLeaf, file: TFile): boolean {
@@ -68,6 +81,7 @@ export class ReadingRouter {
     this.readingTurn++;
     this.reading.dispose();
     this.seen.clear();
+    this.pendingOpen = undefined;
   }
 
   async openAsMarkdown(view: MarkdownView): Promise<void> {
@@ -94,7 +108,8 @@ export class ReadingRouter {
     // A source-mode choice remains in force for this file in this leaf.
     if (previous === file) {
       this.reading.show(leaf, view, file);
-      void this.positionView.show(leaf, view, file);
+      await this.positionView.show(leaf, view, file);
+      this.notifyOpened(leaf, file);
       return;
     }
     this.reading.remove(leaf);
@@ -133,6 +148,7 @@ export class ReadingRouter {
     this.reading.show(leaf, view, file);
     if (view.getMode() === 'source' && view.editor.hasFocus()) {
       this.seen.set(leaf, file);
+      this.notifyOpened(leaf, file);
       return;
     }
     if (view.getMode() !== 'preview') {
@@ -162,6 +178,8 @@ export class ReadingRouter {
     }
     this.seen.set(leaf, file);
     this.reading.show(leaf, view, file);
-    void this.positionView.show(leaf, view, file);
+    // Opening may write dog_ear. Extraction must inspect the note only after that settles.
+    await this.positionView.show(leaf, view, file);
+    this.notifyOpened(leaf, file);
   }
 }

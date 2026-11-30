@@ -72,6 +72,34 @@ test('scroll saves debounce to one verified capture rather than writing on every
   f.dom.window.close();
 });
 
+test('overlapping preview shows both wait for the same dog-ear write to settle', async () => {
+  const f = fixture();
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  f.position.enter = async (file) => {
+    await pending;
+    f.entries.push(file);
+  };
+  const first = f.reader.show(f.leaf, f.view, f.file);
+  await settle();
+  let secondDone = false;
+  const second = f.reader.show(f.leaf, f.view, f.file).then(() => {
+    secondDone = true;
+  });
+  try {
+    await settle();
+    assert.equal(secondDone, false);
+  } finally {
+    release();
+    await Promise.all([first, second]);
+    f.reader.dispose();
+    f.dom.window.close();
+  }
+  assert.equal(f.entries.length, 1);
+});
+
 test('interaction during an asynchronous entry cancels automatic position restoration', async () => {
   const f = fixture();
   let release;

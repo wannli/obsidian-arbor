@@ -20,7 +20,11 @@ function deferred() {
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function fixture({ explain = async () => ({ fileClasses: ['article'] }), focused = false } = {}) {
+function fixture({
+  explain = async () => ({ fileClasses: ['article'] }),
+  focused = false,
+  positionShow = () => {},
+} = {}) {
   const lifetime = new AbortController();
   const file = { path: 'article.md' };
   const calls = { show: [], remove: [], position: [], modes: [], disposed: 0 };
@@ -39,13 +43,23 @@ function fixture({ explain = async () => ({ fileClasses: ['article'] }), focused
     },
   };
   view.leaf = leaf;
-  const workspace = { activeLeaf: leaf, getLeavesOfType: () => [leaf] };
+  const events = new Map();
+  const workspace = {
+    activeLeaf: leaf,
+    getLeavesOfType: () => [leaf],
+    getActiveFile: () => workspace.activeLeaf?.view.file ?? null,
+    on: (name, callback) => {
+      events.set(name, callback);
+      return {};
+    },
+    onLayoutReady() {},
+  };
   const fileclass = {
     settings: { classFilesPath: 'Classes', fileClassAlias: 'kind' },
     api: { version: '1.1', explain },
   };
   const router = new ReadingRouter(
-    { workspace },
+    { workspace, metadataCache: { on: () => ({}) } },
     () => fileclass,
     () => 'article',
     lifetime.signal,
@@ -60,10 +74,11 @@ function fixture({ explain = async () => ({ fileClasses: ['article'] }), focused
       reconcile() {},
       show: (...args) => {
         calls.position.push(args);
+        return positionShow(...args);
       },
     },
   );
-  return { router, file, leaf, view, workspace, lifetime, calls };
+  return { router, file, leaf, view, workspace, lifetime, calls, events };
 }
 
 test('confirmed articles route to preview, and an explicit Markdown choice survives later routing', async () => {
@@ -76,6 +91,24 @@ test('confirmed articles route to preview, and an explicit Markdown choice survi
   await f.router.route(f.file);
   assert.deepEqual(f.calls.modes, ['preview', 'source']);
   assert.equal(f.view.getMode(), 'source');
+  f.lifetime.abort();
+  f.router.dispose();
+});
+
+test('opening waits for reading-position setup before notifying extraction, even when routing overlaps', async () => {
+  const positionReady = deferred();
+  const f = fixture({ positionShow: () => positionReady.promise });
+  const opened = [];
+  f.router.register({ registerEvent() {} }, (file) => opened.push(file));
+  f.events.get('file-open')(f.file);
+  const overlapping = f.router.route(f.file);
+  await settle();
+  assert.deepEqual(opened, []);
+  assert.equal(f.calls.position.length, 1);
+  positionReady.resolve();
+  await overlapping;
+  await settle();
+  assert.deepEqual(opened, [f.file]);
   f.lifetime.abort();
   f.router.dispose();
 });
