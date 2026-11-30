@@ -1,8 +1,10 @@
 import { mkdir, copyFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
+import { assertDevBranch } from './sandbox-source.mjs';
 
 const root = new URL('../', import.meta.url);
+if (process.argv.includes('--sandbox')) assertDevBranch(fileURLToPath(root));
 await mkdir(new URL('dist/', root), { recursive: true });
 await build({
   absWorkingDir: fileURLToPath(root),
@@ -12,8 +14,10 @@ await build({
   platform: 'browser',
   format: 'cjs',
   target: 'es2020',
-  external: ['obsidian'],
+  external: ['obsidian', '@codemirror/state', '@codemirror/view'],
   loader: { '.md': 'text' },
   logLevel: 'info',
 });
-await copyFile(new URL('manifest.json', root), new URL('dist/manifest.json', root));
+for (const name of ['manifest.json', 'styles.css']) {
+  await copyFile(new URL(name, root), new URL(`dist/${name}`, root));
+}

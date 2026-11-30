@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Retry the latest stable or preview build
+        required: true
+        default: preview
+        type: choice
+        options: [stable, preview]
+
+# Serialize both channels. A source-SHA guard also rejects stale queued runs.
+concurrency:
+  group: arbor-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.event_name == 'push' || (inputs.channel == 'stable' && github.ref == 'refs/heads/main') || (inputs.channel == 'preview' && github.ref == 'refs/heads/dev')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || (github.ref == 'refs/heads/main' && 'stable' || 'preview') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.21.0'
+          cache: npm
+      - run: npm ci
+      - name: Prepare version and Release Please notes
+        run: node scripts/release.mjs prepare "$CHANNEL"
+      - name: Check the exact release tree and build assets
+        run: npm run check
+      - name: Publish checked assets
+        run: node scripts/release.mjs publish "$CHANNEL"

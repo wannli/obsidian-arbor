@@ -7,13 +7,16 @@ status: initial-runtime-verification
 
 ## Scope
 
-The first runtime slice is a native Obsidian plugin shell with one explicit schema-loading action.
-It has no Reader view, feed worker, extraction worker, marking flow, or automatic schema installation.
-The [Reader architecture investigation](../research/261125-reader-view-options.md) is a recommendation awaiting approval, not implemented view architecture.
+The `dev` branch in the main worktree is the source for the local sandbox vault and installed plugins.
+It integrates schema loading, native reading controls, queues, URL capture, explicit create-and-extract, and feed subscriptions/refresh.
+The recorded schema-host evidence below covers the original three schemas, not every integrated feature or the expanded twelve-schema bundle.
+Keep clipping and derived highlights have later native checks in the marking spec. Automatic schema installation is intentionally absent.
+The earlier typed-note interface is integrated into main-worktree `dev`; its bounded desktop evidence is historical after the clipping-centred correction.
+The user subsequently authorised integration and deployment. The running sandbox now uses corrected runtime `7e12054`; full native relationship proof remains pending.
 
 The plugin ID is `arbor`; its command is **Arbor: Load supplied Fileclass schemas**.
 The same action is available in native **Settings → Arbor → Load Fileclass schemas → Load**.
-The build embeds the approved Markdown assets; it does not ship a second YAML engine or import Node filesystem/Electron modules into the mobile-capable plugin.
+The build embeds the approved Markdown schemas and generates one bounded alias-aware native candidate Base; it does not ship a second YAML engine or import Node filesystem/Electron modules into the mobile-capable plugin.
 
 ## Layout and isolation
 
@@ -36,7 +39,8 @@ Setup preserves existing files; it neither adopts a personal vault nor resets fi
 These guards reject existing links; they are not a claim of resistance to a hostile process racing filesystem replacement.
 
 Fileclass is pinned to release **0.2.15**, revision `9a1d7a981bdf409f31724476c65413703a5ad13e`.
-The synthetic configuration uses folder `Classes/` and the deliberately nondefault binding alias **`kind`**.
+The setup seed uses folder `Classes/` and binding alias **`kind`**.
+At the corrected deployment, the existing live configuration instead used `classes/` and **`type`**; deployment respected these values without changing settings.
 Canvas automation and schema logging are disabled only in this initial test fixture.
 Runtime Arbor never changes those settings, installs mover rules, or enables unrelated automation.
 No Automatic Note Mover is installed in this sandbox, so its behavior is not verified here.
@@ -47,11 +51,14 @@ Use Node **22.18+** for the development tools and built-in TypeScript stripping 
 From the repository root:
 
 ```sh
+git switch dev
 npm ci --ignore-scripts
 npm run check
 npm run sandbox:setup
 ```
 
+`sandbox:setup` and `sandbox:update` reject branches other than `dev` before building or installing sandbox artifacts.
+Integrate feature branches into `dev` first. Keep the canonical sandbox in the main worktree, not a feature worktree.
 `check` runs strict runtime typechecking, all automated tests, and a browser-targeted CommonJS plugin build.
 Artifacts are `dist/main.js` and `dist/manifest.json`.
 Initial setup downloads the pinned Fileclass artifacts from its primary repository and copies the Arbor build only into the synthetic vault.
@@ -110,7 +117,89 @@ It exercises the registered command, queries Fileclass's public inspection metho
 It waits for native focus and handles Settings popouts instead of assuming every dialog belongs to the main vault document.
 A temporary identity marker binds a Settings target to the verified sandbox app before its UI is inspected; window titles alone are not trusted.
 The reports distinguish fresh creation from occupied-only repeats. Occupied checks also retain and compare the exact tested Arbor artifact hashes.
+The current checker expects twelve schemas, three fields on clipping, and the separately reported `arbor-relationships.base` asset.
+A stale occupied schema/Base fails the relevant prerequisite; the checker does not replace it to manufacture a pass.
 Do not expose the debugger over the tailnet or leave it running as a service: it grants control over the test app.
+
+## Corrected clipping-centred native scenario: prepared, not run
+
+The user authorised integration and deployment, and these steps are complete for runtime `7e12054`.
+For later updates, coordinate shared integration, then use main-worktree `dev` for `npm run check`, `npm run sandbox:update` and reload.
+Explicitly load the twelve schemas and the native Base asset. Occupied paths stay untouched.
+Inspect any old clipping schema and deliberately edit it through Fileclass if the two approved optional fields are wanted; do not reset historical notes/footnotes or silently replace schemas/Bases.
+
+The rewritten `npm run test:typed-notes:host` captures a partial-boundary multi-paragraph passage through **Keep clipping**, classifies that same owner and selects **Written by / Related to** before finding or explicitly creating a destination.
+It checks explicit multi-type candidate fixtures, a saved relationship outside the action preset, preserved source bytes after capture,
+ordinary authored footnotes, unchanged existing destination writing, one inline primary-type control, reading/Live Preview/source modes,
+390px desktop wrapping and unload/reload cleanup. Future reports use `.sandbox/evidence/native-reading/clipping-centred-host.json`.
+The removed generic passage picker is a failing prerequisite, not a path through the test.
+
+The script is syntax-tested only for this correction. It neither builds nor installs anything.
+It verifies the owned vault and fixture identities, creates uniquely named notes plus one temporary schema, and deletes only those owned fixtures.
+It requires no global-primary class, does not change Fileclass settings, and leaves a normal Obsidian process alone.
+A Base fallback/wrong candidate fails the intended fixture check without claiming arbitrary target enforcement.
+Implicit class membership, physical touch/keyboard, native required fields, mover timing, popouts, Sync and real devices remain unproved.
+
+## Corrected sandbox deployment
+
+Runtime `7e12054` is integrated into main-worktree `dev`, built, installed and reloaded in the existing isolated app.
+`npm run check` passed all **338 tests**, formatting, strict types and build.
+Installed `main.js` SHA-256: `f8c14ed4ec5cef551fda109c47b81ef838e706b5dd95c43b02b908d291490417`.
+The manifest and stylesheet also match `dist/`. The previous build is backed up under `.sandbox/backups/1795987373991-arbor`.
+Native runtime checks confirm Keep clipping remains registered and the generic passage-attachment command is absent.
+Fileclass remains **0.2.15**. No normal Obsidian process or personal vault was touched.
+
+The explicit loader created the missing `arbor-relationships.base` using the actual `type` alias.
+A repeated load preserved all thirteen occupied schema/Base paths.
+All **38 protected existing note/schema/Fileclass/configuration files** retained their pre-update hashes, including historical footnotes.
+The user subsequently approved editing `classes/clipping.md`. It now has optional MultiFile related_to/Topics and written_by/People, with no defaults or requiredness.
+The exact old schema is backed up at `.sandbox/backups/1795987694975-clipping-schema/clipping.md`; the schema body and origin declaration were preserved.
+Only that schema changed during setup. Fileclass recognises both bindings, and the existing article's captured-owner editor visibly offers **Related to** and **Written by** without changing the captured note.
+Evidence: `clipping-relationships-enabled.json` and `clipping-relationships-ui-ready.json` under the native-reading evidence directory.
+
+Follow-up runtime commits `8e25a50` and `405be42` fix detached section attachment and pending views during unchanged index inspection.
+The automated suite now passes **341 tests**. Both fixes are installed and reloaded from main-worktree `dev`.
+The full unattended native smoke was attempted but still fails on reading-control timing in the synthetic scenario. Direct inspection of the current article editor passed; this is not a claim of a reliable full native pass.
+
+Local evidence: `.sandbox/evidence/native-reading/clipping-centred-installed.{json,png}` and `clipping-centred-deployment.json`.
+This proves installation, reload, command removal, alias-aware Base creation, approved schema setup and visible editor choices, not a reliable complete relationship-flow smoke or physical-device behavior.
+
+### Inline grey relationship pills
+
+Runtime `d032240` replaces the separate label/destination rows with one grey phrase pill per destination, inline beside the purple owner type.
+The native reading view was checked with the actual **written by Truth** and **related to Zen** relationships.
+Both share their type pill's vertical position, use a neutral grey background distinct from the type colour, and have no standalone label or vertical rule.
+All 33 inspected Markdown/Base files retained their hashes; installed artifacts match `dist/`.
+Evidence: `.sandbox/evidence/native-reading/inline-grey-relationships.{json,png}`.
+The shared reading/CM6 renderer and navigation regressions pass in the **342-test** automated suite.
+This focused native check does not replace the still-outstanding reliable full enrichment smoke or physical-device proof.
+
+### Compact editor and native tag spacing
+
+Runtime `2b94b0c` is installed and loaded, including the separately authored reading-control change `4ad6ef0`.
+The installed runtime SHA-256 is `08fe6783ab03978812dae4c09ee87997533ef75802f437c1e53467e1577baa97`; installed artifacts match `dist/`.
+The clean main-worktree `npm run check` passed **356 tests**, formatting, typechecking and build.
+
+Focused native desktop checks verify:
+
+- Type search, arrows/Enter for the current type, Tab navigation, and direct opening of both named relationship pickers without a disclaimer or blocker.
+- A create-only captured-note fixture autosaved its origin after typing without losing focus. Type selection preserved clipping membership and quotation body.
+- Saved relationships render as readable chips with accessible × controls. Confirmed removal changed only the fixture's exact selected link.
+- Plain, native-tag and Arbor-decorated three-line paragraphs all measure **72px**, including relationship pills. Previously Arbor measured **73.40625px**.
+- Arbor and native tag text both measure **14px**. A long relationship pill wraps inside a 180px paragraph without horizontal overflow.
+- All **40 existing Markdown/Base files** retained their hashes; test fixtures were deleted. Fileclass remains 0.2.15.
+
+Evidence is under `.sandbox/evidence/native-reading/`: `compact-editor-before.json`, `compact-editor.{json,png}`, `keyboard-editor-current.{json,png}`, and `inline-pill-spacing{,-before}.json`.
+The native write fixture was exercised in a freshly opened and revealed article tab after reload.
+These focused checks do not certify reliable refresh of every already-open pane, the full unattended Keep/enrichment smoke, physical devices or arbitrary Base enforcement.
+
+### Historical typed-note desktop evidence, not current-model proof
+
+The old scenario passed on **Obsidian 1.15.1**, unchanged **Fileclass 0.2.15**, runtime commit `2f81ec9`.
+It included the rejected source-footnote model and below-paragraph title/Edit controls, so it does **not** verify this correction.
+Its report remains `.sandbox/evidence/native-reading/typed-notes-host.json`, artifact SHA-256 `406ae991b5fe3d49bfed831e8a6af0a0f4ce19f2ecd8589c287533e74dd1a892`.
+The earlier command recognised all twelve schemas and preserved occupied paths; it did not prove fresh creation of the nine added schemas or the later relationships/Base.
+The native Modal focus-state collision found then remains fixed; its mock regression remains useful, independently of the superseded flow.
 
 ## Recorded evidence and limits
 

@@ -18,18 +18,34 @@ A reading-focused view of a note, distinct from its ordinary Markdown view. It i
 **Clipping**:
 An independent note containing a captured quotation and its source reference, with room for personal writing. It is not a synchronized extract of the source.
 
+**Bookmark**:
+A quotation of visible article text that identifies a place to resume reading. It is not a page number or a percentage.
+
+**Dog-ear**:
+A return pointer to an article. It identifies which article to return to; its bookmark identifies the place within it.
+
 ## Marking
 
 **Mark**:
-The umbrella action for keeping a clipping or linking selected text to an existing or newly created typed note. It does not include a standalone highlight action.
+The umbrella workflow for capturing a passage and enriching its captured note. It does not mean attaching arbitrary passages to existing notes or creating standalone highlights.
 
 **Keep clipping**:
 Save a selected passage as an independent clipping, preserving its quotation and provenance.
 
-**Link or create note**:
-Choose an existing typed note or create one, with an explicit choice about linking the selected source words.
+**Captured owner**:
+The clipping note whose quotation and provenance identify a passage, even after that same note gains a semantic type.
+
+**Relationship destination**:
+An existing or explicitly created note linked through a named relationship on a captured owner. It does not become a separate association with the source passage.
 
 ## Reading states
+
+**Reading state**:
+An article's place in the reading workflow: Stream, Inbox, Later, or Done. An article can also be outside these states.
+
+**Reading queue**:
+A view of articles in one reading state. Moving an article between queues changes its reading state, not its file location.
+_Avoid_: queue (as a separate state model)
 
 **State set**:
 A collection of states for a particular workflow. Reading is the first state set; later sets are not yet defined.

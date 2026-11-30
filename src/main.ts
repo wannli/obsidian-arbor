@@ -1,119 +1,213 @@
-import { Modal, Notice, Plugin, PluginSettingTab, Setting, TFolder } from 'obsidian';
-import type { App } from 'obsidian';
-import { suppliedSchemas } from './schema-bundle.ts';
-import { loadSuppliedSchemas, readFileclassConfiguration } from './schema-loading.ts';
-import type { SchemaEnvironment, SchemaLoadReport } from './schema-loading.ts';
-
-type PluginHost = { plugins?: { getPlugin?: (id: string) => unknown; plugins?: Record<string, unknown> } };
+import { notify } from './platform/notice.ts';
+import { Plugin } from 'obsidian';
+import { httpGet } from './platform/http.ts';
+import { errorMessage } from './platform/async.ts';
+import type { TFile, WorkspaceLeaf } from 'obsidian';
+import { registerClipping } from './marking/host.ts';
+import { TypedNoteUI } from './marking/typed-note-ui.ts';
+import { registerClippingHighlights } from './marking/highlights/host.ts';
+import { registerArticleCapture } from './capture/commands.ts';
+import { PendingArticleExtractor } from './capture/pending.ts';
+import { FeedHost } from './feeds/host.ts';
+import { FeedCommands } from './feeds/commands.ts';
+import { NativeReadingView } from './reading/native-view.ts';
+import { createReadingPosition } from './reading/position-host.ts';
+import { ReadingPositionView } from './reading/position-view.ts';
+import { ReadingRouter } from './reading/router.ts';
+import { ReadingCommands, drainPositionBeforeStop } from './reading/commands.ts';
+import { createReadingQueues } from './states/host.ts';
+import { QueueView, queueViewType } from './states/view.ts';
+import { registerStateCommands } from './states/commands.ts';
+import { retainClippedArticle } from './states/retention.ts';
+import { SchemaCommands } from './schemas/commands.ts';
+import { getFileclassPlugin, readFileclassConfiguration } from './platform/fileclass.ts';
+import { ArborConfiguration, ArborSettings } from './settings.ts';
 
 export default class ArborPlugin extends Plugin {
   private readonly lifetime = new AbortController();
-  private loading = false;
-  private resultModal?: SchemaResults;
+  private readonly positionLifetime = new AbortController();
+  private readonly configurationState = new ArborConfiguration(this, {
+    beforeArticleClassChange: () => this.positionView.reset(),
+    articleClassChanged: () => {
+      for (const leaf of this.app.workspace.getLeavesOfType(queueViewType)) {
+        if (leaf.view instanceof QueueView) leaf.view.scheduleRefresh();
+      }
+      this.router.articleClassChanged();
+    },
+    clippingClassChanged: () => this.clippingHighlights?.refresh(),
+  });
+  private readonly position = createReadingPosition(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+    this.positionLifetime.signal,
+  );
+  private readonly positionView = new ReadingPositionView(this.position, (error) => {
+    if (!this.lifetime.signal.aborted)
+      notify(errorMessage(error), undefined, 'Arbor reading position');
+  });
+  private readonly router = new ReadingRouter(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+    this.lifetime.signal,
+    new NativeReadingView(),
+    this.positionView,
+  );
+  private readonly readingCommands = new ReadingCommands(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+    this.lifetime.signal,
+    this.position,
+    this.positionView,
+    this.router,
+  );
+  private pendingExtraction?: PendingArticleExtractor;
+  private readonly extractionJobs = new Map<TFile, Promise<unknown>>();
+  private clippingHighlights?: ReturnType<typeof registerClippingHighlights>;
 
-  onload(): void {
-    this.addCommand({ id: 'load-supplied-schemas', name: 'Load supplied Fileclass schemas',
-      callback: () => this.loadSchemas() });
+  get articleClass(): string {
+    return this.configurationState.articleClass;
+  }
+  get clippingClass(): string {
+    return this.configurationState.clippingClass;
+  }
+  readonly queues = createReadingQueues(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+  );
+  private readonly feeds = new FeedHost(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+    (url) => httpGet(url, 'application/rss+xml, application/atom+xml, application/xml, text/xml'),
+    this.lifetime.signal,
+  );
+  private readonly feedCommands = new FeedCommands(this.app, this.feeds);
+  private readonly schemaCommands = new SchemaCommands(
+    this.app,
+    () => this.getFileclass(),
+    this.lifetime.signal,
+  );
+
+  /** Narrow host-check seam: no mutable feature internals are exposed. */
+  readonly testing = {
+    hasRouted: (leaf: WorkspaceLeaf, file: TFile): boolean => this.router.hasSeen(leaf, file),
+    isExtractionPending: (file: TFile): boolean => this.extractionJobs.has(file),
+    highlightsReady: (): boolean => !!this.clippingHighlights,
+    refreshClippingHighlights: (): void => {
+      this.clippingHighlights?.refresh();
+    },
+  };
+
+  async onload(): Promise<void> {
+    await this.configurationState.load();
+    if (this.lifetime.signal.aborted) return;
+    registerStateCommands(this, this.queues);
+    this.pendingExtraction = new PendingArticleExtractor({
+      app: this.app,
+      getFileclass: this.getFileclass,
+      articleClass: () => this.articleClass,
+      signal: this.lifetime.signal,
+      online: () => navigator.onLine !== false,
+      get: httpGet,
+    });
+    registerArticleCapture(
+      this,
+      this.getFileclass,
+      () => this.articleClass,
+      (file) => {
+        void this.extractPending(file, true);
+      },
+    );
+    this.readingCommands.register(this);
+    this.addCommand({
+      id: 'extract-current-article',
+      name: 'Extract current article',
+      callback: () => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file) {
+          notify('Open a pending article first.');
+          return;
+        }
+        void this.extractPending(file, false);
+      },
+    });
+    const notes = new TypedNoteUI(
+      this.app,
+      this.getFileclass,
+      () => this.clippingClass,
+      this.lifetime.signal,
+      () => this.clippingHighlights?.refresh(),
+    );
+    this.clippingHighlights = registerClippingHighlights(
+      this,
+      this.getFileclass,
+      () => this.clippingClass,
+      this.lifetime.signal,
+      (path) => {
+        void notes.edit(path);
+      },
+    );
+    registerClipping(
+      this,
+      this.getFileclass,
+      () => this.clippingClass,
+      () => this.articleClass,
+      (file) => retainClippedArticle(this.app, this.queues, file),
+      this.lifetime.signal,
+    );
+    this.feedCommands.register(this);
+    this.schemaCommands.register(this);
+    this.router.register(this, (file) => {
+      void this.extractPending(file, true);
+    });
     this.addSettingTab(new ArborSettings(this.app, this));
   }
 
   onunload(): void {
+    this.clippingHighlights?.dispose();
+    drainPositionBeforeStop(this.positionView, this.position, this.positionLifetime);
     this.lifetime.abort();
-    this.resultModal?.close();
+    this.router.dispose();
+    this.schemaCommands.dispose();
   }
 
-  private getFileclass = (): unknown => {
-    const plugins = (this.app as App & PluginHost).plugins;
-    return typeof plugins?.getPlugin === 'function'
-      ? plugins.getPlugin('fileclass') : plugins?.plugins?.fileclass;
-  };
+  private async extractPending(file: TFile, automatic: boolean): Promise<void> {
+    const job = this.pendingExtraction?.run(file);
+    if (!job) return;
+    this.extractionJobs.set(file, job);
+    let result;
+    try {
+      result = await job;
+    } finally {
+      if (this.extractionJobs.get(file) === job) this.extractionJobs.delete(file);
+    }
+    if (this.lifetime.signal.aborted) return;
+    if (!automatic || ['complete', 'failed', 'uncertain'].includes(result.outcome))
+      notify(`${file.path} — ${result.outcome}${'reason' in result ? `: ${result.reason}` : ''}`);
+  }
 
+  private getFileclass = (): unknown => getFileclassPlugin(this.app);
+
+  setClippingClass(name: string): Promise<void> {
+    return this.configurationState.setClippingClass(name);
+  }
+  setArticleClass(name: string): Promise<void> {
+    return this.configurationState.setArticleClass(name);
+  }
   configuration(): { folder: string; bindingProperty: string } {
     return readFileclassConfiguration(this.getFileclass);
   }
-
-  async loadSchemas(): Promise<void> {
-    if (this.loading || this.lifetime.signal.aborted) return;
-    this.loading = true;
-    const environment: SchemaEnvironment = {
-      getFileclass: this.getFileclass,
-      vault: {
-        kind: async (path) => {
-          const entry = this.app.vault.getAbstractFileByPath(path);
-          return entry ? entry instanceof TFolder ? 'folder' : 'file' : null;
-        },
-        createFolder: async (path) => { await this.app.vault.createFolder(path); },
-        create: async (path, markdown) => { await this.app.vault.create(path, markdown); },
-      },
-    };
-    const notice = new Notice('Arbor: loading supplied schemas…', 0);
-    try {
-      const report = await loadSuppliedSchemas(environment, suppliedSchemas(), this.lifetime.signal);
-      if (!this.lifetime.signal.aborted) {
-        this.resultModal?.close();
-        const modal = new SchemaResults(this.app, report, () => {
-          if (this.resultModal === modal) this.resultModal = undefined;
-        });
-        this.resultModal = modal;
-        modal.open();
-      }
-    } catch (error) {
-      if (!this.lifetime.signal.aborted) new Notice(`Arbor: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      notice.hide();
-      this.loading = false;
-    }
+  addFeedDialog(): void {
+    this.feedCommands.addFeedDialog();
   }
-}
-
-class ArborSettings extends PluginSettingTab {
-  private readonly arbor: ArborPlugin;
-  constructor(app: App, plugin: ArborPlugin) { super(app, plugin); this.arbor = plugin; }
-
-  display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
-    new Setting(containerEl).setName('Supplied schemas').setHeading();
-    let description: string;
-    try {
-      const config = this.arbor.configuration();
-      description = `Create article.md, feed.md, and clipping.md in ${config.folder}/. Existing paths stay untouched. Fileclass binding property: ${config.bindingProperty}.`;
-    } catch (error) { description = error instanceof Error ? error.message : String(error); }
-    new Setting(containerEl).setName('Load Fileclass schemas').setDesc(description)
-      .addButton((button) => button.setButtonText('Load').setTooltip('Load supplied Fileclass schemas').setCta().onClick(async () => {
-        button.setDisabled(true);
-        try { await this.arbor.loadSchemas(); } finally { button.setDisabled(false); }
-      }));
-    containerEl.createEl('p', { text: 'This action never changes Fileclass settings or Automatic Note Mover rules. Other installed plugins, including Fileclass Canvas automation, can react to new schema files using their existing configuration.' });
-    containerEl.createEl('p', { text: 'Initial development build: reading, capture, feeds, and marking are not implemented yet.' });
+  refreshFeeds(): Promise<void> {
+    return this.feedCommands.refreshFeeds();
   }
-}
-
-class SchemaResults extends Modal {
-  private readonly report: SchemaLoadReport;
-  private readonly closed: () => void;
-  constructor(app: App, report: SchemaLoadReport, closed: () => void) {
-    super(app);
-    this.report = report;
-    this.closed = closed;
-  }
-
-  onOpen(): void {
-    this.setTitle('Supplied Fileclass schemas');
-    if (this.report.error) this.contentEl.createEl('p', { text: this.report.error });
-    const list = this.contentEl.createEl('ul');
-    for (const file of this.report.files) {
-      const outcome = file.outcome === 'created'
-        ? file.ready ? 'Created and recognised by Fileclass' : 'Created; recognition unconfirmed'
-        : file.outcome === 'occupied' ? 'Not loaded: occupied path left untouched' : 'Not loaded: write failed';
-      list.createEl('li', { text: `${file.path}: ${outcome}${file.message ? `. ${file.message}` : ''}` });
-    }
-    this.contentEl.createEl('p', { text: 'No existing files were overwritten or rolled back. Other plugins may react according to their own configuration.' });
-    new Setting(this.contentEl).addButton((button) => button.setButtonText('Close').onClick(() => this.close()));
-  }
-
-  onClose(): void {
-    this.contentEl.empty();
-    this.closed();
+  loadSchemas(): Promise<void> {
+    return this.schemaCommands.loadSchemas();
   }
 }

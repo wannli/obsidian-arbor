@@ -1,3 +1,4 @@
 node_modules/
 dist/
-.sandbox/
+# Local synthetic vault, installed plugins, app profile, caches, and evidence.
+/.sandbox/

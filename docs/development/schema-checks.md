@@ -69,6 +69,28 @@ The 68 assertions check:
 - False Boolean values, list-valued links/URLs, and existing publication strings are accepted.
 - A plain Input field does not validate HTTP(S): the feed operation still owns URL validation.
 
+## Expanded semantic bundle: source-only result
+
+The later `feat/link-or-create` bundle includes the original three plus nine minimal semantic classes with `fields: []`.
+The compatibility checker was rerun against unchanged Fileclass **0.2.15** source at the exact revision above:
+**12 schemas parsed, 113 assertions passed**.
+The source came from that immutable local Git object into a disposable `.sandbox/tests/` fixture, removed afterward.
+Fileclass's checked-out worktree and installed artifacts were untouched; no extension branch or upgraded dependency was used.
+This establishes source-format/value compatibility only, not native loading of the expanded bundle.
+See the [loading spec](../../specs/features/schema-loading.md) for the current create-only behavior and native-proof boundary.
+
+## Corrected starter relationships: source-only result
+
+The final approved bundle adds only optional MultiFile `clipping.related_to` and `clipping.written_by`, bound through existing Fileclass Base/view options.
+The unchanged pinned 0.2.15 parser/value checker passed again: **12 schemas, 125 assertions**.
+It checks exact Base/view bindings and MultiFile values as well as the preserved declarations.
+This run exported the immutable local Git revision into a disposable `.sandbox/tests/` directory, used the local esbuild binary, and removed the fixture afterward.
+No Fileclass worktree or installed plugin was modified. No replacement schema engine or target-type extension was used.
+The native Base predicates/readback are covered separately by Arbor tests; the source-only checker does not execute native Bases or certify target enforcement.
+Current full `npm run check`: **356 tests passed**, plus formatting, unused-code, typechecking and build.
+The corrected runtime is now integrated into `dev` at `7e12054`, installed and reloaded in the owned sandbox.
+The missing native Base was created using the live binding alias; existing schemas remain unchanged. Full corrected relationship/native-layout proof is pending, and historical reports are not proof of it.
+
 ## Recorded results and limits
 
 On 2026-11-24, Node **v26.13.1**, npm **11.20.0**, YAML **2.9.1**:

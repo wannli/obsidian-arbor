@@ -1,6 +1,7 @@
 {
   "name": "obsidian-arbor",
   "private": true,
+  "version": "0.0.1",
   "type": "module",
   "description": "A file-first Obsidian reading and marking plugin",
   "engines": {
@@ -11,17 +12,37 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "test:schemas:fileclass": "node scripts/check-fileclass-schema-compatibility.mjs",
-    "sandbox:setup": "npm run build && node scripts/setup-sandbox.mjs",
-    "sandbox:update": "npm run build && node scripts/setup-sandbox.mjs --update-plugin",
+    "sandbox:setup": "npm run build -- --sandbox && node scripts/setup-sandbox.mjs",
+    "sandbox:update": "npm run build -- --sandbox && node scripts/setup-sandbox.mjs --update-plugin",
     "sandbox:open": "node scripts/launch-sandbox.mjs",
     "test:host": "node scripts/check-sandbox-host.mjs",
-    "check": "npm run typecheck && npm test && npm run build"
+    "test:reading:host": "node scripts/check-reading-host.mjs",
+    "test:clipping-highlights:host": "node scripts/check-clipping-highlights-host.mjs",
+    "test:clipping-capture:host": "node scripts/check-clipping-capture-host.mjs",
+    "test:typed-notes:host": "node scripts/check-typed-notes-host.mjs",
+    "test:article-ui:host": "node scripts/check-article-ui-host.mjs",
+    "test:extraction:host": "node scripts/check-pending-extraction-host.mjs",
+    "format": "prettier --write src scripts tests '*.json' styles.css",
+    "format:check": "prettier --check src scripts tests '*.json' styles.css",
+    "check:metadata": "node scripts/check-release-metadata.mjs",
+    "check": "npm run format:check && npm run check:metadata && npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.13",
     "@types/node": "26.6.6",
     "esbuild": "0.28.2",
+    "jsdom": "31.0.1",
     "obsidian": "1.14.4",
+    "prettier": "3.10.1",
+    "release-please": "17.11.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
+  },
+  "dependencies": {
+    "defuddle": "0.19.7",
+    "dompurify": "3.4.18",
+    "entities": "7.0.1",
+    "marked": "17.0.4"
   }
 }

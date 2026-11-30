@@ -5,7 +5,7 @@ status: agreed-schema-bundle
 
 # Small initial supplied-schema bundle
 
-Wannes approved these declarations for the three initial behavior-role schemas.
+Wannes approved these declarations for the three original behavior-role schemas and later approved nine minimal semantic schemas for explicit typed creation.
 The supplied files are generated in `schemas/` and installed only into the authorised repository-owned synthetic vault for [native-host checks](../development/sandbox.md), not a personal vault.
 The [loading spec](../../specs/features/schema-loading.md) owns loading; the [vision](../../specs/vision.md) owns agreed direction.
 
@@ -39,8 +39,11 @@ The [loading spec](../../specs/features/schema-loading.md) owns loading; the [vi
 | `feed` | `deleted_urls` | MultiInput | No | Preserve per-subscription explicit-deletion suppression. |
 | `feed` | `error` | Input | No | Preserve existing subscription error detail. |
 | `clipping` | `origin` | Input | Yes | Captured provenance is an ordinary paragraph-link string supplied by Keep. |
+| `clipping` | `related_to` | MultiFile | No | Topic destinations via `arbor-relationships.base`, Topics view; no default. |
+| `clipping` | `written_by` | MultiFile | No | Person destinations via `arbor-relationships.base`, People view; no default. |
 
-The basic text/list kinds are deliberate: they expose the existing values without adding Bases, link-candidate queries, an author/person taxonomy, or hidden conversions.
+The original text/list kinds preserve existing values without conversions. The later final approved starter relationships add **only** these two optional MultiFile fields on clipping; no supports/opposes/similar_to or entity.written_by is supplied.
+Both reuse Fileclass's existing `options.baseFile`/`options.viewName` candidate configuration, not target-type enforcement.
 A Fileclass Input declaration does not replace URL validation or source-link correctness in the relevant operation.
 Changing a kind later is possible through Fileclass, but this proposal does not automate schema updates.
 No supplied field has a schema default; existing operational defaults remain operation behavior, not startup YAML rewrites.
@@ -56,8 +59,14 @@ Unknown existing YAML remains preserved by operations; this is not an allowlist 
 
 ## Scope limits
 
-No initial Person/Entity catalogue is included: shared creation can use such Fileclasses when present without defining their meaning here.
-No inheritance hierarchy, icons, automatic class bindings, destination rules, templates, computed fields, or generated Bases are needed for this bundle.
+The expanded bundle adds lowercase `person`, `entity`, `location`, `topic`, `claim`, `ground`, `warrant`, `backing`, and `question`.
+Each declares `fields: []`: no invented meanings, relationship fields, requiredness, defaults, inheritance, or presets.
+Other configured Fileclasses remain available for explicit creation; this bundle is not a closed ontology.
+No inheritance hierarchy, icons, automatic class bindings, destination rules, templates or computed fields are added.
+The explicit loader can create one vault-root `arbor-relationships.base` with Topics/People views, using the configured binding alias and exact scalar/list membership.
+These starter filters cover explicit bindings, not every implicit Fileclass membership rule. Missing/failed Bases can fall back to all files.
+The picker opens directly, without a filtering disclaimer or acknowledgement; it does not enforce destination types.
+Existing schema/Base paths are never overwritten or migrated, including after an alias change.
 Existing Reader data is not migrated by loading these definitions.
 
 ## Generated assets and verification
@@ -66,6 +75,12 @@ Existing Reader data is not migrated by loading these definitions.
 - [feed](../../schemas/feed.md)
 - [clipping](../../schemas/clipping.md)
 
-The bundle has nine executable declaration tests and was checked against pinned Fileclass source with 68 assertions.
-See [schema verification](../development/schema-checks.md) for the original source-format checks and the [sandbox guide](../development/sandbox.md) for later loader/runtime evidence and limits.
+The nine new assets are also under `schemas/`, with the exact lowercase names above.
+Bundle, create-only loader and source-format compatibility checks cover all twelve schemas.
+The original three had nine declaration tests and 68 pinned-source assertions; that historical result is not native evidence for the expanded bundle.
+See [schema verification](../development/schema-checks.md) for those original checks and the [loading spec](../../specs/features/schema-loading.md) for expanded synthetic coverage.
+The earlier main-worktree `dev` sandbox recognised all twelve definitions on native Obsidian 1.15.1 with unchanged Fileclass 0.2.15 and preserved occupied definitions.
+That evidence predates these relationship fields/Base. The corrected runtime is now integrated, installed and reloaded at `7e12054`; the missing Base was created using the live alias.
+Occupied schemas remain unchanged, so fresh relationship schema creation and native Base/view behavior remain unproved; see the [sandbox guide](../development/sandbox.md).
+Occupied old clipping schemas require deliberate inspection/editing through Fileclass, not loader reconciliation.
 This does not change preserved capture/feed/navigation behavior or approve migration of existing notes.

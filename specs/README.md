@@ -7,7 +7,7 @@ These are separate behavioral specs, not a predetermined package structure.
 | --- | --- |
 | [Reading](features/reading.md) | Default view, Markdown escape, reading surface, position, pagination, and navigation. |
 | [State management](features/state-management.md) | Reading states and their separate interface; later state sets remain undefined. |
-| [Marking and typed-note creation](features/marking.md) | Keep clippings, link or create notes, Fileclass forms, and file-move handling. |
+| [Marking and typed-note creation](features/marking.md) | Keep clippings, classify the same note, edit named owner relationships, and render inline type controls. |
 | [Supplied Fileclass schemas](features/schema-loading.md) | Simply load Arbor-supplied definitions into Fileclass; no schema-management framework. |
 | [Feeds](features/feeds.md) | Preserve subscription acquisition, refresh, deduplication, expiry, and protection. |
 | [URL capture](features/url-capture.md) | Preserve manual, bulk, native, and offline capture independently of extraction. |
@@ -17,7 +17,9 @@ These are separate behavioral specs, not a predetermined package structure.
 ## Status and evidence
 
 The [initial schema-loading slice](features/schema-loading.md) is implemented with automated and native desktop-host evidence in the [sandbox guide](../docs/development/sandbox.md).
-Other feature specs remain **consolidated drafts**: agreed outcomes are captured, but implementation details and some interactions remain unresolved.
+The [initial state-management slice](features/state-management.md) adds a queue-selector pane and shared state-changing operation, covered by automated tests. The [article-extraction core, new-placeholder save coordinator, and native capture adapter](features/article-extraction.md) have isolated synthetic tests. The native reading slice has automated checks but incomplete native-host proof. Native capture, retries, and existing-note behavior still need proof or implementation; other feature specs remain **consolidated drafts**.
+The `feat/reading-position` branch adds durable text-anchor bookmarks and dog-ear handoff/return. Synthetic tests cover persistence guards, native-preview lifecycle simulations, and ambiguous return pointers; native-host proof remains outstanding.
+
 Their acceptance examples and proposed test seams are review material, not claims that those features are implemented or tested.
 Do not mark these specs ready for unattended implementation until the relevant open questions and proof criteria are settled.
 

@@ -53,11 +53,12 @@ Concrete module interfaces and composition remain to be designed around these re
 ## Marking direction
 
 Keep the existing clipping model: independent quotation snapshots with source provenance, ordinary editing, and no cascading deletion.
-Use one Fileclass-backed creation capability for clippings and other typed notes.
-Offer existing-note lookup and explicit creation; choosing an existing note preserves its writing, properties, and origin.
-Source linking is explicit, with a configurable default. No standalone highlight entity or highlight-only action is included.
-Knowledge work belongs in destination notes, not article-owned annotation collections.
-Native paragraph references and explicitly requested source links were accepted; their supported selection and safety details still need specification.
+The later user correction supersedes the earlier source-link interpretation: Keep clipping → classify that same note if desired → edit a named relationship on the captured owner.
+Existing-note lookup and explicit creation are relationship-destination actions only; choosing an existing destination preserves its writing, properties and origin.
+Passage association comes only from clipping quotation/origin and retained membership. No source footnotes, generic passage attachment or standalone highlight entity is included.
+Knowledge work belongs in the captured note and its relationships, not article-owned annotation collections.
+Normal native paragraph-ID capture remains. Existing authored links/footnotes are preserved without migration.
+Direct attachment to an existing semantic note, merging and multiple-origin provenance are deferred; see the [current marking contract](features/marking.md).
 
 ## Reading state
 
