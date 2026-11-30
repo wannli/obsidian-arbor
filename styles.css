@@ -6,23 +6,35 @@
   position: absolute;
   z-index: 5;
   inset-inline-end: 12px;
-  inset-block-end: 12px;
+  /* The native mobile toolbar floats over the bottom of the view, not outside it. */
+  inset-block-end: calc(112px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--background-secondary);
+  box-shadow: var(--shadow-s);
 }
 .is-mobile .arbor-reading-page-button {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  background: var(--background-primary);
-  color: var(--text-normal);
-  box-shadow: var(--shadow-s);
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
   opacity: 1;
+}
+.is-mobile .arbor-reading-page-button:hover,
+.is-mobile .arbor-reading-page-button:active {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
 }
 .is-mobile .arbor-reading-page-button:focus-visible {
   outline: 2px solid var(--interactive-accent);
@@ -30,7 +42,7 @@
 }
 /* Keep the final passage scrollable above the floating controls. */
 .is-mobile .arbor-reading-page-host .markdown-preview-sizer {
-  padding-block-end: 140px;
+  padding-block-end: calc(230px + env(safe-area-inset-bottom, 0px));
 }
 .arbor-captured-note .setting-item,
 .arbor-captured-note .setting-item-control {
