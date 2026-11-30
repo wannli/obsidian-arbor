@@ -1,6 +1,6 @@
 ---
 created: 2026-11-24
-updated: 2026-11-29
+updated: 2026-11-30
 status: integrated-native-relationship-proof-pending
 ---
 
@@ -33,7 +33,9 @@ The user authorised integration and sandbox deployment. `dev` now includes the c
 The main-worktree check passed 338 tests; sandbox artifacts match the build and Arbor was reloaded in the existing isolated app.
 The generic passage command is absent. Existing content/schema/Fileclass/configuration hashes are unchanged.
 The loader created the missing Base using the actual `type` binding alias. After separate user approval, the existing clipping schema gained the two optional starter fields, with its old content backed up.
-The live captured-owner editor now offers both named actions. Follow-up attachment/inspection lifecycle fixes are installed, with 341 automated tests passing.
+The live captured-owner editor now offers direct named actions, searchable keyboard type selection, inline autosaved fields and compact saved-relationship chips.
+Follow-up lifecycle and native-tag spacing fixes are installed at runtime `2b94b0c`, with 356 automated tests passing.
+Focused native fixture checks verify autosave, type selection, exact-link removal and unchanged existing files; native paragraph comparisons confirm no added line spacing.
 A reliable full unattended relationship/native-layout smoke remains outstanding; see the [deployment record](../../docs/development/sandbox.md#corrected-sandbox-deployment).
 
 ## Initial clipping implementation

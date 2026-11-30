@@ -174,6 +174,25 @@ Evidence: `.sandbox/evidence/native-reading/inline-grey-relationships.{json,png}
 The shared reading/CM6 renderer and navigation regressions pass in the **342-test** automated suite.
 This focused native check does not replace the still-outstanding reliable full enrichment smoke or physical-device proof.
 
+### Compact editor and native tag spacing
+
+Runtime `2b94b0c` is installed and loaded, including the separately authored reading-control change `4ad6ef0`.
+The installed runtime SHA-256 is `08fe6783ab03978812dae4c09ee87997533ef75802f437c1e53467e1577baa97`; installed artifacts match `dist/`.
+The clean main-worktree `npm run check` passed **356 tests**, formatting, typechecking and build.
+
+Focused native desktop checks verify:
+
+- Type search, arrows/Enter for the current type, Tab navigation, and direct opening of both named relationship pickers without a disclaimer or blocker.
+- A create-only captured-note fixture autosaved its origin after typing without losing focus. Type selection preserved clipping membership and quotation body.
+- Saved relationships render as readable chips with accessible × controls. Confirmed removal changed only the fixture's exact selected link.
+- Plain, native-tag and Arbor-decorated three-line paragraphs all measure **72px**, including relationship pills. Previously Arbor measured **73.40625px**.
+- Arbor and native tag text both measure **14px**. A long relationship pill wraps inside a 180px paragraph without horizontal overflow.
+- All **40 existing Markdown/Base files** retained their hashes; test fixtures were deleted. Fileclass remains 0.2.15.
+
+Evidence is under `.sandbox/evidence/native-reading/`: `compact-editor-before.json`, `compact-editor.{json,png}`, `keyboard-editor-current.{json,png}`, and `inline-pill-spacing{,-before}.json`.
+The native write fixture was exercised in a freshly opened and revealed article tab after reload.
+These focused checks do not certify reliable refresh of every already-open pane, the full unattended Keep/enrichment smoke, physical devices or arbitrary Base enforcement.
+
 ### Historical typed-note desktop evidence, not current-model proof
 
 The old scenario passed on **Obsidian 1.15.1**, unchanged **Fileclass 0.2.15**, runtime commit `2f81ec9`.
