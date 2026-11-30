@@ -47,6 +47,37 @@ The older explicit-filename **Create and extract** command is removed; use **Sav
 The completed native-reading prototype is retained in Git history and research notes, not as a second runtime implementation.
 See the [codebase improvement record](docs/development/codebase-improvements.md) for the refactor's verification and integration limits.
 
+## Releases and installation
+
+`dev` is the local integration branch. Successful pushes update one rolling GitHub prerelease,
+**Development preview**, with a moving `dev` tag. Its description identifies the commit and build date.
+Preview assets are replaceable; install them manually. An unchanged plugin version may not trigger an updater.
+
+Promoting `dev` into `main` approves a stable release. There is no second release PR or manual approval.
+The first release is `0.1.0`. Release Please's pinned versioning and changelog libraries calculate later
+versions: fixes bump the patch, features bump the minor, and breaking changes below `1.0.0` bump the minor.
+Docs-only and housekeeping promotions also produce a patch release. Preserve conventional commit messages
+when merging; a squash promotion needs an appropriate conventional title.
+
+Automation commits the version, lockfile, Obsidian compatibility map and generated release notes to `main`.
+It checks and builds that exact tree before atomically pushing the release commit and numeric version tag.
+The workflow token's push does not trigger another release. Stable tags and assets are never replaced.
+Keep `main` writable by the workflow token; branch rules requiring every change through a PR would block this model.
+Merge `main` back into `dev` when convenient to bring release metadata into local development.
+
+Both channels publish only `main.js`, `manifest.json` and `styles.css`, then download and verify their bytes.
+Stable releases become latest only after verification. A failed upload leaves a draft; retry the failed run,
+or dispatch **Release** on the matching branch with its channel. A newer branch commit makes an older run
+stop rather than publish stale artifacts. The rolling preview is temporarily a draft while assets change.
+Only the rolling preview may move its tag or overwrite assets.
+
+Download all three assets from the chosen GitHub release into
+`<vault>/.obsidian/plugins/arbor/`, then enable Arbor in Obsidian's community plugin settings.
+Arbor declares Obsidian `1.12.7` or newer and is not desktop-only; this does not establish mobile runtime proof.
+Fileclass is required for schema-backed features. Personal-vault installation, migration, and preview
+updater behavior have not been verified. No Obsidian community-directory acceptance is claimed.
+The repository's visibility is independent of release publication; private-repository releases remain private.
+
 ## Development quick start
 
 ```sh

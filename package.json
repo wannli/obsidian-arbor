@@ -1,6 +1,7 @@
 {
   "name": "obsidian-arbor",
   "private": true,
+  "version": "0.0.1",
   "type": "module",
   "description": "A file-first Obsidian reading and marking plugin",
   "engines": {
@@ -23,7 +24,8 @@
     "test:extraction:host": "node scripts/check-pending-extraction-host.mjs",
     "format": "prettier --write src scripts tests '*.json' styles.css",
     "format:check": "prettier --check src scripts tests '*.json' styles.css",
-    "check": "npm run format:check && npm run typecheck && npm test && npm run build"
+    "check:metadata": "node scripts/check-release-metadata.mjs",
+    "check": "npm run format:check && npm run check:metadata && npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@codemirror/state": "6.7.6",
@@ -33,6 +35,7 @@
     "jsdom": "31.0.1",
     "obsidian": "1.14.4",
     "prettier": "3.10.1",
+    "release-please": "17.11.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
   },
