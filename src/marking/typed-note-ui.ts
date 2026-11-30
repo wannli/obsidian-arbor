@@ -5,6 +5,8 @@ import { resolveNoteLink, typedNoteService } from './typed-note-service.ts';
 import type { NoteChoice, NoteField, TypedNoteService } from './typed-note-service.ts';
 
 import { errorMessage as errorText } from '../platform/async.ts';
+import { TypeSuggest } from './type-suggest.ts';
+import { renderFieldControls } from './field-controls.ts';
 
 /** Own every modal/picker for plugin-unload cleanup, including in-flight async continuations. */
 export class TypedNoteUI {
@@ -214,6 +216,8 @@ class CapturedNoteModal extends Modal {
   private closed = false;
   private busy = false;
   private unsafe = false;
+  private choosing = false;
+  private typeSuggest?: TypeSuggest;
   constructor(
     app: App,
     private readonly ui: TypedNoteUI,
@@ -226,22 +230,21 @@ class CapturedNoteModal extends Modal {
   onOpen(): void {
     void this.render();
   }
-  private async render(): Promise<void> {
+  private async render(focus = 'type'): Promise<void> {
+    this.typeSuggest?.close();
     this.setTitle(this.file.basename);
+    this.contentEl.classList.add('arbor-captured-note');
     this.contentEl.empty();
-    this.contentEl.createEl('p', {
-      text: `Captured owner: ${this.file.path}. Named relationship fields belong to this note, not the article. Destinations keep their own writing and origin.`,
-    });
-    const status = this.contentEl.createEl('p', {
+    const status = this.contentEl.createEl('div', {
       attr: { role: 'status', 'aria-live': 'polite' },
     });
-    const run = async (operation: () => Promise<unknown>) => {
+    const run = async (operation: () => Promise<unknown>, nextFocus = 'type') => {
       if (this.busy || this.unsafe || this.closed || this.ui.signal.aborted) return;
       this.busy = true;
       try {
         await operation();
         this.changed();
-        if (!this.closed) await this.render();
+        if (!this.closed) await this.render(nextFocus);
       } catch (error) {
         this.unsafe = true;
         const message = `${errorText(error)} Saved values were kept. Close and inspect the note before retrying.`;
@@ -253,67 +256,50 @@ class CapturedNoteModal extends Modal {
     };
     try {
       const fields = await this.service.fields(this.file),
-        preset = await this.service.preset(this.file);
-      if (this.closed) return;
-      new Setting(this.contentEl).addButton((button) =>
-        button.setButtonText('Open note').onClick(() => {
-          void this.app.workspace.getLeaf(false).openFile(this.file);
-          this.close();
-        }),
-      );
-      let semantic = '';
-      new Setting(this.contentEl)
-        .setName('Classify captured note')
-        .setDesc(
-          'Keeps clipping membership, quotation and origin. Conflicting fields or global-primary bindings block classification.',
-        )
-        .addDropdown((dropdown) => {
-          dropdown.addOption('', 'Choose a semantic type…');
-          this.service.classes.forEach((name) => dropdown.addOption(name, name));
-          dropdown.onChange((value) => {
-            semantic = value;
-          });
-        })
-        .addButton((button) =>
-          button.setButtonText('Classify').onClick(() => {
-            if (!semantic) {
-              status.setText('Choose a semantic Fileclass.');
-              return;
-            }
+        preset = await this.service.preset(this.file),
+        primary = await this.service.primary(this.file);
+      if (this.closed || this.ui.signal.aborted) return;
+      new Setting(this.contentEl).setName('Type').addText((text) => {
+        text.setValue(primary).setPlaceholder('Search types…');
+        text.inputEl.dataset.arborType = '';
+        text.inputEl.dataset.arborFocus = 'type';
+        text.inputEl.setAttribute('aria-label', 'Type');
+        this.typeSuggest = new TypeSuggest(
+          this.app,
+          text.inputEl,
+          [primary, ...this.service.classes.filter((name) => name !== primary)].filter(Boolean),
+          (value) => {
+            if (value === primary) return;
             void run(async () => {
-              const complete = await this.service.classify(this.file, semantic);
-              this.ui.notice(
-                `Classification recognised. Required fields ${complete ? 'complete' : 'incomplete; saved note and values retained'}.`,
-              );
+              const complete = await this.service.classify(this.file, value);
+              if (!complete)
+                this.ui.notice('Required fields incomplete; saved type and values retained.');
             });
-          }),
+          },
         );
+      });
       const actions = relationshipActions(
         fields.map((row) => row.info),
         preset,
       );
-      const relationshipGroup = (title: string, infos: typeof actions.foreground) => {
-        if (!infos.length) return;
-        let name = '';
-        new Setting(this.contentEl)
-          .setName(title)
-          .addDropdown((dropdown) => {
-            dropdown.addOption('', 'Choose a field…');
-            infos.forEach((info) => dropdown.addOption(info.name, relationshipLabel(info.name)));
-            dropdown.onChange((value) => {
-              name = value;
-            });
-          })
-          .addButton((button) =>
-            button.setButtonText('Find or create destination…').onClick(async () => {
-              if (this.busy || this.unsafe || this.closed) return;
-              const field = fields.find(
-                (row) => row.info.name === name && row.info.isRoot && !row.info.path,
-              );
-              if (!field) {
-                status.setText('Choose a relationship field.');
+      if (actions.foreground.length || actions.other.length) {
+        const relationships = new Setting(this.contentEl).setName('Relationships');
+        for (const info of [...actions.foreground, ...actions.other]) {
+          const name = info.name;
+          const field = fields.find((row) => row.info === info)!;
+          relationships.addButton((button) => {
+            button.buttonEl.dataset.arborRelationship = name;
+            button.buttonEl.dataset.arborFocus = 'relationship:' + name;
+            button.setButtonText(relationshipLabel(name)).onClick(async () => {
+              if (
+                this.busy ||
+                this.unsafe ||
+                this.closed ||
+                this.choosing ||
+                this.ui.signal.aborted
+              )
                 return;
-              }
+              this.choosing = true;
               try {
                 const ownerPath = this.file.path;
                 const choices = await this.service.choices(this.file, field);
@@ -339,14 +325,16 @@ class CapturedNoteModal extends Modal {
                       choice.link ??
                       this.app.fileManager.generateMarkdownLink(choice.file, this.file.path);
                     const save = () => {
-                      void run(() =>
-                        this.service.relationship(
-                          this.file,
-                          field,
-                          link,
-                          field.info.type === 'File' && !!field.value ? 'replace' : 'add',
-                          choice.file,
-                        ),
+                      void run(
+                        () =>
+                          this.service.relationship(
+                            this.file,
+                            field,
+                            link,
+                            field.info.type === 'File' && !!field.value ? 'replace' : 'add',
+                            choice.file,
+                          ),
+                        'relationship:' + name,
                       );
                     };
                     if (field.info.type === 'File' && field.value && field.value !== link)
@@ -365,13 +353,14 @@ class CapturedNoteModal extends Modal {
                   () => !this.closed,
                 );
               } catch (error) {
-                status.setText(errorText(error));
+                if (!this.closed) status.setText(errorText(error));
+              } finally {
+                this.choosing = false;
               }
-            }),
-          );
-      };
-      relationshipGroup('Add relationship…', actions.foreground);
-      relationshipGroup('Other relationships…', actions.other);
+            });
+          });
+        }
+      }
       for (const field of fields.filter(
         (row) => ['File', 'MultiFile'].includes(row.info.type) && row.info.isRoot && !row.info.path,
       )) {
@@ -388,28 +377,38 @@ class CapturedNoteModal extends Modal {
                 button.setButtonText('Remove').onClick(() => {
                   this.ui.show(
                     new ConfirmModal(this.app, 'Remove relationship?', value, 'Remove link', () => {
-                      void run(() => this.service.relationship(this.file, field, value, 'remove'));
+                      void run(
+                        () => this.service.relationship(this.file, field, value, 'remove'),
+                        'relationship:' + field.info.name,
+                      );
                     }),
                   );
                 }),
               );
       }
-      new Setting(this.contentEl).setName('Other fields…').addButton((button) =>
-        button.setButtonText('Other fields…').onClick(() => {
-          this.ui.show(
-            new OtherFieldsModal(this.app, this.ui, this.service, this.file, this.changed),
-          );
-        }),
+      await renderFieldControls(
+        this.contentEl,
+        fields,
+        this.service,
+        this.file,
+        (field, value) => {
+          void run(() => this.service.save(this.file, field, value), 'save:' + field.info.name);
+        },
+        () => !this.closed && !this.ui.signal.aborted,
       );
-      this.contentEl.createEl('p', {
-        text: 'Add or configure relationship definitions in Fileclass. Presets order actions only; every saved relationship is shown.',
-      });
+      if (!this.closed && !this.ui.signal.aborted) {
+        const target = [...this.contentEl.querySelectorAll<HTMLElement>('[data-arbor-focus]')].find(
+          (el) => el.dataset.arborFocus === focus,
+        );
+        target?.focus();
+      }
     } catch (error) {
       if (!this.closed) status.setText(errorText(error));
     }
   }
   onClose(): void {
     this.closed = true;
+    this.typeSuggest?.close();
     this.contentEl.empty();
   }
 }
@@ -437,136 +436,6 @@ class ConfirmModal extends Modal {
       );
   }
   onClose(): void {
-    this.contentEl.empty();
-  }
-}
-
-class OtherFieldsModal extends Modal {
-  private closed = false;
-  private busy = false;
-  private unsafe = false;
-  constructor(
-    app: App,
-    private readonly ui: TypedNoteUI,
-    private readonly service: TypedNoteService,
-    private readonly file: TFile,
-    private readonly changed: () => void,
-  ) {
-    super(app);
-  }
-  onOpen(): void {
-    void this.render();
-  }
-  private async render(): Promise<void> {
-    this.setTitle('Other fields');
-    this.contentEl.empty();
-    this.contentEl.createEl('p', {
-      text: 'Each Save uses Fileclass validation. Closing keeps every successful write. Nested and unsupported fields must be edited in Fileclass.',
-    });
-    const status = this.contentEl.createEl('p', { attr: { role: 'status' } });
-    try {
-      const fields = await this.service.fields(this.file);
-      if (this.closed) return;
-      for (const field of fields.filter((row) => !['File', 'MultiFile'].includes(row.info.type))) {
-        const { info } = field;
-        const row = new Setting(this.contentEl).setName(relationshipLabel(info.name));
-        if (
-          !info.isRoot ||
-          info.path ||
-          fields.filter((row) => row.info.name === info.name).length !== 1 ||
-          ![
-            'Input',
-            'Date',
-            'Number',
-            'Boolean',
-            'Select',
-            'Cycle',
-            'Multi',
-            'MultiInput',
-          ].includes(info.type)
-        ) {
-          row.setDesc('Edit this field in Fileclass.');
-          continue;
-        }
-        let draft = field.value;
-        if (['Select', 'Cycle', 'Multi'].includes(info.type)) {
-          const choices = await this.service.choices(this.file, field);
-          if (this.closed) return;
-          if (info.type === 'Multi') {
-            const selected = new Set(Array.isArray(field.value) ? (field.value as string[]) : []);
-            for (const choice of choices.values)
-              new Setting(this.contentEl).setName(choice.label).addToggle((toggle) =>
-                toggle.setValue(selected.has(choice.value)).onChange((on) => {
-                  if (on) selected.add(choice.value);
-                  else selected.delete(choice.value);
-                  draft = [...selected];
-                }),
-              );
-          } else
-            row.addDropdown((dropdown) => {
-              dropdown.addOption('', 'Choose…');
-              choices.values.forEach((choice) => dropdown.addOption(choice.value, choice.label));
-              dropdown.setValue(typeof draft === 'string' ? draft : '').onChange((value) => {
-                draft = value;
-              });
-            });
-        } else if (info.type === 'Boolean')
-          row.addDropdown((dropdown) =>
-            dropdown
-              .addOption('', 'Unset')
-              .addOption('true', 'True')
-              .addOption('false', 'False')
-              .setValue(draft === true ? 'true' : draft === false ? 'false' : '')
-              .onChange((value) => {
-                draft = value === '' ? null : value === 'true';
-              }),
-          );
-        else
-          row.addText((text) =>
-            text
-              .setValue(
-                Array.isArray(draft) ? draft.join(', ') : draft == null ? '' : String(draft),
-              )
-              .onChange((value) => {
-                draft =
-                  info.type === 'Number'
-                    ? value.trim()
-                      ? Number(value)
-                      : null
-                    : info.type === 'MultiInput'
-                      ? value
-                          .split(',')
-                          .map((v) => v.trim())
-                          .filter(Boolean)
-                      : value;
-              }),
-          );
-        row.addButton((button) =>
-          button.setButtonText('Save').onClick(async () => {
-            if (this.closed || this.busy || this.unsafe || this.ui.signal.aborted) return;
-            this.busy = true;
-            button.setDisabled(true);
-            try {
-              await this.service.save(this.file, field, draft);
-              this.changed();
-              if (!this.closed) await this.render();
-            } catch (error) {
-              this.unsafe = true;
-              status.setText(
-                `${errorText(error)} Saved values were kept. Close and inspect before retrying.`,
-              );
-            } finally {
-              this.busy = false;
-            }
-          }),
-        );
-      }
-    } catch (error) {
-      if (!this.closed) status.setText(errorText(error));
-    }
-  }
-  onClose(): void {
-    this.closed = true;
     this.contentEl.empty();
   }
 }

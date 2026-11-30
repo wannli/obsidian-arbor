@@ -18,6 +18,7 @@ const { Arbor, Notice, TFile } = await bundleTest(
 
       export class MarkdownRenderChild {}
       export class SuggestModal {}
+      export class AbstractInputSuggest {}
       export const editorInfoField = {};
 
       export class Modal {}

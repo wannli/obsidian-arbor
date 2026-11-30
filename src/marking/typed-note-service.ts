@@ -187,6 +187,8 @@ export async function typedNoteService(
     save,
     notes,
     preset,
+    primary: (file: TFile) =>
+      inspect(file, async (path) => fileclassNames(await provider.api.explain(path))[0] ?? ''),
     value: (file: TFile, info: FieldInfo) =>
       inspect(file, (path) => provider.api.getValue(path, info.name)),
     choices: async (file: TFile, field: NoteField) => {

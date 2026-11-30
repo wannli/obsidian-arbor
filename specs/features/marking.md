@@ -81,8 +81,11 @@ Required-field cancellation preserves the saved semantic binding, clipping membe
 
 ## Named relationships belong to the captured owner
 
-The contextual form identifies the captured owner before offering relationship actions.
-Choose a declared field such as **Written by** or **Related to** before opening a destination picker.
+The contextual editor uses the captured note's name as its title, without an explanatory banner or an Open note action.
+Focus the searchable type dropdown on open. Typing filters types; arrows browse, and Enter applies the chosen type without a separate Classify button.
+Tab moves to the next control without applying a draft type.
+Show every supported named relationship as a button, such as **Written by** or **Related to**.
+Tab through these buttons; Enter opens that relationship's destination picker immediately.
 The search placeholder and creation form retain that owner/field context.
 There is no general passage-to-existing-note picker.
 Captured membership is rechecked for field access, relationship writes and destination creation.
@@ -92,7 +95,8 @@ Existing destinations retain their body, origin, properties and identity.
 Only the chosen field on the captured owner changes. No inverse property is written.
 An occupied single File field requires explicit **Replace link** confirmation.
 MultiFile append/removal preserves unrelated saved values.
-Other supported schema fields remain available through **Other fields…**, using Fileclass choices, validation and setters.
+Show other supported schema fields inline in the same editor, using Fileclass choices, validation and setters.
+Do not hide them behind an Other fields action. Field saves retain their focus target.
 Unsupported or ambiguous nested name-only edits direct the user to Fileclass.
 
 Destination creation is explicit: choose a type and a portable name.
@@ -147,7 +151,7 @@ arbor_relationships:
 The list foregrounds/orders actions only. It declares no fields and hides no saved values.
 Combine participating class lists in Fileclass order, without repeated names.
 An absent/empty list uses supported fields in resolved order.
-Other declared relationships remain accessible through **Other relationships…**.
+Show other declared relationships as buttons after foreground actions, without another dropdown or navigation step.
 Unknown preset names cannot invent properties. Invalid list shapes are explained rather than treated as schemas.
 There is no visibility whitelist or `arbor_visible_relationships` property.
 **Every saved relationship remains displayed**, regardless of the preset.

@@ -80,14 +80,13 @@ try {
       const firstParagraph=[...leaf.view.containerEl.querySelectorAll('.markdown-preview-view p')].find(el=>el.textContent.includes(opening));if(firstParagraph?.querySelector('.arbor-note-pills')||leaf.view.containerEl.querySelectorAll('.markdown-preview-view .arbor-note-type').length!==1)throw Error('Multi-paragraph capture duplicated or misplaced the type control.');
       document.getSelection()?.removeAllRanges();group().querySelector('.arbor-note-type').click();
       const edit=await wait(()=>modal(clipping.basename),'captured-owner editor');
-      select(edit,'Classify captured note',semantic);click(row(edit,'Classify captured note'),'Classify');
+      const typeInput=await wait(()=>edit.querySelector('[data-arbor-type]'),'searchable type control');typeInput.focus();typeInput.value=semantic;typeInput.dispatchEvent(new Event('input',{bubbles:true}));
+      (await wait(()=>[...document.querySelectorAll('.suggestion-item')].find(el=>el.textContent===semantic),'type suggestion')).click();
       await wait(async()=>(await api.explain(clipping.path))?.fileClasses[0]===semantic,'same-note primary classification');
-      await wait(()=>row(edit,'Other relationships…'),'other named relationship');
-      select(edit,'Other relationships…','written_by');click(row(edit,'Other relationships…'),'Find or create destination…');
+      click(await wait(()=>row(edit,'Relationships'),'named relationship actions'),'Written by');
       await pick('Proof alias '+suffix,person.basename,clipping,'Written by');
       await wait(async()=>Array.isArray(await api.getValue(clipping.path,'written_by'))&&(await api.getValue(clipping.path,'written_by')).some(link=>decodeURIComponent(link).includes(person.basename)),'owner list write');
-      await wait(()=>row(edit,'Add relationship…'),'foreground action');
-      select(edit,'Add relationship…','related_to');click(row(edit,'Add relationship…'),'Find or create destination…');
+      click(await wait(()=>row(edit,'Relationships'),'foreground action'),'Related to');
       await pick('No match '+suffix,'Create new typed note…',clipping,'Related to');
       const create=await wait(()=>modal('Create relationship destination'),'explicit destination creation');
       if(!create.textContent.includes(clipping.basename)||!create.textContent.includes('Related to'))throw Error('Creation lost named owner context.');

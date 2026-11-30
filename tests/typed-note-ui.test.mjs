@@ -28,12 +28,14 @@ const pick = (choice) => {
   picker.close();
   picker.onChooseSuggestion(choice);
 };
-async function relationship(f, field, foreground = false) {
+async function relationship(f, field) {
   const parent = latest(),
     count = host.Modal.opened.length,
-    setting = row(foreground ? 'Add relationship…' : 'Other relationships…');
-  setting.change(field);
-  await setting.buttons[0].click();
+    action = row('Relationships').buttons.find(
+      (button) => button.buttonEl.dataset.arborRelationship === field,
+    );
+  assert.ok(action, 'Each named relationship has its own button');
+  await action.click();
   await settle();
   assert.equal(
     host.Modal.opened.length,
@@ -66,7 +68,11 @@ test('named relationship context is visible before choosing or creating; cancell
   await settle();
   const before = f.source.content,
     writes = f.writes.length;
-  assert.match(latest().contentEl.textContent, /Captured owner: Clip.md/);
+  assert.equal(latest().title, 'Clip');
+  assert.doesNotMatch(
+    latest().contentEl.textContent,
+    /Captured owner:|Open note|Classify|Other fields…|Presets order/,
+  );
   await relationship(f, 'written_by', true);
   assert.match(latest().placeholder, /Clip.*Written by/);
   pick('create');
@@ -96,6 +102,59 @@ test('repeated Base-bound and unrestricted relationship searches open directly w
   assert.equal(f.source.content, source);
   assert.equal(f.person.content, destination);
   assert.equal(f.writes.length, writes);
+});
+
+test('searchable type control focuses on open, filters on typing and commits only an explicit selection', async (t) => {
+  const f = setup(t);
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  const modal = latest(),
+    input = modal.contentEl.querySelector('[data-arbor-type]'),
+    suggest = host.AbstractInputSuggest.instances.at(-1),
+    before = f.clipping.content;
+  assert.ok(input);
+  assert.equal(f.app.doc.activeElement, input);
+  assert.equal(input.value, 'clipping');
+  assert.deepEqual(suggest.getSuggestions('clipping'), ['clipping', 'person', 'Book']);
+  input.value = 'Bo';
+  input.dispatchEvent(new f.app.doc.defaultView.Event('input', { bubbles: true }));
+  assert.deepEqual(suggest.getSuggestions('Bo'), ['Book']);
+  assert.equal(f.clipping.content, before);
+  input.value = 'no such type';
+  assert.deepEqual(suggest.getSuggestions(input.value), []);
+  assert.equal(f.clipping.content, before);
+  suggest.selectSuggestion(
+    'Book',
+    new f.app.doc.defaultView.KeyboardEvent('keydown', { key: 'Enter' }),
+  );
+  await settle();
+  assert.deepEqual(f.props(f.clipping).kind, ['Book', 'clipping']);
+  assert.ok(suggest.didClose);
+  assert.ok(row('Summary'));
+  assert.equal(f.app.doc.activeElement, latest().contentEl.querySelector('[data-arbor-type]'));
+  assert.match(f.clipping.content, /> \*\*rich words\*\*/);
+  assert.equal(f.props(f.clipping).origin, '[[Article#^passage]]');
+});
+
+test('tabbing past the type dropdown and closing the owner never commits a draft; popovers close on unload', async (t) => {
+  const f = setup(t);
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  const before = f.clipping.content,
+    suggest = host.AbstractInputSuggest.instances.at(-1);
+  const tab = suggest.handlers.find((handler) => handler.key === 'Tab');
+  assert.ok(tab);
+  assert.notEqual(tab.fn(), false);
+  assert.equal(f.clipping.content, before);
+  f.controller.abort();
+  suggest.selectSuggestion(
+    'Book',
+    new f.app.doc.defaultView.KeyboardEvent('keydown', { key: 'Enter' }),
+  );
+  await settle();
+  assert.ok(suggest.didClose);
+  assert.ok(latest() === undefined);
+  assert.equal(f.clipping.content, before);
 });
 
 test('created destinations survive a stale owner, without attaching passages or editing source', async (t) => {
@@ -134,11 +193,10 @@ test('presets foreground ordered actions, all other declared relationships remai
   await f.ui.edit(f.clipping.path);
   await settle();
   const parent = latest();
-  assert.deepEqual(row('Add relationship…').dropdown.options, {
-    '': 'Choose a field…',
-    supports: 'Supports',
-  });
-  assert.ok(row('Other relationships…').dropdown.options.written_by);
+  assert.deepEqual(
+    row('Relationships').buttons.map((button) => button.title),
+    ['Supports', 'Written by'],
+  );
   await relationship(f, 'written_by');
   const picker = latest();
   assert.ok(
@@ -180,15 +238,14 @@ test('relationship destination creation uses an explicit type and appends withou
   assert.doesNotMatch(destination.content, /origin:|supports:/);
 });
 
-test('Other fields uses Fileclass field operations and retains saved values when closed', async (t) => {
+test('inline fields use Fileclass field operations and retain saved values when closed', async (t) => {
   const f = setup(t),
     service = await f.service();
   await service.classify(f.clipping, 'Book');
   await f.ui.edit(f.clipping.path);
   await settle();
-  await button('Other fields…').click();
-  await settle();
-  assert.equal(latest().title, 'Other fields');
+  assert.equal(latest().title, 'Clip');
+  assert.equal(button('Other fields…'), undefined);
   const summary = row('Summary');
   summary.change('Saved through Fileclass');
   await summary.buttons[0].click();
@@ -196,6 +253,47 @@ test('Other fields uses Fileclass field operations and retains saved values when
   latest().close();
   assert.equal(f.props(f.clipping).summary, 'Saved through Fileclass');
   assert.ok(f.writes.some((write) => write.kind === 'field' && write.name === 'summary'));
+});
+
+test('inline field controls retain supported value types and unsupported fields have no save action', async (t) => {
+  const f = setup(t);
+  for (const [name, type] of [
+    ['count', 'Number'],
+    ['flag', 'Boolean'],
+    ['date', 'Date'],
+    ['choice', 'Select'],
+    ['cycle', 'Cycle'],
+    ['tags', 'Multi'],
+    ['items', 'MultiInput'],
+    ['nested', 'Object'],
+  ])
+    f.schemas.get('Book').fields.push(f.field(name, type));
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  const parent = latest();
+  for (const [name, input, expected] of [
+    ['Count', '4', 4],
+    ['Flag', 'true', true],
+    ['Date', '2026-06-01', '2026-06-01'],
+    ['Choice', 'Two', 'Two'],
+    ['Cycle', 'One', 'One'],
+    ['Items', 'a, b', ['a', 'b']],
+  ]) {
+    const setting = row(name);
+    setting.change(input);
+    await setting.buttons[0].click();
+    await settle();
+    assert.deepEqual(f.props(f.clipping)[name.toLowerCase()], expected);
+    assert.equal(latest(), parent);
+  }
+  row('One').change(true);
+  row('Two').change(true);
+  await row('Tags').buttons[0].click();
+  await settle();
+  assert.deepEqual(f.props(f.clipping).tags, ['One', 'Two']);
+  assert.equal(row('Nested').buttons.length, 0);
+  assert.equal(f.app.doc.activeElement, row('Tags').buttons[0].buttonEl);
 });
 
 test('stale candidate identity and owner moves are refused without changing either destination or owner field', async (t) => {

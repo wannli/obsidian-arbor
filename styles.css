@@ -1,4 +1,21 @@
 /* Obsidian loads this stylesheet into native and pop-out documents. Editor rules stay CM-scoped. */
+.arbor-captured-note .setting-item,
+.arbor-captured-note .setting-item-control {
+  flex-wrap: wrap;
+  gap: 0.5em;
+}
+.arbor-captured-note .setting-item-info,
+.arbor-captured-note .setting-item-control {
+  min-width: 0;
+}
+.arbor-captured-note .setting-item-name {
+  overflow-wrap: anywhere;
+}
+.arbor-captured-note input[type='text'] {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .markdown-preview-view .arbor-clipped {
   background-color: var(--highlight-background, var(--text-highlight-bg, rgba(255, 208, 0, 0.25)));
   text-decoration: underline;
