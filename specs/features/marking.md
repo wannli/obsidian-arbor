@@ -169,6 +169,8 @@ There is no visibility whitelist or `arbor_visible_relationships` property.
 
 Render one native tag-like, purple/theme-coloured pill labelled by the captured note's actual primary Fileclass: person, clipping, etc.
 Place it inline immediately after the final matched highlighted fragment, not in a row below the paragraph.
+Use the surrounding text's font and native tag size/line-height metrics.
+Painted tag padding must not increase prose line spacing; retain normal row spacing when owner controls wrap.
 For multi-paragraph quotations, only the end of the final matched fragment owns the control.
 There is no visible captured-note title, trailing plaintext type or separate **Edit…** button.
 Click, Enter or Space on the type pill opens the same captured-owner contextual editor.

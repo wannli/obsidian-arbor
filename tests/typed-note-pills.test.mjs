@@ -208,6 +208,18 @@ test('reading type pill is inline after the highlighted fragment, edits its owne
   assert.equal(f.source.content, before);
 });
 
+test('inline pill sizing follows native tag metrics without reserving vertical padding in the line box', () => {
+  const root = notePillTheme['.arbor-note-pills'],
+    pill = notePillTheme['a.arbor-note-pill, button.arbor-note-pill'];
+  assert.equal(root.fontSize, 'inherit');
+  assert.equal(root.fontFamily, 'inherit');
+  assert.equal(pill.fontSize, 'var(--tag-size, 1em)');
+  assert.equal(pill.lineHeight, '1');
+  assert.equal(pill.minHeight, '0');
+  assert.equal(pill.marginBlock, 'calc(-1 * var(--tag-padding-y, 0.15em))');
+  assert.match(notePillTheme['.arbor-note-group'].rowGap, /1lh/);
+});
+
 test('each saved destination is one grey inline relationship phrase beside its purple owner type', () => {
   const opened = [],
     provider = {
