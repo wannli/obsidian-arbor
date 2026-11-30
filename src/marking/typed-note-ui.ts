@@ -7,6 +7,8 @@ import type { NoteChoice, NoteField, TypedNoteService } from './typed-note-servi
 import { errorMessage as errorText } from '../platform/async.ts';
 import { TypeSuggest } from './type-suggest.ts';
 import { renderFieldControls } from './field-controls.ts';
+import { FieldAutosave } from './field-autosave.ts';
+import { nativeNoteLink } from './native-note-links.ts';
 
 /** Own every modal/picker for plugin-unload cleanup, including in-flight async continuations. */
 export class TypedNoteUI {
@@ -218,6 +220,7 @@ class CapturedNoteModal extends Modal {
   private unsafe = false;
   private choosing = false;
   private typeSuggest?: TypeSuggest;
+  private readonly autosave: FieldAutosave;
   constructor(
     app: App,
     private readonly ui: TypedNoteUI,
@@ -226,6 +229,31 @@ class CapturedNoteModal extends Modal {
     private readonly changed: () => void,
   ) {
     super(app);
+    const ownerPath = this.file.path;
+    this.autosave = new FieldAutosave(
+      async (field, value) => {
+        if (this.file.path !== ownerPath || this.app.vault.getFileByPath(ownerPath) !== this.file)
+          throw new Error('The captured owner moved or changed. Reopen the editor.');
+        await this.service.save(this.file, field, value);
+        this.changed();
+      },
+      (error) => this.fail(error),
+      () => !this.ui.signal.aborted && !this.unsafe,
+    );
+    this.ui.signal.addEventListener('abort', () => this.autosave.cancel(), { once: true });
+  }
+  private disableControls(): void {
+    for (const control of this.contentEl.querySelectorAll<
+      HTMLInputElement | HTMLSelectElement | HTMLButtonElement
+    >('input,select,button'))
+      control.disabled = true;
+  }
+  private fail(error: unknown): void {
+    this.unsafe = true;
+    this.disableControls();
+    const message = `${errorText(error)} Saved values were kept. Close and inspect the note before retrying.`;
+    this.contentEl.querySelector<HTMLElement>('[role="status"]')?.setText(message);
+    if (this.closed) this.ui.notice(message);
   }
   onOpen(): void {
     void this.render();
@@ -240,16 +268,17 @@ class CapturedNoteModal extends Modal {
     });
     const run = async (operation: () => Promise<unknown>, nextFocus = 'type') => {
       if (this.busy || this.unsafe || this.closed || this.ui.signal.aborted) return;
+      for (const input of this.contentEl.querySelectorAll<HTMLInputElement>('input'))
+        if (!input.reportValidity()) return;
       this.busy = true;
+      this.disableControls();
       try {
+        if (!(await this.autosave.flush())) return;
         await operation();
         this.changed();
         if (!this.closed) await this.render(nextFocus);
       } catch (error) {
-        this.unsafe = true;
-        const message = `${errorText(error)} Saved values were kept. Close and inspect the note before retrying.`;
-        status.setText(message);
-        if (this.closed) this.ui.notice(message);
+        this.fail(error);
       } finally {
         this.busy = false;
       }
@@ -361,6 +390,8 @@ class CapturedNoteModal extends Modal {
           });
         }
       }
+      const saved = this.contentEl.createEl('div');
+      saved.className = 'arbor-saved-relationships';
       for (const field of fields.filter(
         (row) => ['File', 'MultiFile'].includes(row.info.type) && row.info.isRoot && !row.info.path,
       )) {
@@ -370,21 +401,35 @@ class CapturedNoteModal extends Modal {
             ? [field.value]
             : [];
         for (const value of values)
-          if (typeof value === 'string')
-            new Setting(this.contentEl)
-              .setName(`${relationshipLabel(field.info.name)}: ${value}`)
-              .addButton((button) =>
-                button.setButtonText('Remove').onClick(() => {
-                  this.ui.show(
-                    new ConfirmModal(this.app, 'Remove relationship?', value, 'Remove link', () => {
-                      void run(
-                        () => this.service.relationship(this.file, field, value, 'remove'),
-                        'relationship:' + field.info.name,
-                      );
-                    }),
+          if (typeof value === 'string') {
+            const destination = resolveNoteLink(this.app, value, this.file.path);
+            const name =
+              destination?.basename ??
+              nativeNoteLink(value)?.path.replace(/.*\//u, '').replace(/\.md$/iu, '') ??
+              value;
+            const label = `${relationshipLabel(field.info.name).toLocaleLowerCase()} ${name}`;
+            const chip = saved.createEl('span', { attr: { role: 'group', 'aria-label': label } });
+            chip.className = 'arbor-relationship-chip';
+            chip.dataset.relationship = field.info.name;
+            chip.dataset.relationshipValue = value;
+            chip.createEl('span', { text: label });
+            const remove = chip.createEl('button', {
+              text: '×',
+              attr: { type: 'button', 'aria-label': `Remove ${label}`, title: `Remove ${label}` },
+            });
+            remove.className = 'arbor-relationship-remove';
+            remove.addEventListener('click', () => {
+              if (this.busy || this.unsafe || this.closed || this.ui.signal.aborted) return;
+              this.ui.show(
+                new ConfirmModal(this.app, 'Remove relationship?', label, 'Remove link', () => {
+                  void run(
+                    () => this.service.relationship(this.file, field, value, 'remove'),
+                    'relationship:' + field.info.name,
                   );
                 }),
               );
+            });
+          }
       }
       await renderFieldControls(
         this.contentEl,
@@ -392,7 +437,10 @@ class CapturedNoteModal extends Modal {
         this.service,
         this.file,
         (field, value) => {
-          void run(() => this.service.save(this.file, field, value), 'save:' + field.info.name);
+          this.autosave.schedule(field, value);
+        },
+        () => {
+          void this.autosave.flush();
         },
         () => !this.closed && !this.ui.signal.aborted,
       );
@@ -409,6 +457,7 @@ class CapturedNoteModal extends Modal {
   onClose(): void {
     this.closed = true;
     this.typeSuggest?.close();
+    void this.autosave.flush();
     this.contentEl.empty();
   }
 }

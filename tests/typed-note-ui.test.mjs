@@ -238,7 +238,7 @@ test('relationship destination creation uses an explicit type and appends withou
   assert.doesNotMatch(destination.content, /origin:|supports:/);
 });
 
-test('inline fields use Fileclass field operations and retain saved values when closed', async (t) => {
+test('inline fields autosave through Fileclass without Save buttons or losing focus', async (t) => {
   const f = setup(t),
     service = await f.service();
   await service.classify(f.clipping, 'Book');
@@ -247,9 +247,12 @@ test('inline fields use Fileclass field operations and retain saved values when 
   assert.equal(latest().title, 'Clip');
   assert.equal(button('Other fields…'), undefined);
   const summary = row('Summary');
+  assert.equal(button('Save'), undefined);
+  summary.text.inputEl.focus();
   summary.change('Saved through Fileclass');
-  await summary.buttons[0].click();
+  summary.text.inputEl.dispatchEvent(new f.app.doc.defaultView.Event('blur'));
   await settle();
+  assert.equal(f.app.doc.activeElement, summary.text.inputEl);
   latest().close();
   assert.equal(f.props(f.clipping).summary, 'Saved through Fileclass');
   assert.ok(f.writes.some((write) => write.kind === 'field' && write.name === 'summary'));
@@ -282,18 +285,97 @@ test('inline field controls retain supported value types and unsupported fields 
   ]) {
     const setting = row(name);
     setting.change(input);
-    await setting.buttons[0].click();
+    row('Origin').text.inputEl.dispatchEvent(new f.app.doc.defaultView.Event('blur'));
     await settle();
     assert.deepEqual(f.props(f.clipping)[name.toLowerCase()], expected);
     assert.equal(latest(), parent);
   }
   row('One').change(true);
   row('Two').change(true);
-  await row('Tags').buttons[0].click();
+  row('Origin').text.inputEl.dispatchEvent(new f.app.doc.defaultView.Event('blur'));
   await settle();
   assert.deepEqual(f.props(f.clipping).tags, ['One', 'Two']);
   assert.equal(row('Nested').buttons.length, 0);
-  assert.equal(f.app.doc.activeElement, row('Tags').buttons[0].buttonEl);
+  assert.equal(button('Save'), undefined);
+});
+
+test('closing flushes pending field edits and a type change waits for autosave', async (t) => {
+  const f = setup(t);
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  row('Summary').change('Saved on close');
+  latest().close();
+  await settle();
+  assert.equal(f.props(f.clipping).summary, 'Saved on close');
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  row('Summary').change('Saved before type');
+  host.AbstractInputSuggest.instances
+    .at(-1)
+    .selectSuggestion(
+      'person',
+      new f.app.doc.defaultView.KeyboardEvent('keydown', { key: 'Enter' }),
+    );
+  await settle();
+  assert.equal(f.props(f.clipping).summary, 'Saved before type');
+  assert.equal(f.props(f.clipping).kind[0], 'person');
+});
+
+test('stale autosave shows the failure inline and stops further edits without retrying', async (t) => {
+  const f = setup(t);
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  const parent = latest();
+  row('Summary').change('My pending edit');
+  await f.token.api.setValue(f.clipping.path, 'summary', 'External edit');
+  row('Summary').text.inputEl.dispatchEvent(new f.app.doc.defaultView.Event('blur'));
+  await settle();
+  assert.equal(f.props(f.clipping).summary, 'External edit');
+  assert.match(parent.contentEl.textContent, /value or definition changed/);
+  const writes = f.writes.length;
+  row('Summary').change('Never retried');
+  row('Summary').text.inputEl.dispatchEvent(new f.app.doc.defaultView.Event('blur'));
+  await settle();
+  assert.equal(f.writes.length, writes);
+  assert.ok([...parent.contentEl.querySelectorAll('input,button')].every((el) => el.disabled));
+});
+
+test('saved relationships are compact readable chips; the cross confirms and removes only the chosen exact link', async (t) => {
+  const f = setup(t);
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.token.api.setValue(f.clipping.path, 'supports', [
+    '[[People/Person|Alias]]',
+    '[[Missing]]',
+  ]);
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  const parent = latest(),
+    chips = [...parent.contentEl.querySelectorAll('.arbor-relationship-chip')];
+  assert.deepEqual(
+    chips.map((el) => el.textContent),
+    ['supports Person×', 'supports Missing×'],
+  );
+  assert.doesNotMatch(parent.contentEl.textContent, /\[\[|\]\]|Remove$/);
+  assert.equal(
+    chips[0].querySelector('button').getAttribute('aria-label'),
+    'Remove supports Person',
+  );
+  chips[0].querySelector('button').click();
+  assert.equal(latest().title, 'Remove relationship?');
+  assert.doesNotMatch(latest().contentEl.textContent, /\[\[/);
+  await button('Cancel').click();
+  assert.equal(f.props(f.clipping).supports.length, 2);
+  chips[0].querySelector('button').click();
+  await button('Remove link').click();
+  await settle();
+  assert.deepEqual(f.props(f.clipping).supports, ['[[Missing]]']);
+  assert.equal(latest(), parent);
+  assert.deepEqual(
+    [...parent.contentEl.querySelectorAll('.arbor-relationship-chip')].map((el) => el.textContent),
+    ['supports Missing×'],
+  );
 });
 
 test('stale candidate identity and owner moves are refused without changing either destination or owner field', async (t) => {

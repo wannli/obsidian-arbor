@@ -6,7 +6,7 @@ import { parse, stringify } from 'yaml';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const bundle = await build({
   stdin: {
-    contents: `export * from './src/marking/store.ts'; export * from './src/marking/typed-note-service.ts'; export * from './src/marking/typed-note-ui.ts'; export * from './src/marking/fileclass.ts'; export * from './src/marking/highlights/index.ts'; export * from 'obsidian';`,
+    contents: `export * from './src/marking/store.ts'; export * from './src/marking/typed-note-service.ts'; export * from './src/marking/typed-note-ui.ts'; export * from './src/marking/field-autosave.ts'; export * from './src/marking/fileclass.ts'; export * from './src/marking/highlights/index.ts'; export * from 'obsidian';`,
     resolveDir: root,
   },
   bundle: true,
@@ -47,7 +47,7 @@ const bundle = await build({
         static rows=[];
         constructor(el){this.el=el;this.buttons=[];Setting.rows.push(this);}
         setName(name){this.name=name;return this;} setDesc(desc){this.desc=desc;return this;}
-        addText(fn){const inputEl=this.el.ownerDocument.createElement('input');this.el.append(inputEl);const text={inputEl,setValue:v=>{this.draft=v;inputEl.value=v;return text;},setPlaceholder:v=>{inputEl.placeholder=v;return text;},onChange:cb=>{this.change=cb;return text;}};this.text=text;fn(text);return this;}
+        addText(fn){const inputEl=this.el.ownerDocument.createElement('input');this.el.append(inputEl);const text={inputEl,setValue:v=>{this.draft=v;inputEl.value=v;return text;},setPlaceholder:v=>{inputEl.placeholder=v;return text;},onChange:cb=>{this.change=value=>{inputEl.value=value;cb(value);};return text;}};this.text=text;fn(text);return this;}
         addToggle(fn){const toggle={setValue:v=>{this.draft=v;return toggle;},onChange:cb=>{this.change=cb;return toggle;}};fn(toggle);return this;}
         addDropdown(fn){const dropdown={options:{},addOption:(key,label)=>{dropdown.options[key]=label;return dropdown;},setValue:v=>{this.draft=v;return dropdown;},onChange:cb=>{this.change=cb;return dropdown;}};this.dropdown=dropdown;fn(dropdown);return this;}
         addButton(fn){const buttonEl=this.el.ownerDocument.createElement('button');this.el.append(buttonEl);const button={buttonEl,setButtonText:v=>{button.title=v;buttonEl.textContent=v;return button;},setCta:()=>button,setDisabled:v=>{button.disabled=v;buttonEl.disabled=v;return button;},onClick:cb=>{button.click=cb;buttonEl.addEventListener('click',cb);return button;}};this.buttons.push(button);fn(button);return this;}

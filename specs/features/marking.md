@@ -95,8 +95,15 @@ Existing destinations retain their body, origin, properties and identity.
 Only the chosen field on the captured owner changes. No inverse property is written.
 An occupied single File field requires explicit **Replace link** confirmation.
 MultiFile append/removal preserves unrelated saved values.
+Display saved relationships as compact grey phrase chips with readable destination names, not raw wikilink syntax.
+Each chip has a small, keyboard-accessible × labelled for the exact relationship it removes.
+The cross opens removal confirmation; cancellation changes nothing.
 Show other supported schema fields inline in the same editor, using Fileclass choices, validation and setters.
-Do not hide them behind an Other fields action. Field saves retain their focus target.
+Do not hide them behind an Other fields action or require Save buttons.
+Autosave valid edits after a short pause, and flush on blur, Enter or close without rebuilding focused controls.
+Serialize field writes and coalesce pending drafts. Advance the expected field value only after confirmed readback.
+Flush edits before classification or relationship changes. Stop on stale or uncertain writes, show the actual failure, and never retry automatically.
+Plugin unload cancels pending drafts; confirmed writes remain saved.
 Unsupported or ambiguous nested name-only edits direct the user to Fileclass.
 
 Destination creation is explicit: choose a type and a portable name.

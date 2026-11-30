@@ -3,15 +3,17 @@ import type { TFile } from 'obsidian';
 import { relationshipLabel } from './typed-notes.ts';
 import type { NoteField, TypedNoteService } from './typed-note-service.ts';
 
-/** Inline non-relationship fields, using Fileclass's choices and the caller's guarded save path. */
+/** Inline fields: valid edits autosave; blur/Enter flush without rebuilding focused controls. */
 export async function renderFieldControls(
   container: HTMLElement,
   fields: readonly NoteField[],
   service: TypedNoteService,
   file: TFile,
   save: (field: NoteField, value: unknown) => void,
+  flush: () => void,
   valid: () => boolean,
 ): Promise<void> {
+  const bound = new WeakSet<Element>();
   for (const field of fields.filter((row) => !['File', 'MultiFile'].includes(row.info.type))) {
     const { info } = field;
     const row = new Setting(container).setName(relationshipLabel(info.name));
@@ -27,6 +29,8 @@ export async function renderFieldControls(
       continue;
     }
     let draft = field.value;
+    const required =
+      !Array.isArray(field.definition.options) && field.definition.options?.required === true;
     if (['Select', 'Cycle', 'Multi'].includes(info.type)) {
       const choices = await service.choices(file, field);
       if (!valid()) return;
@@ -38,6 +42,7 @@ export async function renderFieldControls(
               if (on) selected.add(choice.value);
               else selected.delete(choice.value);
               draft = [...selected];
+              save(field, draft);
             }),
           );
       } else
@@ -46,6 +51,7 @@ export async function renderFieldControls(
           choices.values.forEach((choice) => dropdown.addOption(choice.value, choice.label));
           dropdown.setValue(typeof draft === 'string' ? draft : '').onChange((value) => {
             draft = value;
+            save(field, draft);
           });
         });
     } else if (info.type === 'Boolean') {
@@ -57,15 +63,23 @@ export async function renderFieldControls(
           .setValue(draft === true ? 'true' : draft === false ? 'false' : '')
           .onChange((value) => {
             draft = value === '' ? null : value === 'true';
+            save(field, draft);
           }),
       );
     } else
       row.addText((text) => {
         text.inputEl.dataset.arborFocus = 'field:' + info.name;
+        text.inputEl.required = required;
         text.inputEl.setAttribute('aria-label', relationshipLabel(info.name));
         text
           .setValue(Array.isArray(draft) ? draft.join(', ') : draft == null ? '' : String(draft))
           .onChange((value) => {
+            text.inputEl.setCustomValidity(
+              info.type === 'Number' && value.trim() && !Number.isFinite(Number(value))
+                ? 'Enter a valid number.'
+                : '',
+            );
+            if (!text.inputEl.checkValidity()) return;
             draft =
               info.type === 'Number'
                 ? value.trim()
@@ -77,13 +91,22 @@ export async function renderFieldControls(
                       .map((v) => v.trim())
                       .filter(Boolean)
                   : value;
+            save(field, draft);
           });
       });
-    row.addButton((button) => {
-      button.setButtonText('Save').onClick(() => {
-        if (valid()) save(field, draft);
+    for (const element of container.querySelectorAll<HTMLElement>('input,select')) {
+      if (bound.has(element)) continue;
+      bound.add(element);
+      element.addEventListener('blur', () => {
+        if (valid()) flush();
       });
-      button.buttonEl.dataset.arborFocus = 'save:' + info.name;
-    });
+      if (element.dataset.arborFocus?.startsWith('field:'))
+        element.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && !event.isComposing) {
+            event.preventDefault();
+            if (valid()) flush();
+          }
+        });
+    }
   }
 }
