@@ -187,7 +187,8 @@ export class QueueView extends ItemView {
         row.dataset.articlePath = entry.path;
         if (filePath === entry.path) row.setAttribute('aria-current', 'true');
         const heading = row.createDiv({ cls: 'arbor-queue-row-heading' });
-        const link = heading.createEl('a', {
+        const title = heading.createDiv({ cls: 'arbor-queue-title' });
+        const link = title.createEl('a', {
           text: entry.title,
           href: entry.path,
           cls: 'internal-link',
@@ -222,15 +223,22 @@ export class QueueView extends ItemView {
         else if (entry.extraction === 'pending') meta.push('Pending extraction');
         row.createDiv({ text: meta.join(' · '), cls: 'arbor-queue-meta' });
         const actions = heading.createDiv({ cls: 'arbor-queue-actions' });
-        const action = (label: string, icon: string, click: (event: MouseEvent) => void) => {
+        const action = (
+          label: string,
+          icon: string,
+          click: (event: MouseEvent) => void,
+          disabled = false,
+        ) => {
           const button = actions.createEl('button', { cls: 'clickable-icon' });
           queueButtonIcon(button, icon, `${label}: ${entry.title}`, true);
-          button.disabled = this.moving;
+          button.disabled = this.moving || disabled;
           button.setAttribute('aria-label', `${label}: ${entry.title}`);
           button.addEventListener('click', (event) => {
+            if (button.disabled) return;
             this.cursor = index;
             click(event);
           });
+          return button;
         };
         if (state === 'stream' || state === 'inbox')
           action('Later', queueIcons.later, () => {
@@ -240,7 +248,17 @@ export class QueueView extends ItemView {
           action('Done', queueIcons.done, () => {
             void this.move(entry.path, 'done');
           });
-        action('Move…', 'ellipsis', (event) => {
+        const trash = action(
+          'Trash',
+          'trash-2',
+          () => {
+            void this.remove(entry.path);
+          },
+          !this.queueNavigation.deletePort,
+        );
+        if (!this.queueNavigation.deletePort)
+          setTooltip(trash, 'Safe article deletion is not available yet.');
+        action('Article actions', 'ellipsis', (event) => {
           const menu = new Menu();
           for (const target of queueOrder)
             menu.addItem((item) =>
@@ -251,10 +269,17 @@ export class QueueView extends ItemView {
                 .setDisabled(target === state || this.moving)
                 .onClick(() => this.move(entry.path, target)),
             );
-          if (this.queueNavigation.deletePort)
-            menu.addItem((item) => item.setTitle('Delete').onClick(() => this.remove(entry.path)));
+          menu.addItem((item) =>
+            item
+              .setTitle(
+                this.queueNavigation.deletePort ? 'Trash' : 'Trash (safe deletion unavailable)',
+              )
+              .setIcon('trash-2')
+              .setDisabled(!this.queueNavigation.deletePort || this.moving)
+              .onClick(() => this.remove(entry.path)),
+          );
           menu.showAtMouseEvent(event);
-        });
+        }).classList.add('arbor-queue-overflow');
       }
       if (focused) this.select(this.cursor);
     } catch (error) {

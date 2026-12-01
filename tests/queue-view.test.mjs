@@ -63,7 +63,18 @@ function fixture() {
     view.scope.bindings
       .find((b) => b.key === name)
       ?.callback(new document.defaultView.KeyboardEvent('keydown', { key: name }));
-  return { document, view, queues, events, opened, contentEl, button, key, getState: () => state };
+  return {
+    document,
+    view,
+    queues,
+    navigation,
+    events,
+    opened,
+    contentEl,
+    button,
+    key,
+    getState: () => state,
+  };
 }
 
 test('host View.open lifecycle mounts and loads the queue without invoking article navigation', async () => {
@@ -121,15 +132,15 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
   const actions = [...heading.querySelectorAll('button')];
   assert.deepEqual(
     actions.map((button) => button.querySelector('svg').dataset.icon),
-    ['bookmark', 'archive', 'ellipsis'],
+    ['bookmark', 'archive', 'trash-2', 'ellipsis'],
   );
   assert.deepEqual(
     actions.map((button) => button.textContent),
-    ['', '', ''],
+    ['', '', '', ''],
   );
   assert.deepEqual(
     actions.map((button) => button.getAttribute('aria-label')),
-    ['Later: An article', 'Done: An article', 'Move…: An article'],
+    ['Later: An article', 'Done: An article', 'Trash: An article', 'Article actions: An article'],
   );
   f.button('Later').click(); // tab, not triage
   await settle();
@@ -153,17 +164,47 @@ test('native move menu and unconfirmed write feedback never claim success or nav
   f.queues.move = async () => ({ outcome: 'unconfirmed', message: 'Check the note.' });
   await f.view.onOpen();
   await settle();
-  f.button('Move…').click();
+  f.button('Article actions').click();
   assert.deepEqual(
     Menu.latest.items.map((i) => i.title),
-    ['Inbox', 'Stream', 'Later', 'Done'],
+    ['Inbox', 'Stream', 'Later', 'Done', 'Trash (safe deletion unavailable)'],
   );
   assert.equal(Menu.latest.items[0].disabled, true);
   await Menu.latest.items[3].click();
   assert.match(f.contentEl.textContent, /Move not confirmed: Check the note/u);
   assert.deepEqual(f.opened, []);
-  assert.equal(f.button('Delete'), undefined);
+  assert.equal(f.button('Trash').disabled, true);
+  assert.equal(Menu.latest.items[4].disabled, true);
   await f.view.onClose();
+});
+
+test('sidebar trash uses only the supplied safe-delete service and never opens the row', async () => {
+  for (const allowed of [false, true]) {
+    const f = fixture(),
+      calls = [];
+    if (allowed)
+      f.navigation.deletePort = {
+        async delete(path) {
+          calls.push(path);
+          return { outcome: 'blocked', message: 'Article has protected annotations.' };
+        },
+      };
+    await f.view.onOpen();
+    await settle();
+    const trash = f.button('Trash');
+    assert.equal(trash.disabled, !allowed);
+    trash.dispatchEvent(new f.document.defaultView.MouseEvent('click'));
+    await settle();
+    assert.deepEqual(calls, allowed ? ['Article.md'] : []);
+    assert.deepEqual(f.opened, []);
+    if (allowed) assert.match(f.contentEl.textContent, /protected annotations/u);
+    else assert.match(trash.dataset.tooltip, /not available/u);
+    f.button('Article actions').click();
+    assert.equal(Menu.latest.items.at(-1).disabled, !allowed);
+    assert.ok(f.contentEl.querySelector('.arbor-queue-title > a'));
+    assert.ok(f.contentEl.querySelector('.arbor-queue-overflow'));
+    await f.view.onClose();
+  }
 });
 
 test('restored state, empty queues and dependency errors remain distinct', async () => {

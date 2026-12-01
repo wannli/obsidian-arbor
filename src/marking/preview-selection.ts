@@ -34,13 +34,17 @@ export function collectPreviewClipping(
     );
   const parent = (node: Node) => (node.nodeType === 1 ? (node as Element) : node.parentElement);
   if (
-    parent(original.startContainer)?.closest('.arbor-note-pills, .arbor-queue-footer') ||
-    parent(original.endContainer)?.closest('.arbor-note-pills, .arbor-queue-footer')
+    parent(original.startContainer)?.closest(
+      '.arbor-note-pills, .arbor-queue-footer, .arbor-queue-topbar',
+    ) ||
+    parent(original.endContainer)?.closest(
+      '.arbor-note-pills, .arbor-queue-footer, .arbor-queue-topbar',
+    )
   )
     throw reject();
   const selectedContent = original.cloneContents();
   selectedContent
-    .querySelectorAll('.arbor-note-pills, .arbor-queue-footer')
+    .querySelectorAll('.arbor-note-pills, .arbor-queue-footer, .arbor-queue-topbar')
     .forEach((pills) => pills.remove());
   if (selectedContent.querySelector(unsupported)) throw reject();
   // Browser paragraph selection may use the parent element's child offsets, or
@@ -52,7 +56,8 @@ export function collectPreviewClipping(
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!original.intersectsNode(node)) continue;
     const text = node as Text;
-    if (text.parentElement?.closest('.arbor-note-pills, .arbor-queue-footer')) continue;
+    if (text.parentElement?.closest('.arbor-note-pills, .arbor-queue-footer, .arbor-queue-topbar'))
+      continue;
     const from = original.startContainer === text ? original.startOffset : 0;
     const to = original.endContainer === text ? original.endOffset : text.length;
     // intersectsNode can include a node touched only at its endpoint.
@@ -68,7 +73,8 @@ export function collectPreviewClipping(
       !paragraph ||
       !root.contains(paragraph) ||
       [...paragraph.querySelectorAll(unsupported)].some(
-        (element) => !element.closest('.arbor-note-pills, .arbor-queue-footer'),
+        (element) =>
+          !element.closest('.arbor-note-pills, .arbor-queue-footer, .arbor-queue-topbar'),
       )
     )
       throw reject();
@@ -103,7 +109,7 @@ export function collectPreviewClipping(
   const docId = owning(paragraphs.values().next().value!.first.node)?.context.docId;
   const prose = (fragment: DocumentFragment | HTMLElement): string => {
     fragment
-      .querySelectorAll('.arbor-note-pills, .arbor-queue-footer')
+      .querySelectorAll('.arbor-note-pills, .arbor-queue-footer, .arbor-queue-topbar')
       .forEach((element) => element.remove());
     return fragment.textContent ?? '';
   };

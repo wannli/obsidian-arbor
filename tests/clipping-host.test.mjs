@@ -243,11 +243,13 @@ test('reading multi-paragraph selections ignore interspersed generated pills wit
   f.controller.abort();
 });
 
-test('queue footer labels are never captured, including selections ending inside the footer', async () => {
-  for (const endInside of [false, true]) {
+test('queue bar labels are never captured, including selections ending inside either bar', async () => {
+  for (const [barClass, endInside] of ['arbor-queue-footer', 'arbor-queue-topbar'].flatMap((bar) =>
+    [false, true].map((endInside) => [bar, endInside]),
+  )) {
     const f = fixture({ mode: 'preview' });
     const footer = f.preview.ownerDocument.createElement('div');
-    footer.className = 'arbor-queue-footer';
+    footer.className = barClass;
     footer.innerHTML = '<p>Inbox 1 of 12</p><button>Later →</button>';
     f.preview.append(footer);
     if (endInside) {

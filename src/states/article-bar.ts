@@ -18,6 +18,7 @@ interface ArticleActions {
 /** Generated native-preview attachment. It owns no saved article content. */
 export class QueueArticleBar {
   private readonly footer: HTMLElement;
+  private readonly topbar: HTMLElement;
   private readonly header: HTMLElement;
   private readonly observer: MutationObserver;
   private context?: QueueContext;
@@ -30,10 +31,15 @@ export class QueueArticleBar {
   ) {
     this.root = view.containerEl;
     const doc = this.root.ownerDocument;
-    this.footer = doc.createElement('div');
-    this.footer.className = 'arbor-queue-footer';
-    this.footer.setAttribute('role', 'navigation');
-    this.footer.setAttribute('aria-label', 'Reading queue');
+    const bar = (position: 'topbar' | 'footer') => {
+      const el = doc.createElement('div');
+      el.className = `arbor-queue-bar arbor-queue-${position}`;
+      el.setAttribute('role', 'navigation');
+      el.setAttribute('aria-label', `Reading queue (${position === 'topbar' ? 'top' : 'bottom'})`);
+      return el;
+    };
+    this.footer = bar('footer');
+    this.topbar = bar('topbar');
     this.header = view.addAction('list-end', 'Article queue actions', (event) => this.menu(event));
     this.root.addEventListener('keydown', this.keydown, true);
     const Observer = doc.defaultView!.MutationObserver;
@@ -46,6 +52,7 @@ export class QueueArticleBar {
   private mount(): void {
     if (!this.valid()) {
       this.footer.remove();
+      this.topbar.remove();
       return;
     }
     const preview = this.view.previewMode.containerEl;
@@ -54,6 +61,19 @@ export class QueueArticleBar {
       : preview.querySelector('.markdown-preview-view');
     if (!viewport) return;
     const sizer = viewport.querySelector(':scope > .markdown-preview-sizer');
+    const nativeHeader = sizer?.querySelector(':scope > .mod-header');
+    if (nativeHeader) {
+      const metadata = nativeHeader.querySelector(':scope > .metadata-container');
+      if (metadata) {
+        if (this.topbar.nextElementSibling !== metadata) metadata.before(this.topbar);
+      } else if (nativeHeader.lastElementChild !== this.topbar) nativeHeader.append(this.topbar);
+    } else {
+      const parent = sizer ?? viewport;
+      const pusher = parent.querySelector(':scope > .markdown-preview-pusher');
+      if (pusher) {
+        if (pusher.nextElementSibling !== this.topbar) pusher.after(this.topbar);
+      } else if (parent.firstElementChild !== this.topbar) parent.prepend(this.topbar);
+    }
     const nativeFooter = sizer?.querySelector(':scope > .mod-footer');
     // Reuse the native end-of-document slot, before backlinks and the sizer's trailing
     // reading space. Never move or restyle Markdown sections or native padding.
@@ -66,9 +86,14 @@ export class QueueArticleBar {
   }
   update(context: QueueContext): void {
     this.context = context;
-    this.footer.dataset.articlePath = this.file.path;
-    this.footer.replaceChildren();
-    const primary = this.footer.ownerDocument.createElement('div');
+    this.render(this.footer, context, false);
+    this.render(this.topbar, context, true);
+    this.mount();
+  }
+  private render(bar: HTMLElement, context: QueueContext, top: boolean): void {
+    bar.dataset.articlePath = this.file.path;
+    bar.replaceChildren();
+    const primary = bar.ownerDocument.createElement('div');
     primary.className = 'arbor-queue-actions';
     const button = (
       parent: HTMLElement,
@@ -76,13 +101,14 @@ export class QueueArticleBar {
       click: () => Promise<void>,
       disabled = false,
       icon?: string,
+      iconOnly = false,
     ) => {
       const el = parent.ownerDocument.createElement('button');
       el.textContent = text;
-      if (icon) queueButtonIcon(el, icon, text);
+      if (icon) queueButtonIcon(el, icon, text, iconOnly);
       el.disabled = disabled;
       el.addEventListener('click', () => {
-        if (this.valid() && this.actions.active()) void click();
+        if (!el.disabled && this.valid() && this.actions.active()) void click();
       });
       parent.append(el);
       return el;
@@ -100,12 +126,24 @@ export class QueueArticleBar {
       button(primary, 'Done', () => this.actions.move('done'), false, queueIcons.done);
     else
       button(primary, 'Move to Later', () => this.actions.move('later'), false, queueIcons.later);
-    if (this.actions.canDelete)
-      button(primary, 'Delete', () => this.actions.move('delete'), false, 'trash-2');
-    this.footer.append(primary);
-    const navigation = this.footer.ownerDocument.createElement('div');
+    button(
+      primary,
+      this.actions.canDelete ? 'Trash article' : 'Trash article (safe deletion unavailable)',
+      () => this.actions.move('delete'),
+      !this.actions.canDelete,
+      'trash-2',
+      true,
+    );
+    const navigation = bar.ownerDocument.createElement('div');
     navigation.className = 'arbor-queue-actions arbor-queue-traversal';
-    button(navigation, '← Prev', () => this.actions.previous(), context.index <= 0);
+    button(
+      navigation,
+      top ? 'Previous article' : '← Prev',
+      () => this.actions.previous(),
+      context.index <= 0,
+      top ? 'chevron-left' : undefined,
+      top,
+    );
     button(
       navigation,
       context.queue === 'later'
@@ -115,9 +153,15 @@ export class QueueArticleBar {
       false,
       queueIcons[context.queue],
     );
-    button(navigation, 'Next →', () => this.actions.next());
-    this.footer.append(navigation);
-    this.mount();
+    button(
+      navigation,
+      top ? 'Next article' : 'Next →',
+      () => this.actions.next(),
+      false,
+      top ? 'chevron-right' : undefined,
+      top,
+    );
+    bar.append(...(top ? [navigation, primary] : [primary, navigation]));
   }
   private menu(event: MouseEvent): void {
     if (!this.valid() || !this.actions.active() || !this.context) return;
@@ -168,6 +212,7 @@ export class QueueArticleBar {
     this.observer.disconnect();
     this.root.removeEventListener('keydown', this.keydown, true);
     this.footer.remove();
+    this.topbar.remove();
     this.header.remove();
   }
 }

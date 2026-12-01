@@ -1,7 +1,7 @@
 import { bookmarkAt, findBookmark } from './bookmark.ts';
 
 const EXCLUDED =
-  '.metadata-container, .frontmatter, .internal-embed, .markdown-embed, .arbor-note-pills, .arbor-queue-footer, button, script, style, [aria-hidden="true"]';
+  '.metadata-container, .frontmatter, .internal-embed, .markdown-embed, .arbor-note-pills, .arbor-queue-footer, .arbor-queue-topbar, button, script, style, [aria-hidden="true"]';
 const BLOCK = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th';
 interface Point {
   node: Text;

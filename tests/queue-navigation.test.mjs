@@ -296,7 +296,7 @@ test('footer sits before backlinks and native trailing padding, survives replace
     assert.equal(button.getAttribute('aria-label'), label);
   }
   assert.equal(f.contentEl.querySelectorAll('[aria-label="Article queue actions"]').length, 1);
-  assert.equal(f.button('Delete'), undefined);
+  assert.equal(f.button('Trash article (safe deletion unavailable)').disabled, true);
   assert.equal(visibleText(f.view.previewMode.containerEl).text, 'Article prose only');
   f.button('Article queue actions').click();
   assert.deepEqual(
@@ -304,6 +304,7 @@ test('footer sits before backlinks and native trailing padding, survives replace
     ['Later & next', 'Done & next', 'Next article', 'Previous article', 'Open queue'],
   );
   footer.remove();
+  f.contentEl.querySelector('.arbor-queue-topbar').remove();
   sizer.replaceWith(sizer.cloneNode(true));
   await settle();
   assert.equal(footer.parentElement.className, 'mod-footer mod-ui');
@@ -316,6 +317,7 @@ test('footer sits before backlinks and native trailing padding, survives replace
   f.view.mode = 'source';
   await f.navigation.refresh();
   assert.equal(f.contentEl.querySelector('.arbor-queue-footer'), null);
+  assert.equal(f.contentEl.querySelector('.arbor-queue-topbar'), null);
   f.close();
   assert.equal(f.contentEl.querySelector('[aria-label="Article queue actions"]'), null);
 });
@@ -357,6 +359,82 @@ test('without backlinks or a native footer, actions follow article content insid
   assert.equal(footer.parentElement.className, 'mod-footer mod-ui');
   assert.equal(footer.nextElementSibling.className, 'embedded-backlinks');
   f.close();
+});
+
+test('top bar precedes native properties, puts traversal before triage and survives header replacement', async () => {
+  const f = fixture();
+  const sizer = f.contentEl.querySelector('.markdown-preview-sizer');
+  sizer.insertAdjacentHTML(
+    'afterbegin',
+    '<div class="markdown-preview-pusher"></div><div class="mod-header mod-ui"><div class="metadata-container">Properties</div></div>',
+  );
+  await f.navigation.refresh();
+  const top = f.contentEl.querySelector('.arbor-queue-topbar');
+  assert.equal(top.parentElement.className, 'mod-header mod-ui');
+  assert.equal(top.nextElementSibling.className, 'metadata-container');
+  assert.equal(top.dataset.articlePath, 'a');
+  assert.ok(top.firstElementChild.classList.contains('arbor-queue-traversal'));
+  assert.deepEqual(
+    [...top.firstElementChild.children].map((b) => b.getAttribute('aria-label')),
+    ['Previous article', 'Inbox', 'Next article'],
+  );
+  assert.deepEqual(
+    [...top.lastElementChild.children].map((b) => b.getAttribute('aria-label')),
+    ['Later', 'Done', 'Trash article (safe deletion unavailable)'],
+  );
+  assert.equal(top.firstElementChild.firstElementChild.disabled, true);
+  assert.equal(top.lastElementChild.lastElementChild.disabled, true);
+  assert.equal(visibleText(f.view.previewMode.containerEl).text, 'Article prose only');
+  top.remove();
+  sizer
+    .querySelector('.mod-header')
+    .replaceWith(sizer.querySelector('.mod-header').cloneNode(true));
+  await settle();
+  assert.equal(top.parentElement.className, 'mod-header mod-ui');
+  assert.equal(f.contentEl.querySelectorAll('.arbor-queue-topbar').length, 1);
+  top.querySelector('[aria-label="Next article"]').click();
+  await settle();
+  assert.equal(f.view.file.path, 'b');
+  await f.navigation.refresh();
+  const nextTop = f.contentEl.querySelector('.arbor-queue-topbar');
+  assert.equal(nextTop.dataset.articlePath, 'b');
+  assert.equal(nextTop.querySelector('[aria-label="Previous article"]').disabled, false);
+  nextTop.querySelector('[aria-label="Later"]').click();
+  await settle();
+  assert.equal(f.rows.find((r) => r.path === 'b').state, 'later');
+  assert.equal(f.view.file.path, 'c');
+  f.close();
+  assert.equal(f.contentEl.querySelector('.arbor-queue-topbar'), null);
+});
+
+test('both article bars share safe trash handling; absent service stays disabled even on synthetic clicks', async () => {
+  for (const allowed of [false, true]) {
+    const calls = [];
+    const f = fixture(
+      allowed
+        ? {
+            async delete(path) {
+              calls.push(path);
+              return { outcome: 'blocked', message: 'Retained protected article.' };
+            },
+          }
+        : undefined,
+    );
+    await f.navigation.refresh();
+    const trash = [...f.contentEl.querySelectorAll('.arbor-queue-bar button')].filter((b) =>
+      b.getAttribute('aria-label')?.startsWith('Trash article'),
+    );
+    assert.equal(trash.length, 2);
+    for (const button of trash) {
+      assert.equal(button.disabled, !allowed);
+      button.dispatchEvent(new f.document.defaultView.MouseEvent('click'));
+      await settle();
+    }
+    assert.deepEqual(calls, allowed ? ['a', 'a'] : []);
+    assert.equal(f.view.file.path, 'a');
+    assert.equal(f.rows[0].state, 'inbox');
+    f.close();
+  }
 });
 
 test('preview shortcut guards and both article-hop bindings; command palette actions share navigation', async () => {

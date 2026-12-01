@@ -53,7 +53,7 @@ Rows show feed, day-first English dates such as `27 Nov`, opened-before and extr
 The most recent root reading leaf's article is highlighted.
 Opening a row reuses that root leaf and moves focus to the article; Cmd/Ctrl-click requests a new tab.
 Opening does not change reading state.
-Rows offer direct Later/Done actions where applicable and a native move menu.
+Desktop rows offer Later/Done quick actions where applicable, then Trash and an overflow menu. Phones and viewports up to 600px show only the overflow button, giving titles more width. The overflow menu retains all queue destinations and Trash. Controls align with the title's first line, independently of whether the title wraps to two lines; touch targets remain 44px.
 List triage stays in the list and retains the cursor at the next surviving row.
 Four existing command-palette move actions remain stationary, including for unqueued articles.
 
@@ -73,7 +73,7 @@ Metadata and Fileclass index events refresh the lists automatically. There is no
 Missing dependencies appear as errors, not empty queues.
 Missing or unsupported reading values stay unqueued until explicitly changed.
 No bulk actions, feed refresh, extraction triggers, or filters are added.
-Delete is absent unless an ArticleDeletePort is supplied.
+Trash is disabled unless an ArticleDeletePort is supplied, with an explanation in its tooltip. The header menu and delete shortcut remain unavailable without that service.
 This capability must preserve feed suppression and clipping/link retention; no raw trash fallback exists.
 
 ## Article traversal and triage
@@ -83,7 +83,7 @@ New arrivals do not enter that traversal; deleted or reclassified neighbours are
 Leaving the snapshot invalidates it.
 Dog-ear return, direct links and restart use canonical ordering without requiring queue entry.
 
-Native Markdown preview gets an end-of-article footer and one native header action menu. Footer actions use the same queue icons alongside short text labels. Sidebar quick actions use icon-only buttons beside the article title, retaining existing actions and the overflow move menu. The article actions sit in the native footer slot before backlinks and before the native trailing reading space, not after the entire preview sizer. Preview rerenders remount the attachment without changing native section layout or padding. A single native 16px spacing token separates the last button row from backlinks; footer padding does not add another gap. `npm run test:queue-layout:host` checks the live spacing and Later-only labels in the owned sandbox.
+Native Markdown preview gets a top article bar, an end-of-article footer, and one native header action menu. The top bar sits below the inline title and before properties. It places `‹ Queue ›` navigation before the triage buttons; the footer retains triage before navigation. Both use the same guarded navigation and triage operations. Trash is an icon-only button after Done, or after Move to Later when already Done. Footer actions use the same queue icons alongside short text labels. Sidebar quick actions use icon-only buttons beside the article title, retaining existing actions and the overflow move menu. The article actions sit in the native footer slot before backlinks and before the native trailing reading space, not after the entire preview sizer. Preview rerenders remount both attachments without changing native section layout or padding. A single native 16px spacing token separates the last button row from backlinks; footer padding does not add another gap. `npm run test:queue-layout:host` checks the live spacing and Later-only labels in the owned sandbox.
 Stream/Inbox offer Later and Done; Later offers Done; Done offers Move to Later.
 Navigation includes Previous, queue reveal, and Next. Only Later shows numerical progress; Stream, Inbox, and Done show their queue label without totals.
 A fresh Next at the tail reveals the same queue; Previous at the start stays put.
