@@ -17,7 +17,9 @@ try {
     let leaf;
     try {
       leaf = app.workspace.getLeaf('tab');
-      await leaf.openFile(file);
+      // This check exercises hardware controls; request preview explicitly so a focused
+      // source editor (which routing intentionally preserves) is not a false prerequisite failure.
+      await leaf.openFile(file, { state: { mode: 'preview' }, active: true });
       const waitFor = async (check) => {
         for (let i = 0; i < 40; i++) {
           const value = check();
