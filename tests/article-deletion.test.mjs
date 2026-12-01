@@ -406,12 +406,28 @@ test('open source editors, unsaved preview buffers and duplicate preview panes b
       getViewType: () => 'markdown',
       getMode: () => (mode === 'source' ? 'source' : 'preview'),
       editor: { getValue: () => (mode === 'unsaved' ? 'unsaved' : f.article.bytes) },
+      getViewData: () => (mode === 'unsaved' ? 'unsaved' : f.article.bytes),
     };
     f.leaves.push({ view });
     if (mode === 'duplicate') f.leaves.push({ view });
     assert.equal((await f.host.delete(f.article.path)).outcome, 'blocked', mode);
     assert.deepEqual(wrote(f), []);
   }
+});
+
+test('a stale inactive editor in native preview is not an unsaved author buffer', async () => {
+  const f = fixture();
+  f.leaves.push({
+    view: {
+      file: f.article,
+      getViewType: () => 'markdown',
+      getMode: () => 'preview',
+      editor: { getValue: () => 'stale hidden source-mode data' },
+      getViewData: () => f.article.bytes,
+    },
+  });
+  const result = await f.host.delete(f.article.path);
+  assert.equal(result.outcome, 'deleted', result.message);
 });
 
 test('extraction in progress, unload, membership loss, replaced identity and source edits all prevent trash', async () => {

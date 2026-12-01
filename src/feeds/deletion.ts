@@ -83,14 +83,13 @@ export class ArticleDeletion {
           const view = leaf.view as typeof leaf.view & {
             file?: TFile;
             getMode?: () => string;
-            editor?: { getValue(): string };
+            getViewData?: () => string;
           };
           if (view.getViewType() !== 'markdown' || view.file !== file) return;
           views++;
-          if (
-            view.getMode?.() !== 'preview' ||
-            (view.editor && view.editor.getValue() !== original)
-          )
+          // In preview the inactive source editor can legitimately retain pre-metadata
+          // bytes. The public TextFileView data accessor is the current save buffer.
+          if (view.getMode?.() !== 'preview' || view.getViewData?.() !== original)
             throw new Error('Close article editors or save their changes before using Trash.');
         });
         if (views > 1) throw new Error('Close additional article panes before using Trash.');
