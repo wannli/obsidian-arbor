@@ -127,7 +127,9 @@ export class QueueArticleBar {
     // floating strip has the same Previous → Next order as the footer.
     for (const [index, control] of [...specs.entries()].reverse()) {
       if (this.header[index]) continue;
-      const button = this.view.addAction(control.icon, control.label, () => this.invoke(index));
+      const button = this.view.addAction(control.icon, control.label, (event) => {
+        if (event.button === 0) this.invoke(index);
+      });
       this.header[index] = button;
       button.classList.add('arbor-queue-native-action');
       this.headerParent = button.parentElement ?? undefined;
@@ -153,7 +155,9 @@ export class QueueArticleBar {
       const button = controls.ownerDocument.createElement('button');
       queueButtonIcon(button, control.icon, control.label, true);
       button.disabled = control.disabled;
-      button.addEventListener('click', () => this.invoke(index));
+      button.addEventListener('click', (event) => {
+        if (event.button === 0) this.invoke(index);
+      });
       if (control.visibleLabel) {
         const label = button.ownerDocument.createElement('span');
         label.className = 'arbor-queue-action-label';

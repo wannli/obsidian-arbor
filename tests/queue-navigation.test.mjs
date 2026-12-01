@@ -527,6 +527,27 @@ test('native action refresh preserves focus and identity, while removed actions 
   f.close();
 });
 
+test('native and footer actions ignore auxiliary clicks rather than dispatching destructive work', async () => {
+  const calls = [];
+  const f = fixture({
+    async delete(path) {
+      calls.push(path);
+      return { outcome: 'blocked', message: 'Kept' };
+    },
+  });
+  await f.navigation.refresh();
+  const buttons = [
+    ...f.contentEl.querySelectorAll('.arbor-queue-native-action, .arbor-queue-footer button'),
+  ];
+  for (const button of buttons)
+    button.dispatchEvent(new f.document.defaultView.MouseEvent('click', { button: 1 }));
+  await settle();
+  assert.deepEqual(calls, []);
+  assert.deepEqual(f.log, []);
+  assert.equal(f.view.file.path, 'a');
+  f.close();
+});
+
 test('re-extraction flushes position, shares busy guards and never advances the reading queue', async () => {
   const calls = [];
   let release;
