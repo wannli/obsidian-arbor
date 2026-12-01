@@ -190,12 +190,22 @@ export class QueueNavigation {
       // Flush before any state mutation or navigation. The composition root also drains writes.
       await this.flush();
       if (!this.valid(current)) return;
+      const sourcePath = current.file.path;
+      let deleted = false;
+      const canContinue = () =>
+        this.valid(current) ||
+        (deleted &&
+          !this.stopped &&
+          this.app.workspace.activeLeaf === current.leaf &&
+          current.leaf.view.getViewType() === 'empty' &&
+          this.app.vault.getAbstractFileByPath(sourcePath) !== current.file);
       if (target === 'delete') {
         if (!this.deletePort) {
           notify('Safe article deletion is not available yet.');
           return;
         }
-        const result = await this.deletePort.delete(current.file.path);
+        const result = await this.deletePort.delete(sourcePath);
+        deleted = result.outcome === 'deleted' && result.path === sourcePath;
         if (
           result.outcome === 'blocked' ||
           (result.outcome === 'protected' &&
@@ -212,10 +222,12 @@ export class QueueNavigation {
           return;
         }
       }
-      if (!this.valid(current)) return;
+      // Native trash can legitimately replace this same active leaf with EmptyView.
+      // Never reuse a different/retargeted leaf or steal focus back from the user.
+      if (!canContinue()) return;
       // Revalidate neighbours after mutation/Sync. Never trust old path membership.
       const live = await this.queues.list(context.queue);
-      if (!this.valid(current)) return;
+      if (!canContinue()) return;
       for (const path of candidates) {
         if (!live.some((e) => e.path === path)) continue;
         const file = this.app.vault.getAbstractFileByPath(path);

@@ -128,6 +128,30 @@ function fixture(deletePort, reextract) {
   };
 }
 
+test('confirmed native deletion may replace the active article with EmptyView before advancing', async () => {
+  let f;
+  f = fixture({
+    async delete(path) {
+      f.files.delete(path);
+      f.rows.splice(
+        f.rows.findIndex((row) => row.path === path),
+        1,
+      );
+      f.leaf.view = { getViewType: () => 'empty' };
+      return { outcome: 'deleted', path };
+    },
+  });
+  const openFile = f.leaf.openFile.bind(f.leaf);
+  f.leaf.openFile = async (file) => {
+    f.leaf.view = f.view;
+    await openFile(file);
+  };
+  await f.navigation.triage('delete');
+  assert.equal(f.leaf.view, f.view);
+  assert.equal(f.view.file, f.files.get('b'));
+  f.close();
+});
+
 test('queue opening and traversal explicitly request preview before focus can preserve source mode', async () => {
   const f = fixture(),
     requests = [];
