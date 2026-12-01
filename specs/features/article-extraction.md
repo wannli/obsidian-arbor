@@ -59,6 +59,8 @@ No body fingerprint is stored: writing saved before extraction begins is not dis
 Failure preserves the existing body. Extraction failures set `failed`; offline and transport failures leave `pending`. Failed and completed notes do not automatically retry.
 Ordinary non-feed extraction still requires an eligible empty placeholder. Existing imports without the pending state and feed wikilink are not migrated.
 Set `complete` after verifying persistence, not just after Defuddle returns.
+
+Network-activity/robot challenges and recognizable browser-verification interstitials are restricted outcomes even when HTTP 200 supplies enough text for Defuddle. Synthetic fixtures reproduce the network-activity page previously saved as complete; ordinary reporting about network activity remains extractable. This does not bypass access controls, certify all challenge providers, or retroactively rewrite previously saved complete notes. Automatic eligible extraction records failure while preserving its inspected body; failed confirmed re-extraction keeps the original body/status.
 Missing status never authorizes a body replacement.
 
 ## Confirmed re-extraction

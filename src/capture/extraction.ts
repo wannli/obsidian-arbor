@@ -177,9 +177,22 @@ function rejectRestricted(extracted: DocumentFragment, pageTitle: string, title:
     throw new Error('Only the page title was found, not the article.');
   if (readable.length < 40 || (readable.match(/\p{L}/gu)?.length ?? 0) < 20)
     throw new Error('No readable article found. The page may be blocked or require JavaScript.');
+  const opening = readable.slice(0, 1000).replace(/[’‘]/gu, "'");
+  const networkChallenge =
+    /(?:unusual activity|unusual traffic) from (?:your|this) computer network/iu.test(opening) &&
+    /not a robot|javascript and cookies|browser supports javascript/iu.test(opening);
+  const browserChallenge =
+    /^(?:just a moment|security (?:check|verification)|checking your browser)[.!…\s]*$/iu.test(
+      pageTitle.trim(),
+    ) &&
+    /checking your browser|verify you are human|javascript and cookies|security verification/iu.test(
+      opening,
+    );
   if (
-    /captcha|verify (?:that )?you are human|access denied|subscribe to (?:continue|read)/i.test(
-      readable.slice(0, 1000),
+    networkChallenge ||
+    browserChallenge ||
+    /captcha|verify (?:that )?you are human|access denied|subscribe to (?:continue|read)|let us know you're not a robot/iu.test(
+      opening,
     )
   )
     throw new Error('The page appears restricted. Arbor does not bypass access controls.');

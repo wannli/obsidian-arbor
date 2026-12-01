@@ -70,6 +70,32 @@ test('rejects bad input, status, content type, title-only and restricted pages',
   );
 });
 
+test('rejects the network-activity anti-bot page instead of treating it as article text', async () => {
+  await assert.rejects(
+    extractArticle(url, async () =>
+      response(
+        "<article><h1>We've detected unusual activity from your computer network</h1>" +
+          "<p>To continue, please click the box below to let us know you're not a robot.</p>" +
+          '<h2>Why did this happen?</h2><p>Please make sure your browser supports JavaScript and cookies and that you are not blocking them from loading.</p>' +
+          '<p>For more information you can review our Terms of Service and Cookie Policy.</p></article>',
+      ),
+    ),
+    /restricted/,
+  );
+});
+
+test('ordinary reporting about unusual network activity is not an anti-bot challenge', async () => {
+  const result = await extractArticle(url, async () =>
+    response(
+      article.replace(
+        'Final distinctive paragraph.',
+        'Researchers observed unusual activity from your computer network. This report explains the findings, rather than asking readers to pass a security check.',
+      ),
+    ),
+  );
+  assert.match(result.markdown, /Researchers observed unusual activity/);
+});
+
 test('restores only a matching inert streamed boundary, not publisher scripts', async () => {
   const boundary = '<!--$?--><template id="B:0"></template><!--/$-->';
   const segment = `<div hidden id="S:0">${article}</div>`;
