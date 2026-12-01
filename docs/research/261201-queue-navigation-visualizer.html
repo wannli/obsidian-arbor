@@ -1,0 +1,2456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Arbor — Reading Queue Navigation Options Visualizer</title>
+<style>
+  :root {
+    --shell-bg: #121318;
+    --shell-surface: #1b1d25;
+    --shell-border: #2c3040;
+    --shell-text: #e6e8f0;
+    --shell-muted: #98a0b5;
+    --shell-accent: #7c6df0;
+    --shell-accent-soft: rgba(124, 109, 240, 0.16);
+    --shell-green: #3cc68a;
+    --shell-amber: #e6a64d;
+    --shell-red: #e5646e;
+    --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--shell-bg);
+    color: var(--shell-text);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.45;
+    min-height: 100vh;
+  }
+
+  /* ── Top Workbench Chrome ───────────────────────────── */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(18, 19, 24, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--shell-border);
+    padding: 10px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .topbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    justify-content: space-between;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: -0.01em;
+  }
+
+  .brand-tag {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: var(--shell-accent-soft);
+    color: #b7adff;
+    border: 1px solid rgba(124, 109, 240, 0.35);
+    font-weight: 600;
+  }
+
+  .seg {
+    display: inline-flex;
+    background: var(--shell-surface);
+    border: 1px solid var(--shell-border);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--shell-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .seg button:hover { color: var(--shell-text); background: rgba(255,255,255,0.04); }
+  .seg button.active {
+    background: var(--shell-accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .seg button.rec::after {
+    content: "★";
+    font-size: 10px;
+    opacity: 0.9;
+  }
+
+  .scenarios {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .scenarios-label {
+    font-size: 11px;
+    color: var(--shell-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-right: 2px;
+  }
+
+  .pill-btn {
+    border: 1px solid var(--shell-border);
+    background: var(--shell-surface);
+    color: var(--shell-text);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .pill-btn:hover { border-color: #4b526d; background: #232633; }
+  .pill-btn.active-toggle {
+    border-color: var(--shell-amber);
+    background: rgba(230, 166, 77, 0.16);
+    color: #ffd394;
+  }
+
+  /* ── Option Banner ─────────────────────────────────── */
+  .option-banner {
+    background: #171922;
+    border-bottom: 1px solid var(--shell-border);
+    padding: 8px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    font-size: 12px;
+  }
+
+  .option-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    max-width: 920px;
+  }
+
+  .option-summary strong { color: #fff; font-size: 13px; }
+  .option-summary span { color: var(--shell-muted); }
+
+  .state-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .state-pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #232634;
+    border: 1px solid var(--shell-border);
+    color: #cbd1e3;
+  }
+  .state-pill.ok { border-color: rgba(60, 198, 138, 0.45); color: #8be8be; }
+  .state-pill.warn { border-color: rgba(230, 166, 77, 0.5); color: #ffd089; }
+  .state-pill.bad { border-color: rgba(229, 100, 110, 0.5); color: #ff9ba3; }
+
+  /* ── Stage ─────────────────────────────────────────── */
+  .stage {
+    padding: 18px 16px 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .stage.all-mode {
+    align-items: stretch;
+  }
+
+  .device-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+    max-width: 1560px;
+    width: 100%;
+    margin: 0 auto;
+  }
+  @media (max-width: 1120px) {
+    .device-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .device-grid.single {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+  }
+
+  .device-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .device-header {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    max-width: 1160px;
+    color: var(--shell-muted);
+    font-size: 12px;
+  }
+
+  .device-header-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--shell-text);
+    font-weight: 600;
+  }
+
+  .device-header-meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--shell-muted);
+  }
+
+  /* ── Physical Device Bezels ────────────────────────── */
+  .bezel {
+    border-radius: 16px;
+    background: #090a0e;
+    border: 2px solid #2e3345;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .bezel.desktop {
+    width: min(1140px, 96vw);
+    height: 680px;
+    border-radius: 12px;
+  }
+  .bezel.ipad-landscape {
+    width: min(980px, 96vw);
+    height: 660px;
+    border-radius: 22px;
+    border-width: 8px;
+    border-color: #1f222c;
+  }
+  .bezel.ipad-portrait {
+    width: min(680px, 95vw);
+    height: 760px;
+    border-radius: 22px;
+    border-width: 8px;
+    border-color: #1f222c;
+  }
+  .bezel.iphone {
+    width: 390px;
+    max-width: 96vw;
+    height: 740px;
+    border-radius: 38px;
+    border-width: 10px;
+    border-color: #1f222c;
+  }
+  .bezel.boox {
+    width: 520px;
+    max-width: 96vw;
+    height: 710px;
+    border-radius: 18px;
+    border-width: 12px 26px 12px 12px;
+    border-color: #d6d4ce;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    overflow: visible;
+  }
+  .bezel.boox > .obs {
+    border-radius: 6px;
+  }
+
+  /* Physical Boox hardware page-turn keys on the right bezel edge */
+  .boox-hw-keys {
+    position: absolute;
+    right: -24px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    z-index: 25;
+  }
+  .boox-hw-btn {
+    width: 20px;
+    height: 62px;
+    border-radius: 4px;
+    border: 1px solid #9e9c95;
+    background: #e5e4de;
+    color: #222;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    font-size: 9px;
+    font-weight: 700;
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    letter-spacing: 0.04em;
+  }
+  .boox-hw-btn:hover { background: #ffffff; border-color: #444; }
+  .boox-hw-btn:active { background: #cfcec8; }
+
+  /* All-devices scaled preview cards */
+  .all-mode .bezel.desktop { width: 100%; height: 540px; }
+  .all-mode .bezel.ipad-landscape,
+  .all-mode .bezel.ipad-portrait { width: 100%; height: 540px; border-width: 6px; }
+  .all-mode .bezel.iphone { width: 380px; height: 640px; border-width: 8px; }
+  .all-mode .bezel.boox { width: 460px; height: 640px; border-width: 10px 24px 10px 10px; }
+  .all-mode .sidedock { width: 240px; }
+
+  /* ── Obsidian Host Themes inside Bezels ────────────── */
+  .obs {
+    --ob-bg: #ffffff;
+    --ob-bg-sec: #f6f6f7;
+    --ob-bg-ter: #ededf0;
+    --ob-border: #e1e2e8;
+    --ob-text: #222226;
+    --ob-muted: #666875;
+    --ob-faint: #9295a3;
+    --ob-accent: #705df2;
+    --ob-accent-bg: rgba(112, 93, 242, 0.12);
+    --ob-hover: rgba(0, 0, 0, 0.05);
+    --ob-hl: rgba(255, 208, 0, 0.28);
+    --ob-danger: #c7353d;
+    --ob-ok: #1f7a4c;
+    --ob-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--ob-bg);
+    color: var(--ob-text);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .obs.dark {
+    --ob-bg: #1e1e1e;
+    --ob-bg-sec: #262626;
+    --ob-bg-ter: #2f2f2f;
+    --ob-border: #363636;
+    --ob-text: #dcddde;
+    --ob-muted: #999ba3;
+    --ob-faint: #6c6f78;
+    --ob-accent: #8a78f7;
+    --ob-accent-bg: rgba(138, 120, 247, 0.18);
+    --ob-hover: rgba(255, 255, 255, 0.06);
+    --ob-hl: rgba(255, 208, 0, 0.22);
+    --ob-danger: #ef6d74;
+    --ob-ok: #46c484;
+    --ob-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  }
+
+  /* Boox E-Ink theme: strict monochrome, crisp borders, zero shadows/transitions */
+  .obs.eink {
+    --ob-bg: #f4f3ef;
+    --ob-bg-sec: #eae9e4;
+    --ob-bg-ter: #dfded8;
+    --ob-border: #222222;
+    --ob-text: #000000;
+    --ob-muted: #333333;
+    --ob-faint: #555555;
+    --ob-accent: #000000;
+    --ob-accent-bg: #dcdbd5;
+    --ob-hover: #dfded8;
+    --ob-hl: #d4d3cc;
+    --ob-danger: #000000;
+    --ob-ok: #000000;
+    --ob-shadow: none;
+  }
+  .obs.eink * {
+    transition: none !important;
+    box-shadow: none !important;
+  }
+
+  /* ── Window / Status Bars ──────────────────────────── */
+  .win-bar {
+    height: 30px;
+    background: var(--ob-bg-sec);
+    border-bottom: 1px solid var(--ob-border);
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    gap: 8px;
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    color: var(--ob-muted);
+  }
+
+  .traffic { display: flex; gap: 5px; }
+  .traffic i { width: 9px; height: 9px; border-radius: 50%; background: var(--ob-border); display: block; }
+
+  .mobile-status {
+    height: 24px;
+    background: var(--ob-bg-sec);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ob-muted);
+    flex: 0 0 auto;
+  }
+
+  /* ── Workspace Layout ──────────────────────────────── */
+  .ws-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .ribbon {
+    width: 38px;
+    background: var(--ob-bg-sec);
+    border-right: 1px solid var(--ob-border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 0;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+
+  .icon-btn {
+    border: 0;
+    background: transparent;
+    color: var(--ob-muted);
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 14px;
+    padding: 0;
+  }
+  .icon-btn:hover { background: var(--ob-hover); color: var(--ob-text); }
+  .icon-btn.active { background: var(--ob-accent-bg); color: var(--ob-accent); }
+
+  .touch .icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  /* Sidedock (Desktop & iPad Landscape) */
+  .sidedock {
+    width: 300px;
+    max-width: 42%;
+    background: var(--ob-bg-sec);
+    border-right: 1px solid var(--ob-border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+  .obs.narrow-dock .sidedock { width: 250px; }
+
+  /* Mobile Drawer (iPhone / iPad Portrait / Boox) */
+  .drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    z-index: 20;
+    display: flex;
+  }
+  .obs.eink .drawer-backdrop { background: rgba(0, 0, 0, 0.18); }
+
+  .drawer-panel {
+    width: 86%;
+    max-width: 340px;
+    height: 100%;
+    background: var(--ob-bg-sec);
+    border-right: 1.5px solid var(--ob-border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    box-shadow: var(--ob-shadow);
+  }
+
+  .drawer-scrim { flex: 1; }
+
+  /* ── Queue View ────────────────────────────────────── */
+  .qview {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    outline: none;
+  }
+  .qview.focused-pane {
+    box-shadow: inset 0 0 0 2px var(--ob-accent);
+  }
+
+  .qview-head {
+    padding: 8px 10px 6px;
+    border-bottom: 1px solid var(--ob-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+
+  .qview-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ob-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .qtabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 3px;
+    background: var(--ob-bg-ter);
+    padding: 2px;
+    border-radius: 7px;
+  }
+  .obs.eink .qtabs {
+    border: 1px solid var(--ob-border);
+    background: var(--ob-bg);
+  }
+
+  .qtab {
+    border: 0;
+    background: transparent;
+    color: var(--ob-muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 5px 2px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.15;
+  }
+  .touch .qtab { padding: 7px 2px; font-size: 11.5px; }
+  .qtab .cnt { font-size: 10px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+  .qtab.active {
+    background: var(--ob-bg);
+    color: var(--ob-text);
+    font-weight: 700;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+  .obs.eink .qtab.active {
+    background: #000;
+    color: #fff;
+  }
+
+  .qsort-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--ob-faint);
+  }
+
+  .qlist {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .qrow {
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 7px 8px;
+    background: var(--ob-bg);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .obs.eink .qrow { border-color: #bbb9b0; }
+  .qrow:hover { border-color: var(--ob-border); }
+  .qrow.is-open {
+    background: var(--ob-accent-bg);
+    border-color: var(--ob-accent);
+  }
+  .qrow.is-cursor {
+    outline: 2px solid var(--ob-accent);
+    outline-offset: -2px;
+  }
+  .obs.eink .qrow.is-open {
+    border: 2px solid #000;
+    background: #e2e1da;
+  }
+
+  .qrow-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .qrow-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ob-text);
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .qrow-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 10.5px;
+    color: var(--ob-muted);
+  }
+
+  .cue {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 600;
+    background: var(--ob-bg-ter);
+    color: var(--ob-muted);
+  }
+  .obs.eink .cue { border: 1px solid #000; background: #fff; color: #000; }
+  .cue.dogear { background: var(--ob-accent-bg); color: var(--ob-accent); }
+  .cue.failed { color: var(--ob-danger); }
+  .cue.clipped { color: var(--ob-ok); }
+
+  .qrow-actions {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .mini-btn {
+    border: 1px solid var(--ob-border);
+    background: var(--ob-bg-sec);
+    color: var(--ob-text);
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 3px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .touch .mini-btn {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+  .obs.eink .mini-btn {
+    min-height: 40px;
+    padding: 6px 10px;
+    border: 1.5px solid #000;
+    background: #fff;
+    color: #000;
+    font-weight: 600;
+  }
+  .mini-btn:hover { background: var(--ob-hover); }
+  .mini-btn.primary {
+    border-color: var(--ob-accent);
+    background: var(--ob-accent-bg);
+    color: var(--ob-accent);
+    font-weight: 600;
+  }
+  .obs.eink .mini-btn.primary { background: #000; color: #fff; border-color: #000; }
+  .mini-btn.danger { color: var(--ob-danger); }
+
+  .qempty {
+    padding: 24px 12px;
+    text-align: center;
+    color: var(--ob-muted);
+    font-size: 12px;
+  }
+
+  /* ── Main Reading Leaf (MarkdownView) ──────────────── */
+  .main-pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--ob-bg);
+    position: relative;
+  }
+  .main-pane.focused-pane {
+    box-shadow: inset 0 0 0 2px var(--ob-accent);
+  }
+
+  .view-header {
+    height: 38px;
+    border-bottom: 1px solid var(--ob-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    gap: 8px;
+    flex: 0 0 auto;
+    background: var(--ob-bg);
+  }
+  .touch .view-header { height: 46px; padding: 0 8px; }
+
+  .vh-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .vh-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .vh-badge {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--ob-bg-ter);
+    color: var(--ob-muted);
+    flex: 0 0 auto;
+  }
+  .obs.eink .vh-badge { border: 1px solid #000; background: #fff; color: #000; }
+
+  .vh-actions {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex: 0 0 auto;
+    position: relative;
+  }
+
+  /* Native-style bail-out dropdown menu */
+  .bailout-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    width: 205px;
+    background: var(--ob-bg);
+    border: 1px solid var(--ob-border);
+    border-radius: 9px;
+    box-shadow: var(--ob-shadow);
+    padding: 4px;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .obs.eink .bailout-menu { border: 2px solid #000; }
+
+  .bailout-item {
+    border: 0;
+    background: transparent;
+    color: var(--ob-text);
+    font: inherit;
+    font-size: 12.5px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .touch .bailout-item { min-height: 42px; font-size: 13px; }
+  .bailout-item:hover { background: var(--ob-hover); }
+  .bailout-item.danger { color: var(--ob-danger); }
+  .bailout-sep { height: 1px; background: var(--ob-border); margin: 3px 4px; }
+
+  /* ── Article Scroll Surface ────────────────────────── */
+  .article-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 26px 28px;
+    position: relative;
+  }
+  .touch .article-scroll {
+    padding: 16px 18px 28px;
+  }
+
+  .article-inner {
+    max-width: 640px;
+    margin: 0 auto;
+  }
+
+  .article-meta {
+    font-size: 11.5px;
+    color: var(--ob-muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--ob-border);
+  }
+
+  .article-h1 {
+    font-size: 21px;
+    line-height: 1.25;
+    margin: 0 0 12px;
+    letter-spacing: -0.015em;
+  }
+  .touch .article-h1 { font-size: 19px; }
+
+  .article-body p {
+    font-family: var(--font-serif);
+    font-size: 15px;
+    line-height: 1.68;
+    margin: 0 0 14px;
+    color: var(--ob-text);
+  }
+  .obs.eink .article-body p { font-size: 15.5px; line-height: 1.72; }
+
+  .arbor-clipped {
+    background: var(--ob-hl);
+    text-decoration: underline;
+    text-decoration-color: var(--ob-accent);
+    text-underline-offset: 2px;
+    padding: 0 2px;
+    border-radius: 2px;
+  }
+  .arbor-pill {
+    display: inline-block;
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    padding: 0 6px;
+    margin-left: 4px;
+    border-radius: 999px;
+    background: var(--ob-bg-ter);
+    color: var(--ob-muted);
+    vertical-align: middle;
+  }
+  .obs.eink .arbor-pill { border: 1px solid #000; background: #fff; color: #000; }
+
+  /* Option 4 warning strip inside custom triage preview */
+  .opt4-caveat {
+    margin: 0 0 12px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: rgba(230, 166, 77, 0.14);
+    border: 1px solid rgba(230, 166, 77, 0.45);
+    color: var(--ob-text);
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .obs.eink .opt4-caveat { background: #eae9e4; border: 1.5px dashed #000; }
+
+  /* ── Quiet End-of-Article Footer Bar ───────────────── */
+  .arbor-queue-footer {
+    margin-top: 28px;
+    padding: 14px;
+    border-radius: 11px;
+    border: 1px solid var(--ob-border);
+    background: var(--ob-bg-sec);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .obs.eink .arbor-queue-footer {
+    border: 2px solid #000;
+    background: #fff;
+  }
+
+  .footer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--ob-muted);
+  }
+
+  .footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .fbtn {
+    border: 1px solid var(--ob-border);
+    background: var(--ob-bg);
+    color: var(--ob-text);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 8px 13px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .touch .fbtn { min-height: 44px; font-size: 13.5px; }
+  .obs.eink .fbtn {
+    min-height: 46px;
+    border: 1.5px solid #000;
+    background: #fff;
+    color: #000;
+  }
+  .fbtn:hover { background: var(--ob-hover); }
+  .fbtn.primary {
+    background: var(--ob-accent);
+    border-color: var(--ob-accent);
+    color: #fff;
+  }
+  .obs.eink .fbtn.primary { background: #000; color: #fff; border-color: #000; }
+  .fbtn.danger { color: var(--ob-danger); }
+
+  .footer-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ob-border);
+    font-size: 11.5px;
+  }
+
+  .fnav-btn {
+    border: 0;
+    background: transparent;
+    color: var(--ob-muted);
+    font: inherit;
+    padding: 5px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .touch .fnav-btn { min-height: 38px; padding: 6px 10px; }
+  .fnav-btn:hover:not(:disabled) { background: var(--ob-hover); color: var(--ob-text); }
+  .fnav-btn:disabled { opacity: 0.35; cursor: default; }
+
+  .footer-absent {
+    margin-top: 26px;
+    padding: 12px 14px;
+    border-radius: 9px;
+    border: 1px dashed var(--ob-border);
+    color: var(--ob-muted);
+    font-size: 11.5px;
+    text-align: center;
+  }
+
+  .svg-ico {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    display: block;
+    flex: 0 0 auto;
+  }
+
+  .mobile-bottom-bar {
+    height: 46px;
+    background: var(--ob-bg-sec);
+    border-top: 1px solid var(--ob-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 12px;
+    flex: 0 0 auto;
+    color: var(--ob-muted);
+    font-size: 11px;
+  }
+
+  /* ── Notice Toast inside Obsidian ──────────────────── */
+  .ob-notice {
+    position: absolute;
+    top: 46px;
+    right: 12px;
+    z-index: 40;
+    max-width: 290px;
+    background: #232634;
+    color: #fff;
+    padding: 8px 11px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    line-height: 1.35;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+    border-left: 3px solid var(--shell-accent);
+  }
+  .obs.eink .ob-notice {
+    background: #000;
+    color: #fff;
+    border: 2px solid #000;
+    border-left: 5px solid #fff;
+  }
+
+  /* ── Empty / End-of-Queue State ────────────────────── */
+  .end-card {
+    margin: 48px auto;
+    max-width: 380px;
+    padding: 20px;
+    border-radius: 12px;
+    border: 1px solid var(--ob-border);
+    background: var(--ob-bg-sec);
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .obs.eink .end-card { border: 2px solid #000; background: #fff; }
+
+  /* ── Bottom Event Log & Vim Help ───────────────────── */
+  .bottom-strip {
+    width: min(1140px, 96vw);
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 820px) {
+    .bottom-strip { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--shell-surface);
+    border: 1px solid var(--shell-border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .panel h3 {
+    margin: 0 0 6px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--shell-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .log-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 110px;
+    overflow-y: auto;
+  }
+  .log-list li { color: #cbd1e3; }
+  .log-list li:first-child { color: #fff; }
+
+  .kbd-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 10px;
+    font-size: 11.5px;
+    color: var(--shell-muted);
+  }
+  kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #272b3b;
+    border: 1px solid #3c425a;
+    color: #e9ecf5;
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-row">
+    <div class="brand">
+      <span>Arbor Queue Navigation</span>
+      <span class="brand-tag">Interactive Visualizer</span>
+    </div>
+
+    <div class="seg" id="option-seg" role="tablist" aria-label="Architecture options"></div>
+
+    <div class="seg" id="device-seg" role="tablist" aria-label="Device viewports"></div>
+
+    <div class="seg" id="theme-seg">
+      <button type="button" data-theme="light" class="active">Light</button>
+      <button type="button" data-theme="dark">Dark</button>
+    </div>
+  </div>
+
+  <div class="topbar-row">
+    <div class="scenarios">
+      <span class="scenarios-label">Test scenarios:</span>
+      <button type="button" class="pill-btn" id="sc-queue-open">Open from Inbox</button>
+      <button type="button" class="pill-btn" id="sc-dogear">Return to Dog-Ear (Later)</button>
+      <button type="button" class="pill-btn" id="sc-sync">+ Simulate Feed Refresh (Stream)</button>
+      <button type="button" class="pill-btn" id="sc-unconfirmed">Unconfirmed Write: OFF</button>
+      <button type="button" class="pill-btn" id="sc-ipad-orient" style="display:none">iPad: Landscape</button>
+      <button type="button" class="pill-btn" id="sc-reset">Reset Data</button>
+    </div>
+  </div>
+</div>
+
+<div class="option-banner" id="option-banner"></div>
+
+<main class="stage" id="stage"></main>
+
+<script>
+// ──────────────────────────────────────────────────────────────
+// Pure Queue Navigation Model (portable design logic)
+// ──────────────────────────────────────────────────────────────
+
+const QUEUES = ['stream', 'inbox', 'later', 'done'];
+const LABELS = { stream: 'Stream', inbox: 'Inbox', later: 'Later', done: 'Done' };
+
+const OPTIONS = {
+  '1': {
+    id: '1',
+    short: 'Opt 1 · Session',
+    name: 'Option 1 — Session-Backed Sidedock + Quiet Footer',
+    summary: 'Opening from QueueView creates a pinned snapshot session. Articles opened directly (e.g. Return to Dog-Ear) stay unqueued with no footer.',
+    recommended: false,
+  },
+  '2': {
+    id: '2',
+    short: 'Opt 2 · Stateless',
+    name: 'Option 2 — Stateless Canonical Navigator + Quiet Footer',
+    summary: 'Zero session state. Any queued article resolves Next/Prev from live canonical order — works on Dog-Ear, but feed refresh / Sync can shift ordering mid-flow.',
+    recommended: false,
+  },
+  '3': {
+    id: '3',
+    short: 'Opt 3 · Hybrid',
+    name: 'Option 3 — Hybrid Session + Stateless Fallback (Recommended)',
+    summary: 'Pinned snapshot when browsing from QueueView (immune to feed/Sync drift) + seamless stateless fallback on Return to Dog-Ear or direct open.',
+    recommended: true,
+  },
+  '4': {
+    id: '4',
+    short: 'Opt 4 · Split View',
+    name: 'Option 4 — Split Master-Detail Triage View + Native Later',
+    summary: 'Stream/Inbox live in one custom split ItemView (list + MarkdownRenderer preview); Later opens native MarkdownView. Fast desktop triage, but duplicates reading and loses native parity in triage.',
+    recommended: false,
+  },
+};
+
+const DEVICES = [
+  { id: 'all', label: 'All 4 Devices' },
+  { id: 'desktop', label: 'Desktop' },
+  { id: 'ipad', label: 'iPad' },
+  { id: 'iphone', label: 'iPhone' },
+  { id: 'boox', label: 'Android Boox' },
+];
+
+function initialArticles() {
+  return [
+    {
+      path: 'Articles/261201 Local-First Sync on E-Ink.md',
+      title: 'Local-First Sync Patterns on E-Ink Tablets',
+      reading: 'stream',
+      published: '2026-12-01T08:15',
+      feed: 'Ink & Switch',
+      bookmark: '',
+      dog_ear: false,
+      extraction: 'complete',
+      clippings: 0,
+      paragraphs: [
+        'Reading software designed for 120Hz glass displays makes quiet assumptions about animation, hover states, and continuous scrolling that collapse on electrophoretic panels.',
+        'On an e-ink screen, discrete vertical screenfuls with generous overlap eliminate ghosting. Every control needs crisp monochrome contrast and predictable tap placement rather than swipe-to-reveal drawers.',
+        'Separating triage from deep reading lets a reader skim incoming feeds in seconds without leaving the keyboard or fighting floating toolbars.'
+      ],
+    },
+    {
+      path: 'Articles/261130 Why File-First Tools Outlast Services.md',
+      title: 'Why File-First Reading Tools Outlast Hosted Services',
+      reading: 'stream',
+      published: '2026-11-30T19:40',
+      feed: 'Steph Ango',
+      bookmark: '',
+      dog_ear: false,
+      extraction: 'complete',
+      clippings: 1,
+      paragraphs: [
+        'Plain Markdown files with explicit YAML properties invert the usual power relationship between a reader and their library. Moving a note between queues changes a single property, never its folder or identity.',
+        'Because this note already has a saved clipping, deleting it through the safe-delete seam must not silently trash it — it retains the source in Done instead.',
+        'Try hitting Delete on this article to observe how Arbor protects clipped sources rather than calling naive vault.trash().'
+      ],
+    },
+    {
+      path: 'Articles/261129 Notes on Quiet Typography.md',
+      title: 'Notes on Quiet Typography for Longform Reading',
+      reading: 'stream',
+      published: '2026-11-29T11:00',
+      feed: 'Craig Mod',
+      bookmark: '',
+      dog_ear: false,
+      extraction: 'failed',
+      clippings: 0,
+      paragraphs: [
+        'Feed summary retained: Extraction failed on publisher paywall, so the RSS summary remains readable while extraction stays marked as failed.',
+        'Quiet chrome means letting the text breathe until the reader reaches a natural decision point — the end of the article — while keeping one subtle bail-out affordance in the header for long pieces.'
+      ],
+    },
+    {
+      path: 'Articles/261201 Designing Deep Modules in TypeScript.md',
+      title: 'Designing Deep Modules Around Host Seams',
+      reading: 'inbox',
+      published: '2026-12-01T09:10',
+      feed: 'Manual capture',
+      bookmark: '',
+      dog_ear: false,
+      extraction: 'complete',
+      clippings: 0,
+      paragraphs: [
+        'When a plugin separates state transitions from rendering, neither module owns the whole user journey on its own. A thin coordinator wires position flushing, state writes, and file opening without leaking host internals.',
+        'In Inbox, manually captured URLs arrive newest-first. Moving this piece to Later or Done immediately advances you to the next Inbox item once Fileclass confirms the write.',
+        'Scroll all the way down (or click the Page Down button) to reach the quiet end-of-article footer bar.'
+      ],
+    },
+    {
+      path: 'Articles/261130 Keyboard Ergonomics in Hybrid Apps.md',
+      title: 'Vim Bindings That Never Steal Focus From Writing',
+      reading: 'inbox',
+      published: '2026-11-30T15:20',
+      feed: 'Manual capture',
+      bookmark: 'When a single-key shortcut fires inside a modal',
+      dog_ear: false,
+      extraction: 'complete',
+      clippings: 0,
+      paragraphs: [
+        'When a single-key shortcut fires inside a modal, an active text selection, or a held key repeat, trust evaporates immediately.',
+        'Scoping list bindings via Obsidian ItemView.scope and gating preview bindings strictly to non-editing preview mode keeps j/k/l/d/x fast on desktop while preserving native CodeMirror Vim mode.',
+        'Notice this article shows an "Opened" cue in the queue list derived from its existing YAML bookmark — no extra read flag needed.'
+      ],
+    },
+    {
+      path: 'Articles/261128 Slow Software and Deliberate Queues.md',
+      title: 'Slow Software and Deliberate Reading Queues',
+      reading: 'inbox',
+      published: '2026-11-28T10:05',
+      feed: 'Manual capture',
+      bookmark: '',
+      dog_ear: false,
+      extraction: 'complete',
+      clippings: 0,
+      paragraphs: [
+        'An inbox is a staging dock, not a museum. Triaging rapidly into Later or Done keeps the reading list honest and calm.',
+        'Notice how moving the last article in a queue leaves you in a calm end-of-queue card rather than abruptly closing your pane or dumping you into an unrelated note.'
+      ],
+    },
+    {
+      path: 'Articles/261127 The Craft of Margin Notes.md',
+      title: 'The Craft of Margin Notes and Independent Clippings',
+      reading: 'later',
+      published: '2026-11-27T17:30',
+      feed: 'Manual capture',
+      bookmark: 'Independent clippings turn passive highlights into',
+      dog_ear: true,
+      extraction: 'complete',
+      clippings: 1,
+      paragraphs: [
+        'Later is the zen reading list: you already chose these pieces deliberately during triage, so the only primary decision at the end is Done → next.',
+        'Independent clippings turn passive highlights into durable notes with source provenance, derived inline pills, and ordinary Markdown editing — which is why staying inside native MarkdownView matters so much.',
+        'Try clicking "Return to Dog-Ear (Later)" in the top bar while flipping between Option 1, Option 2, and Option 3 to see how each handles direct entry.'
+      ],
+    },
+    {
+      path: 'Articles/261125 Field Notes on Paperlike Reading.md',
+      title: 'Field Notes on Paperlike Digital Reading',
+      reading: 'later',
+      published: '2026-11-25T14:00',
+      feed: 'Craig Mod',
+      bookmark: '',
+      dog_ear: false,
+      extraction: 'complete',
+      clippings: 0,
+      paragraphs: [
+        'When reading a Later article on iPhone or Boox, finishing the last paragraph brings the Done → button directly under your thumb, above the mobile toolbar clearance.',
+        'One tap marks Done, verifies Fileclass readback, flushes position, and opens the next Later piece cleanly.'
+      ],
+    },
+    {
+      path: 'Articles/261120 Attention Budgets for Feed Readers.md',
+      title: 'Attention Budgets for Personal Feed Readers',
+      reading: 'done',
+      published: '2026-11-20T09:00',
+      feed: 'Stratechery',
+      bookmark: 'Done does not certify that every word was read',
+      dog_ear: false,
+      extraction: 'complete',
+      clippings: 0,
+      paragraphs: [
+        'Done does not certify that every word was read — it simply means the article is no longer active in the reading flow.',
+        'You can still revisit Done articles anytime and move one back to Later without relocating its file.'
+      ],
+    },
+  ];
+}
+
+function sortArticlesNewestFirst(list) {
+  return [...list].sort((a, b) => {
+    const da = Date.parse(a.published || '') || 0;
+    const db = Date.parse(b.published || '') || 0;
+    return db - da || a.title.localeCompare(b.title) || a.path.localeCompare(b.path);
+  });
+}
+
+// ──────────────────────────────────────────────────────────────
+// Application State
+// ──────────────────────────────────────────────────────────────
+
+const params = new URLSearchParams(location.search);
+const state = {
+  option: OPTIONS[params.get('option')] ? params.get('option') : '3',
+  device: DEVICES.some((d) => d.id === params.get('device')) ? params.get('device') : 'all',
+  theme: params.get('theme') === 'dark' ? 'dark' : 'light',
+  ipadOrientation: 'landscape',
+  articles: initialArticles(),
+  selectedQueue: 'inbox',
+  cursorIndex: 0,
+  activePath: 'Articles/261201 Designing Deep Modules in TypeScript.md',
+  // Explicit QueueSession (used by Option 1 & Option 3)
+  session: {
+    queue: 'inbox',
+    paths: [
+      'Articles/261201 Designing Deep Modules in TypeScript.md',
+      'Articles/261130 Keyboard Ergonomics in Hybrid Apps.md',
+      'Articles/261128 Slow Software and Deliberate Queues.md',
+    ],
+  },
+  // Focus tracking for Desktop Vim bindings ('queue' | 'article')
+  focusPane: 'article',
+  pendingG: false,
+  // Mobile drawer visibility per device id
+  drawerOpen: { iphone: false, boox: false, ipad: false },
+  // Bail-out menu visibility per device id
+  bailoutOpen: {},
+  // Simulated failure flag
+  simulateUnconfirmed: false,
+  syncCounter: 0,
+  notice: '',
+  noticeTimer: null,
+  log: ['Initialized Option 3 (Hybrid) in Inbox with an active QueueSession snapshot.'],
+};
+
+function pushLog(msg) {
+  const ts = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  state.log.unshift(`[${ts}] ${msg}`);
+  if (state.log.length > 20) state.log.pop();
+}
+
+function showNotice(msg) {
+  state.notice = msg;
+  clearTimeout(state.noticeTimer);
+  state.noticeTimer = setTimeout(() => {
+    state.notice = '';
+    render();
+  }, 3200);
+}
+
+function syncUrl() {
+  const url = new URL(location.href);
+  url.searchParams.set('option', state.option);
+  url.searchParams.set('device', state.device);
+  url.searchParams.set('theme', state.theme);
+  url.searchParams.delete('pager');
+  history.replaceState(null, '', url);
+}
+
+function listQueue(queue) {
+  return sortArticlesNewestFirst(state.articles.filter((a) => a.reading === queue));
+}
+
+function findArticle(path) {
+  return state.articles.find((a) => a.path === path) || null;
+}
+
+function shortDate(iso) {
+  if (!iso) return 'Undated';
+  const d = new Date(iso);
+  return isNaN(d) ? iso.slice(0, 10) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+// Compute active navigation context for the currently open article under the chosen Option
+function getArticleNavContext() {
+  const article = findArticle(state.activePath);
+  if (!article) return null;
+
+  // Option 4: Stream/Inbox are inside the split triage ItemView, Later/Done in native MarkdownView
+  if (state.option === '4') {
+    const q = article.reading;
+    const entries = listQueue(q);
+    const idx = entries.findIndex((e) => e.path === article.path);
+    return {
+      mode: (q === 'stream' || q === 'inbox') ? 'split-triage' : 'native-stateless',
+      queue: q,
+      paths: entries.map((e) => e.path),
+      index: idx,
+      total: entries.length,
+      showFooter: true,
+    };
+  }
+
+  // Option 1: Strict session — only shows footer/nav if article is in active QueueSession
+  if (state.option === '1') {
+    if (state.session && state.session.paths.includes(article.path) && article.reading === state.session.queue) {
+      const surviving = state.session.paths.filter((p) => {
+        const a = findArticle(p);
+        return a && a.reading === state.session.queue;
+      });
+      const idx = surviving.indexOf(article.path);
+      return {
+        mode: 'session',
+        queue: state.session.queue,
+        paths: surviving,
+        index: idx,
+        total: surviving.length,
+        showFooter: true,
+      };
+    }
+    return {
+      mode: 'none',
+      queue: article.reading,
+      paths: [],
+      index: -1,
+      total: 0,
+      showFooter: false,
+    };
+  }
+
+  // Option 2: Stateless canonical live list always
+  if (state.option === '2') {
+    const entries = listQueue(article.reading);
+    const idx = entries.findIndex((e) => e.path === article.path);
+    return {
+      mode: 'stateless',
+      queue: article.reading,
+      paths: entries.map((e) => e.path),
+      index: idx,
+      total: entries.length,
+      showFooter: true,
+    };
+  }
+
+  // Option 3: Hybrid — active snapshot session if matching, else stateless canonical fallback
+  if (state.session && state.session.paths.includes(article.path) && article.reading === state.session.queue) {
+    const surviving = state.session.paths.filter((p) => {
+      const a = findArticle(p);
+      return a && a.reading === state.session.queue;
+    });
+    const idx = surviving.indexOf(article.path);
+    return {
+      mode: 'session',
+      queue: state.session.queue,
+      paths: surviving,
+      index: idx,
+      total: surviving.length,
+      showFooter: true,
+    };
+  }
+  const entries = listQueue(article.reading);
+  const idx = entries.findIndex((e) => e.path === article.path);
+  return {
+    mode: 'fallback',
+    queue: article.reading,
+    paths: entries.map((e) => e.path),
+    index: idx,
+    total: entries.length,
+    showFooter: true,
+  };
+}
+
+// ──────────────────────────────────────────────────────────────
+// Actions
+// ──────────────────────────────────────────────────────────────
+
+function setDogEar(path) {
+  for (const a of state.articles) a.dog_ear = (a.path === path);
+}
+
+function openFromQueue(path, queue, deviceId) {
+  const entries = listQueue(queue);
+  state.selectedQueue = queue;
+  state.activePath = path;
+  state.cursorIndex = Math.max(0, entries.findIndex((e) => e.path === path));
+  state.session = { queue, paths: entries.map((e) => e.path) };
+  setDogEar(path);
+  if (deviceId) state.drawerOpen[deviceId] = false;
+  state.bailoutOpen = {};
+  state.focusPane = 'article';
+  pushLog(`Opened "${findArticle(path)?.title}" from ${LABELS[queue]} → captured snapshot (${entries.length} items).`);
+  render();
+}
+
+function triggerDogEar() {
+  const dogEared = state.articles.find((a) => a.dog_ear) || listQueue('later')[0] || listQueue('inbox')[0];
+  if (!dogEared) {
+    showNotice('No dog-eared article found.');
+    return;
+  }
+  // Clear active QueueSession to simulate resuming directly on another device / after restart
+  state.session = null;
+  state.activePath = dogEared.path;
+  state.selectedQueue = dogEared.reading;
+  state.drawerOpen = { iphone: false, boox: false, ipad: false };
+  state.bailoutOpen = {};
+  state.focusPane = 'article';
+  const note = state.option === '1'
+    ? 'Option 1: no active QueueSession → footer & Next/Prev hidden.'
+    : state.option === '3'
+      ? 'Option 3: no session → stateless fallback keeps footer & Next/Prev active.'
+      : state.option === '2'
+        ? 'Option 2: stateless canonical lookup keeps footer active.'
+        : 'Option 4: jumped straight into native MarkdownView.';
+  pushLog(`Return to Dog-Ear → "${dogEared.title}" (${LABELS[dogEared.reading]}). ${note}`);
+  showNotice(`Dog-ear resumed: ${dogEared.title}`);
+  render();
+}
+
+function simulateSyncArrival() {
+  state.syncCounter += 1;
+  const n = state.syncCounter;
+  const fresh = {
+    path: `Articles/261201-sync-${n} Fresh Feed Item.md`,
+    title: `New Feed Arrival #${n}: Live Sync & Snapshot Ordering`,
+    reading: 'stream',
+    published: `2026-12-01T1${Math.min(9, n)}:00`,
+    feed: 'Fresh RSS',
+    bookmark: '',
+    dog_ear: false,
+    extraction: 'pending',
+    clippings: 0,
+    paragraphs: [
+      'This article arrived from a background Sync or Refresh Feeds while you were already mid-triage in Stream.',
+      'Under Options 1 & 3 (snapshot session), your active browsing sequence does not jump underneath you. Under Option 2 (stateless), live ordering immediately shifts indices.'
+    ],
+  };
+  state.articles.unshift(fresh);
+  state.selectedQueue = 'stream';
+  pushLog(`Feed refresh added "${fresh.title}" at top of Stream. ${state.session?.queue === 'stream' && (state.option === '1' || state.option === '3') ? 'Active Stream snapshot unchanged.' : 'Live Stream order shifted.'}`);
+  showNotice(`+1 new article in Stream (${state.option === '2' ? 'live order shifted' : 'snapshot stable'})`);
+  render();
+}
+
+function performMove(path, targetState, { fromArticle = false } = {}) {
+  const article = findArticle(path);
+  if (!article) return;
+
+  if (state.simulateUnconfirmed) {
+    const msg = `Move not confirmed (simulated Fileclass error) — stayed on "${article.title}".`;
+    pushLog(`UNCONFIRMED: ${msg}`);
+    showNotice(msg);
+    state.bailoutOpen = {};
+    render();
+    return;
+  }
+
+  const prevQueue = article.reading;
+  const shouldAdvance = fromArticle && (
+    ((prevQueue === 'stream' || prevQueue === 'inbox') && (targetState === 'later' || targetState === 'done')) ||
+    (prevQueue === 'later' && targetState === 'done')
+  );
+
+  // Capture next path BEFORE mutating
+  let nextPath = null;
+  if (shouldAdvance) {
+    const ctx = getArticleNavContext();
+    if (ctx && ctx.paths.length > 1) {
+      // Lazy-initialize session in Option 3 on fallback advance
+      if (state.option === '3' && !state.session) {
+        state.session = { queue: prevQueue, paths: [...ctx.paths] };
+      }
+      const remaining = ctx.paths.filter((p) => p !== path);
+      nextPath = remaining[Math.min(ctx.index, remaining.length - 1)] || null;
+    }
+  }
+
+  // Commit state write
+  article.reading = targetState;
+  state.bailoutOpen = {};
+
+  if (shouldAdvance) {
+    if (nextPath) {
+      state.activePath = nextPath;
+      setDogEar(nextPath);
+      pushLog(`Flushed bookmark → moved "${article.title}" to ${LABELS[targetState]} → auto-advanced to "${findArticle(nextPath)?.title}".`);
+      showNotice(`Moved to ${LABELS[targetState]} → next`);
+    } else {
+      state.activePath = null;
+      pushLog(`Flushed bookmark → moved last ${LABELS[prevQueue]} article "${article.title}" to ${LABELS[targetState]} → end of queue.`);
+      showNotice(`Moved to ${LABELS[targetState]} · ${LABELS[prevQueue]} complete`);
+    }
+  } else {
+    // List triage: keep cursor clamped on remaining rows
+    const remainingList = listQueue(state.selectedQueue);
+    state.cursorIndex = Math.min(state.cursorIndex, Math.max(0, remainingList.length - 1));
+    if (state.activePath === path && !fromArticle) {
+      // If triaged the currently open article from the list, advance preview if in Option 4 or keep open
+      if (state.option === '4' && (prevQueue === 'stream' || prevQueue === 'inbox')) {
+        state.activePath = remainingList[state.cursorIndex]?.path || null;
+      }
+    }
+    pushLog(`List triage: moved "${article.title}" from ${LABELS[prevQueue]} to ${LABELS[targetState]}.`);
+    showNotice(`Moved to ${LABELS[targetState]}`);
+  }
+  render();
+}
+
+function performSafeDelete(path, { fromArticle = false } = {}) {
+  const article = findArticle(path);
+  if (!article) return;
+
+  if (state.simulateUnconfirmed) {
+    pushLog(`BLOCKED: Safe-delete seam returned error — "${article.title}" kept intact.`);
+    showNotice('Delete blocked (simulated error) — article kept');
+    state.bailoutOpen = {};
+    render();
+    return;
+  }
+
+  // Reader F8 preservation: clipped source is protected → moves to Done instead of trashing
+  if (article.clippings > 0) {
+    pushLog(`SAFE-DELETE: "${article.title}" has ${article.clippings} clipping(s) → protected, moved to Done instead of trash.`);
+    showNotice('Protected by clipping → moved to Done instead of trash');
+    performMove(path, 'done', { fromArticle });
+    return;
+  }
+
+  const prevQueue = article.reading;
+  const ctx = fromArticle ? getArticleNavContext() : null;
+  let nextPath = null;
+  if (fromArticle && ctx && ctx.paths.length > 1) {
+    if (state.option === '3' && !state.session) {
+      state.session = { queue: prevQueue, paths: [...ctx.paths] };
+    }
+    const remaining = ctx.paths.filter((p) => p !== path);
+    nextPath = remaining[Math.min(ctx.index, remaining.length - 1)] || null;
+  }
+
+  // Record suppression (simulated) then remove
+  state.articles = state.articles.filter((a) => a.path !== path);
+  state.bailoutOpen = {};
+
+  const feedNote = article.feed !== 'Manual capture' ? ` (recorded deleted_urls on ${article.feed})` : '';
+  if (fromArticle) {
+    state.activePath = nextPath;
+    if (nextPath) setDogEar(nextPath);
+    pushLog(`SAFE-DELETE: trashed "${article.title}"${feedNote} → ${nextPath ? `advanced to "${findArticle(nextPath)?.title}"` : `end of ${LABELS[prevQueue]}`}.`);
+    showNotice(nextPath ? 'Deleted → next' : `Deleted · ${LABELS[prevQueue]} complete`);
+  } else {
+    const remainingList = listQueue(state.selectedQueue);
+    state.cursorIndex = Math.min(state.cursorIndex, Math.max(0, remainingList.length - 1));
+    if (state.activePath === path) state.activePath = remainingList[state.cursorIndex]?.path || null;
+    pushLog(`SAFE-DELETE (list): trashed "${article.title}"${feedNote}.`);
+    showNotice('Deleted via safe-delete seam');
+  }
+  render();
+}
+
+function stepArticle(delta) {
+  const ctx = getArticleNavContext();
+  if (!ctx || !ctx.showFooter || ctx.paths.length === 0) return;
+  const nextIdx = ctx.index + delta;
+  if (nextIdx < 0 || nextIdx >= ctx.paths.length) {
+    showNotice(delta > 0 ? 'At end of queue.' : 'At start of queue.');
+    return;
+  }
+  if (state.option === '3' && !state.session) {
+    state.session = { queue: ctx.queue, paths: [...ctx.paths] };
+  }
+  const targetPath = ctx.paths[nextIdx];
+  state.activePath = targetPath;
+  setDogEar(targetPath);
+  state.bailoutOpen = {};
+  pushLog(`Navigated ${delta > 0 ? 'Next' : 'Prev'} in ${LABELS[ctx.queue]} → "${findArticle(targetPath)?.title}".`);
+  render();
+}
+
+// ──────────────────────────────────────────────────────────────
+// Rendering Helpers
+// ──────────────────────────────────────────────────────────────
+
+function esc(str) {
+  return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+const ICONS = {
+  chevronUp: `<svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>`,
+  chevronDown: `<svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
+  menu: `<svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>`,
+  more: `<svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none"/></svg>`,
+  list: `<svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>`,
+  bookmark: `<svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`,
+};
+
+function renderQueueViewHtml(deviceId, { compact = false, isFocused = false } = {}) {
+  const entries = listQueue(state.selectedQueue);
+  const tabsHtml = QUEUES.map((q) => {
+    const count = state.articles.filter((a) => a.reading === q).length;
+    return `<button type="button" class="qtab ${state.selectedQueue === q ? 'active' : ''}" data-act="switch-queue" data-queue="${q}" data-dev="${deviceId}">
+      <span>${LABELS[q]}</span>
+      <span class="cnt">${count}</span>
+    </button>`;
+  }).join('');
+
+  const rowsHtml = entries.length ? entries.map((entry, idx) => {
+    const isOpen = entry.path === state.activePath;
+    const isCursor = deviceId === 'desktop' && isFocused && idx === state.cursorIndex;
+    const cues = [];
+    if (entry.dog_ear) cues.push(`<span class="cue dogear">Dog-ear</span>`);
+    if (entry.bookmark) cues.push(`<span class="cue">Opened</span>`);
+    if (entry.extraction === 'failed') cues.push(`<span class="cue failed">Extract failed</span>`);
+    if (entry.extraction === 'pending') cues.push(`<span class="cue">Pending</span>`);
+    if (entry.clippings > 0) cues.push(`<span class="cue clipped">${entry.clippings} clipping</span>`);
+
+    let actions = '';
+    if (entry.reading === 'stream' || entry.reading === 'inbox') {
+      actions = `
+        <button type="button" class="mini-btn primary" data-act="list-move" data-path="${esc(entry.path)}" data-target="later">Later</button>
+        <button type="button" class="mini-btn" data-act="list-move" data-path="${esc(entry.path)}" data-target="done">Done</button>
+        <button type="button" class="mini-btn danger" data-act="list-delete" data-path="${esc(entry.path)}">Delete</button>
+      `;
+    } else if (entry.reading === 'later') {
+      actions = `
+        <button type="button" class="mini-btn primary" data-act="list-move" data-path="${esc(entry.path)}" data-target="done">Done</button>
+        <button type="button" class="mini-btn danger" data-act="list-delete" data-path="${esc(entry.path)}">Delete</button>
+      `;
+    } else {
+      actions = `
+        <button type="button" class="mini-btn" data-act="list-move" data-path="${esc(entry.path)}" data-target="later">Back to Later</button>
+      `;
+    }
+
+    return `<div class="qrow ${isOpen ? 'is-open' : ''} ${isCursor ? 'is-cursor' : ''}" data-act="open-row" data-path="${esc(entry.path)}" data-queue="${entry.reading}" data-dev="${deviceId}">
+      <div class="qrow-top">
+        <div class="qrow-title">${esc(entry.title)}</div>
+      </div>
+      <div class="qrow-meta">
+        <span>${esc(entry.feed)} · ${shortDate(entry.published)}</span>
+        ${cues.join('')}
+      </div>
+      <div class="qrow-actions">${actions}</div>
+    </div>`;
+  }).join('') : `<div class="qempty">No articles in ${LABELS[state.selectedQueue]}.</div>`;
+
+  const sortLabel = (state.selectedQueue === 'stream' || state.selectedQueue === 'inbox')
+    ? 'Sorted: Newest first'
+    : 'Sorted: Newest first';
+
+  return `<div class="qview ${isFocused ? 'focused-pane' : ''}" data-focus="queue">
+    <div class="qview-head">
+      <div class="qview-titlebar">
+        <span>Reading queues</span>
+        <span>${state.option === '4' && (state.selectedQueue === 'stream' || state.selectedQueue === 'inbox') ? 'Split ItemView' : 'QueueView'}</span>
+      </div>
+      <div class="qtabs">${tabsHtml}</div>
+      <div class="qsort-note">
+        <span>${sortLabel}</span>
+        <span>${entries.length} ${entries.length === 1 ? 'article' : 'articles'}</span>
+      </div>
+    </div>
+    <div class="qlist">${rowsHtml}</div>
+  </div>`;
+}
+
+function renderArticlePaneHtml(deviceId, { isTouch = false, showDrawerBtn = false, isFocused = false } = {}) {
+  const article = findArticle(state.activePath);
+  const ctx = getArticleNavContext();
+  const bailoutOpen = !!state.bailoutOpen[deviceId];
+
+  if (!article) {
+    return `<div class="main-pane ${isFocused ? 'focused-pane' : ''}" data-focus="article">
+      <div class="view-header">
+        <div class="vh-left">
+          ${showDrawerBtn ? `<button type="button" class="icon-btn" data-act="toggle-drawer" data-dev="${deviceId}" title="Open queue drawer">${ICONS.menu}</button>` : ''}
+          <span class="vh-title">Queue complete</span>
+        </div>
+      </div>
+      <div class="article-scroll" data-scroll="${deviceId}">
+        <div class="end-card">
+          <strong>${LABELS[state.selectedQueue]} is clear</strong>
+          <span style="color:var(--ob-muted);font-size:12px;">You reached the end of this queue. Choose your next move explicitly:</span>
+          <div class="footer-actions">
+            <button type="button" class="fbtn primary" data-act="jump-queue" data-queue="later" data-dev="${deviceId}">Open Later (${listQueue('later').length})</button>
+            <button type="button" class="fbtn" data-act="jump-queue" data-queue="stream" data-dev="${deviceId}">Open Stream (${listQueue('stream').length})</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  const isSplitTriage = ctx?.mode === 'split-triage';
+  const bailoutMenuHtml = bailoutOpen ? `<div class="bailout-menu">
+    ${(article.reading === 'stream' || article.reading === 'inbox') ? `<button type="button" class="bailout-item" data-act="art-move" data-target="later"><span>Later &amp; next</span><span>l</span></button>` : ''}
+    ${article.reading !== 'done' ? `<button type="button" class="bailout-item" data-act="art-move" data-target="done"><span>Done &amp; next</span><span>d</span></button>` : `<button type="button" class="bailout-item" data-act="art-move" data-target="later"><span>Move to Later</span><span>l</span></button>`}
+    <button type="button" class="bailout-item danger" data-act="art-delete"><span>Delete &amp; next</span><span>x</span></button>
+    <div class="bailout-sep"></div>
+    <button type="button" class="bailout-item" data-act="step" data-delta="-1"><span>Previous article</span><span>K</span></button>
+    <button type="button" class="bailout-item" data-act="step" data-delta="1"><span>Next article</span><span>J</span></button>
+    <button type="button" class="bailout-item" data-act="reveal-queue" data-dev="${deviceId}"><span>Open queue</span><span>q</span></button>
+  </div>` : '';
+
+  const bodyHtml = article.paragraphs.map((p, i) => {
+    if (i === 1 && article.clippings > 0 && !isSplitTriage) {
+      return `<p><span class="arbor-clipped">${esc(p)}</span><span class="arbor-pill">clipping</span></p>`;
+    }
+    return `<p>${esc(p)}</p>`;
+  }).join('');
+
+  let footerHtml = '';
+  if (ctx?.showFooter) {
+    const posText = ctx.index >= 0 ? `${LABELS[ctx.queue]} · ${ctx.index + 1} / ${ctx.total}` : LABELS[ctx.queue];
+    const modeTag = ctx.mode === 'session' ? 'Snapshot session'
+      : ctx.mode === 'fallback' ? 'Stateless fallback'
+      : ctx.mode === 'stateless' ? 'Live canonical'
+      : 'Split ItemView';
+
+    let btns = '';
+    if (article.reading === 'stream' || article.reading === 'inbox') {
+      btns = `
+        <button type="button" class="fbtn primary" data-act="art-move" data-target="later">Later →</button>
+        <button type="button" class="fbtn" data-act="art-move" data-target="done">Done →</button>
+        <button type="button" class="fbtn danger" data-act="art-delete">Delete</button>
+      `;
+    } else if (article.reading === 'later') {
+      btns = `
+        <button type="button" class="fbtn primary" data-act="art-move" data-target="done">Done →</button>
+        <button type="button" class="fbtn danger" data-act="art-delete">Delete</button>
+      `;
+    } else {
+      btns = `
+        <button type="button" class="fbtn" data-act="art-move" data-target="later">Move to Later</button>
+        <button type="button" class="fbtn" data-act="reveal-queue" data-dev="${deviceId}">Back to Queue</button>
+      `;
+    }
+
+    footerHtml = `<section class="arbor-queue-footer" aria-label="Queue triage and navigation">
+      <div class="footer-head">
+        <strong>${posText}</strong>
+        <span>${modeTag}</span>
+      </div>
+      <div class="footer-actions">${btns}</div>
+      <div class="footer-nav">
+        <button type="button" class="fnav-btn" data-act="step" data-delta="-1" ${ctx.index <= 0 ? 'disabled' : ''}>← Prev</button>
+        <button type="button" class="fnav-btn" data-act="reveal-queue" data-dev="${deviceId}">Open ${LABELS[ctx.queue]}</button>
+        <button type="button" class="fnav-btn" data-act="step" data-delta="1" ${ctx.index < 0 || ctx.index >= ctx.total - 1 ? 'disabled' : ''}>Next →</button>
+      </div>
+    </section>`;
+  } else {
+    footerHtml = `<div class="footer-absent">
+      <strong>No queue footer (Option 1 strict session)</strong><br />
+      Opened outside QueueView (e.g. Return to Dog-Ear). Open the queue to re-establish a browsing session.
+    </div>`;
+  }
+
+  return `<div class="main-pane ${isFocused ? 'focused-pane' : ''}" data-focus="article">
+    <div class="view-header">
+      <div class="vh-left">
+        ${showDrawerBtn ? `<button type="button" class="icon-btn" data-act="toggle-drawer" data-dev="${deviceId}" title="Open queue drawer">${ICONS.menu}</button>` : ''}
+        <span class="vh-title">${esc(article.title)}</span>
+        <span class="vh-badge">${LABELS[article.reading]}</span>
+      </div>
+      <div class="vh-actions">
+        ${ctx?.showFooter ? `<button type="button" class="icon-btn ${bailoutOpen ? 'active' : ''}" data-act="toggle-bailout" data-dev="${deviceId}" title="Mid-article triage menu">${ICONS.more}</button>` : ''}
+        ${bailoutMenuHtml}
+      </div>
+    </div>
+
+    <div class="article-scroll" data-scroll="${deviceId}">
+      <div class="article-inner">
+        ${isSplitTriage ? `<div class="opt4-caveat"><strong>Option 4 custom MarkdownRenderer preview:</strong> fast side-by-side triage, but outside native <code>MarkdownView</code> — derived clipping pills, native text-anchor bookmarks, and editor commands require duplication or opening the full note separately.</div>` : ''}
+        <div class="article-meta">
+          <span>${esc(article.feed)}</span>
+          <span>· ${shortDate(article.published)}</span>
+          <span>· extraction: ${article.extraction}</span>
+          ${article.dog_ear ? '<span>· dog_ear: true</span>' : ''}
+        </div>
+        <h1 class="article-h1">${esc(article.title)}</h1>
+        <div class="article-body">${bodyHtml}</div>
+        ${footerHtml}
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderDeviceCard(deviceId) {
+  const isDark = state.theme === 'dark';
+  const isAll = state.device === 'all';
+
+  let bezelCls = 'desktop';
+  let obsCls = isDark ? 'obs dark' : 'obs';
+  let title = '';
+  let meta = '';
+  let layoutHtml = '';
+
+  let hwKeysHtml = '';
+  if (deviceId === 'desktop') {
+    bezelCls = 'desktop';
+    title = 'Desktop (macOS / Linux / Windows)';
+    meta = 'Sidedock + rootSplit · Vim keys live';
+    const isOpt4Later = state.option === '4' && findArticle(state.activePath)?.reading === 'later';
+    layoutHtml = `
+      <div class="win-bar">
+        <div class="traffic"><i></i><i></i><i></i></div>
+        <span>Obsidian — Arbor Sandbox</span>
+        <span style="margin-left:auto;font-family:var(--font-mono);font-size:10.5px;">Focus: ${state.focusPane === 'queue' ? 'QueueView (j/k/Enter/l/d/x)' : 'Article Preview (l/d/x/J/K/q)'}</span>
+      </div>
+      <div class="ws-body">
+        <div class="ribbon">
+          <button type="button" class="icon-btn active" data-act="reveal-queue" data-dev="desktop" title="Reading queues">${ICONS.list}</button>
+          <button type="button" class="icon-btn" data-act="dogear" title="Return to dog-ear">${ICONS.bookmark}</button>
+        </div>
+        ${!isOpt4Later ? `<div class="sidedock">${renderQueueViewHtml('desktop', { isFocused: state.focusPane === 'queue' })}</div>` : ''}
+        ${renderArticlePaneHtml('desktop', { isTouch: false, showDrawerBtn: isOpt4Later, isFocused: state.focusPane === 'article' })}
+      </div>
+    `;
+  } else if (deviceId === 'ipad') {
+    const portrait = state.ipadOrientation === 'portrait';
+    bezelCls = portrait ? 'ipad-portrait' : 'ipad-landscape';
+    obsCls += ' touch narrow-dock';
+    title = `iPad (${portrait ? 'Portrait' : 'Landscape'})`;
+    meta = portrait ? 'Drawer + Zen Article · Touch + HW Keyboard' : 'Pinned Sidedock + Article · Touch + HW Keyboard';
+    const drawerOpen = portrait && state.drawerOpen.ipad;
+    const isOpt4Later = state.option === '4' && findArticle(state.activePath)?.reading === 'later';
+    layoutHtml = `
+      <div class="mobile-status"><span>9:41</span><span>iPadOS · Obsidian</span><span>100%</span></div>
+      <div class="ws-body">
+        ${!portrait && !isOpt4Later ? `<div class="sidedock">${renderQueueViewHtml('ipad')}</div>` : ''}
+        ${renderArticlePaneHtml('ipad', { isTouch: true, showDrawerBtn: portrait || isOpt4Later })}
+        ${drawerOpen ? `<div class="drawer-backdrop">
+          <div class="drawer-panel">${renderQueueViewHtml('ipad')}</div>
+          <div class="drawer-scrim" data-act="close-drawer" data-dev="ipad"></div>
+        </div>` : ''}
+      </div>
+      <div class="mobile-bottom-bar">
+        <span>←</span><span>→</span>
+        <button type="button" class="fnav-btn" data-act="toggle-drawer" data-dev="ipad">Queues</button>
+        <button type="button" class="fnav-btn" data-act="dogear">Dog-ear</button>
+        <span>⌘P</span>
+      </div>
+    `;
+  } else if (deviceId === 'iphone') {
+    bezelCls = 'iphone';
+    obsCls += ' touch';
+    title = 'iPhone';
+    meta = '390px · Slide-out Drawer + Footer + Bail-out Menu';
+    const drawerOpen = state.drawerOpen.iphone;
+    layoutHtml = `
+      <div class="mobile-status"><span>9:41</span><span>Obsidian iOS</span><span>5G · 88%</span></div>
+      <div class="ws-body">
+        ${renderArticlePaneHtml('iphone', { isTouch: true, showDrawerBtn: true })}
+        ${drawerOpen ? `<div class="drawer-backdrop">
+          <div class="drawer-panel">${renderQueueViewHtml('iphone')}</div>
+          <div class="drawer-scrim" data-act="close-drawer" data-dev="iphone"></div>
+        </div>` : ''}
+      </div>
+      <div class="mobile-bottom-bar">
+        <span>←</span><span>→</span>
+        <button type="button" class="fnav-btn" data-act="toggle-drawer" data-dev="iphone">Queues</button>
+        <button type="button" class="fnav-btn" data-act="dogear">Dog-ear</button>
+        <span>⌘P</span>
+      </div>
+    `;
+  } else if (deviceId === 'boox') {
+    bezelCls = 'boox';
+    obsCls = 'obs eink touch';
+    title = 'Android Boox (E-Ink)';
+    meta = 'Monochrome · Physical Page Keys (Bezel) · No Floating UI';
+    hwKeysHtml = `<div class="boox-hw-keys" aria-label="Boox hardware page-turn keys">
+      <button type="button" class="boox-hw-btn" data-act="hw-page" data-dev="boox" data-dir="-1" title="Boox hardware PageUp / ArrowUp (steps screenful; fresh press at top goes to Prev article)">PG UP</button>
+      <button type="button" class="boox-hw-btn" data-act="hw-page" data-dev="boox" data-dir="1" title="Boox hardware PageDown / ArrowDown (steps screenful; fresh press at bottom goes to Next article)">PG DN</button>
+    </div>`;
+    const drawerOpen = state.drawerOpen.boox;
+    layoutHtml = `
+      <div class="mobile-status"><span>14:20</span><span>BOOX E-Ink · Regal Mode</span><span>74%</span></div>
+      <div class="ws-body">
+        ${renderArticlePaneHtml('boox', { isTouch: true, showDrawerBtn: true })}
+        ${drawerOpen ? `<div class="drawer-backdrop">
+          <div class="drawer-panel">${renderQueueViewHtml('boox')}</div>
+          <div class="drawer-scrim" data-act="close-drawer" data-dev="boox"></div>
+        </div>` : ''}
+      </div>
+      <div class="mobile-bottom-bar">
+        <span>←</span><span>→</span>
+        <button type="button" class="fnav-btn" data-act="toggle-drawer" data-dev="boox">Queues</button>
+        <button type="button" class="fnav-btn" data-act="dogear">Dog-ear</button>
+        <span>Cmd</span>
+      </div>
+    `;
+  }
+
+  const noticeHtml = state.notice ? `<div class="ob-notice">${esc(state.notice)}</div>` : '';
+
+  return `<div class="device-card">
+    <div class="device-header">
+      <div class="device-header-title">
+        <span>${title}</span>
+        ${isAll ? `<button type="button" class="pill-btn" data-act="zoom-device" data-dev="${deviceId}" style="padding:2px 7px;font-size:10.5px;">Focus</button>` : ''}
+      </div>
+      <span class="device-header-meta">${meta}</span>
+    </div>
+    <div class="bezel ${bezelCls}">
+      <div class="${obsCls}">
+        ${layoutHtml}
+        ${noticeHtml}
+      </div>
+      ${hwKeysHtml}
+    </div>
+  </div>`;
+}
+
+function render() {
+  syncUrl();
+
+  // Top option tabs
+  document.getElementById('option-seg').innerHTML = Object.values(OPTIONS).map((o) =>
+    `<button type="button" class="${state.option === o.id ? 'active' : ''} ${o.recommended ? 'rec' : ''}" data-opt="${o.id}">${o.short}</button>`
+  ).join('');
+
+  // Top device tabs
+  document.getElementById('device-seg').innerHTML = DEVICES.map((d) =>
+    `<button type="button" class="${state.device === d.id ? 'active' : ''}" data-devtab="${d.id}">${d.label}</button>`
+  ).join('');
+
+  // Theme tabs
+  document.querySelectorAll('#theme-seg button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.theme === state.theme);
+  });
+
+  // Scenario toggles
+  const uncBtn = document.getElementById('sc-unconfirmed');
+  uncBtn.textContent = `Unconfirmed Write: ${state.simulateUnconfirmed ? 'ON' : 'OFF'}`;
+  uncBtn.classList.toggle('active-toggle', state.simulateUnconfirmed);
+
+  const orientBtn = document.getElementById('sc-ipad-orient');
+  orientBtn.style.display = (state.device === 'ipad' || state.device === 'all') ? '' : 'none';
+  orientBtn.textContent = `iPad: ${state.ipadOrientation === 'landscape' ? 'Landscape' : 'Portrait'}`;
+
+  // Option summary + live state pills
+  const opt = OPTIONS[state.option];
+  const ctx = getArticleNavContext();
+  const sessLabel = state.option === '2'
+    ? 'Session: N/A (stateless)'
+    : state.option === '4'
+      ? `Surface: ${ctx?.mode === 'split-triage' ? 'Custom Split ItemView' : 'Native MarkdownView'}`
+      : state.session
+        ? `Session: ${LABELS[state.session.queue]} snapshot (${state.session.paths.length})`
+        : 'Session: none';
+  const footerPill = ctx?.showFooter
+    ? `<span class="state-pill ok">Footer: ${ctx.mode}</span>`
+    : `<span class="state-pill bad">Footer: hidden (no session)</span>`;
+
+  document.getElementById('option-banner').innerHTML = `
+    <div class="option-summary">
+      <strong>${esc(opt.name)}</strong>
+      <span>${esc(opt.summary)}</span>
+    </div>
+    <div class="state-pills">
+      <span class="state-pill">${sessLabel}</span>
+      ${footerPill}
+      <span class="state-pill ${state.simulateUnconfirmed ? 'warn' : ''}">Safe-delete: active</span>
+    </div>
+  `;
+
+  // Stage
+  const stage = document.getElementById('stage');
+  const devicesToShow = state.device === 'all' ? ['desktop', 'ipad', 'iphone', 'boox'] : [state.device];
+  stage.className = `stage ${state.device === 'all' ? 'all-mode' : ''}`;
+
+  const gridHtml = `<div class="device-grid ${devicesToShow.length === 1 ? 'single' : ''}">
+    ${devicesToShow.map(renderDeviceCard).join('')}
+  </div>`;
+
+  const bottomHtml = `<div class="bottom-strip">
+    <div class="panel">
+      <h3><span>Live Transition &amp; Guard Log</span><span style="font-weight:400;">Click inside any device or scroll to the footer</span></h3>
+      <ul class="log-list">${state.log.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+    </div>
+    <div class="panel">
+      <h3><span>Desktop Vim Bindings (Live)</span><span>Click Queue or Article to focus</span></h3>
+      <div class="kbd-grid">
+        <div><kbd>j</kbd> <kbd>k</kbd> <kbd>gg</kbd> <kbd>G</kbd></div><div>Move selection in QueueView</div>
+        <div><kbd>Enter</kbd> / <kbd>q</kbd></div><div>Open selected article / Return focus to queue</div>
+        <div><kbd>l</kbd> / <kbd>d</kbd> / <kbd>x</kbd></div><div>Triage to Later / Done / Safe-delete (+ auto-advance in article)</div>
+        <div><kbd>J</kbd> <kbd>K</kbd> or <kbd>]</kbd> <kbd>[</kbd></div><div>Next / Previous article in queue</div>
+        <div><kbd>PgUp</kbd> / <kbd>PgDn</kbd></div><div>Screenful step (Boox hardware keys; fresh press at boundary navigates article)</div>
+        <div><kbd>1</kbd>–<kbd>4</kbd></div><div>Switch Stream / Inbox / Later / Done</div>
+      </div>
+    </div>
+  </div>`;
+
+  stage.innerHTML = gridHtml + bottomHtml;
+}
+
+// ──────────────────────────────────────────────────────────────
+// Event Delegation & Desktop Vim Keyboard Engine
+// ──────────────────────────────────────────────────────────────
+
+document.addEventListener('click', (e) => {
+  const optBtn = e.target.closest('[data-opt]');
+  if (optBtn) {
+    state.option = optBtn.dataset.opt;
+    pushLog(`Switched architecture → ${OPTIONS[state.option].name}.`);
+    render();
+    return;
+  }
+
+  const devTab = e.target.closest('[data-devtab]');
+  if (devTab) {
+    state.device = devTab.dataset.devtab;
+    render();
+    return;
+  }
+
+  const themeBtn = e.target.closest('[data-theme]');
+  if (themeBtn) {
+    state.theme = themeBtn.dataset.theme;
+    render();
+    return;
+  }
+
+  const actEl = e.target.closest('[data-act]');
+  if (actEl) {
+    e.stopPropagation();
+    const act = actEl.dataset.act;
+    const dev = actEl.dataset.dev;
+
+    if (act === 'zoom-device') {
+      state.device = dev;
+      render();
+      return;
+    }
+    if (act === 'switch-queue') {
+      state.selectedQueue = actEl.dataset.queue;
+      state.cursorIndex = 0;
+      if (dev === 'desktop') state.focusPane = 'queue';
+      render();
+      return;
+    }
+    if (act === 'open-row') {
+      openFromQueue(actEl.dataset.path, actEl.dataset.queue, dev);
+      return;
+    }
+    if (act === 'list-move') {
+      performMove(actEl.dataset.path, actEl.dataset.target, { fromArticle: false });
+      return;
+    }
+    if (act === 'list-delete') {
+      performSafeDelete(actEl.dataset.path, { fromArticle: false });
+      return;
+    }
+    if (act === 'art-move') {
+      performMove(state.activePath, actEl.dataset.target, { fromArticle: true });
+      return;
+    }
+    if (act === 'art-delete') {
+      performSafeDelete(state.activePath, { fromArticle: true });
+      return;
+    }
+    if (act === 'step') {
+      stepArticle(Number(actEl.dataset.delta));
+      return;
+    }
+    if (act === 'toggle-drawer') {
+      state.drawerOpen[dev] = !state.drawerOpen[dev];
+      state.bailoutOpen = {};
+      render();
+      return;
+    }
+    if (act === 'close-drawer') {
+      state.drawerOpen[dev] = false;
+      render();
+      return;
+    }
+    if (act === 'reveal-queue') {
+      state.bailoutOpen = {};
+      if (dev === 'desktop') {
+        state.focusPane = 'queue';
+        if (state.activePath) {
+          const cur = findArticle(state.activePath);
+          if (cur) state.selectedQueue = cur.reading;
+        }
+      } else if (dev) {
+        state.drawerOpen[dev] = true;
+      }
+      render();
+      return;
+    }
+    if (act === 'toggle-bailout') {
+      state.bailoutOpen[dev] = !state.bailoutOpen[dev];
+      render();
+      return;
+    }
+    if (act === 'hw-page') {
+      handleHardwarePageKey(dev, Number(actEl.dataset.dir));
+      return;
+    }
+    if (act === 'jump-queue') {
+      const q = actEl.dataset.queue;
+      state.selectedQueue = q;
+      const entries = listQueue(q);
+      if (entries.length) openFromQueue(entries[0].path, q, dev);
+      else render();
+      return;
+    }
+    if (act === 'dogear') {
+      triggerDogEar();
+      return;
+    }
+  }
+
+  // Click focus switching on desktop panes
+  const focusEl = e.target.closest('[data-focus]');
+  if (focusEl && (state.device === 'desktop' || state.device === 'all')) {
+    const nextFocus = focusEl.dataset.focus;
+    if (state.focusPane !== nextFocus) {
+      state.focusPane = nextFocus;
+      render();
+    }
+  }
+});
+
+// Matches obsidian-reader src/reader/view.ts:4066-4095:
+// PageUp/ArrowUp and PageDown/ArrowDown step vertically by a screenful with overlap;
+// at a true boundary, a fresh non-repeat press navigates once to Prev/Next article.
+function handleHardwarePageKey(dev, dir) {
+  const scroller = document.querySelector(`[data-scroll="${dev}"]`);
+  if (!scroller) return;
+  const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  const atTop = scroller.scrollTop <= 2;
+  const atBottom = scroller.scrollTop >= maxScroll - 2;
+  if ((dir === 1 && atBottom) || (dir === -1 && atTop)) {
+    const ctx = getArticleNavContext();
+    if (!ctx || !ctx.showFooter) {
+      showNotice(dir === 1 ? 'End of article.' : 'Start of article.');
+      return;
+    }
+    if (dir === 1 && ctx.index >= ctx.total - 1) {
+      pushLog(`Boox/HW PageDown at final article boundary → revealed ${LABELS[ctx.queue]} queue.`);
+      if (dev === 'desktop') state.focusPane = 'queue';
+      else state.drawerOpen[dev] = true;
+      showNotice(`End of ${LABELS[ctx.queue]} — returned to queue`);
+      render();
+      return;
+    }
+    if (dir === -1 && ctx.index <= 0) {
+      showNotice('First article in queue — stayed put.');
+      return;
+    }
+    pushLog(`Boox/HW ${dir === 1 ? 'PageDown' : 'PageUp'} at true boundary → navigated ${dir === 1 ? 'Next' : 'Previous'} article.`);
+    stepArticle(dir);
+    return;
+  }
+  const step = Math.max(80, scroller.clientHeight - 32);
+  scroller.scrollTop = Math.min(maxScroll, Math.max(0, scroller.scrollTop + dir * step));
+  pushLog(`Boox/HW ${dir === 1 ? 'PageDown' : 'PageUp'} → stepped one screenful (32px overlap).`);
+  renderScrollLogOnly();
+}
+
+function renderScrollLogOnly() {
+  const list = document.querySelector('.log-list');
+  if (list) list.innerHTML = state.log.map((l) => `<li>${esc(l)}</li>`).join('');
+}
+
+// Scenario buttons
+document.getElementById('sc-queue-open').addEventListener('click', () => {
+  const entries = listQueue('inbox');
+  if (entries.length) openFromQueue(entries[0].path, 'inbox');
+  else {
+    state.selectedQueue = 'inbox';
+    state.activePath = null;
+    render();
+  }
+});
+document.getElementById('sc-dogear').addEventListener('click', triggerDogEar);
+document.getElementById('sc-sync').addEventListener('click', simulateSyncArrival);
+document.getElementById('sc-unconfirmed').addEventListener('click', () => {
+  state.simulateUnconfirmed = !state.simulateUnconfirmed;
+  pushLog(`Simulated unconfirmed write mode: ${state.simulateUnconfirmed ? 'ON (mutations will fail verification and stay put)' : 'OFF'}.`);
+  render();
+});
+document.getElementById('sc-ipad-orient').addEventListener('click', () => {
+  state.ipadOrientation = state.ipadOrientation === 'landscape' ? 'portrait' : 'landscape';
+  state.drawerOpen.ipad = false;
+  render();
+});
+document.getElementById('sc-reset').addEventListener('click', () => {
+  state.articles = initialArticles();
+  state.selectedQueue = 'inbox';
+  state.cursorIndex = 0;
+  state.simulateUnconfirmed = false;
+  state.syncCounter = 0;
+  state.drawerOpen = { iphone: false, boox: false, ipad: false };
+  state.bailoutOpen = {};
+  const entries = listQueue('inbox');
+  state.activePath = entries[0]?.path || null;
+  state.session = { queue: 'inbox', paths: entries.map((e) => e.path) };
+  state.log = ['Reset synthetic vault to initial state.'];
+  showNotice('Reset complete');
+  render();
+});
+
+// Guarded Desktop Vim Keyboard Bindings (mirroring Reader R6 guards)
+document.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const tag = (document.activeElement?.tagName || '').toLowerCase();
+  if (['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable) return;
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed) return;
+
+  // Quick queue switching 1-4
+  if (['1', '2', '3', '4'].includes(e.key)) {
+    e.preventDefault();
+    state.selectedQueue = QUEUES[Number(e.key) - 1];
+    state.cursorIndex = 0;
+    state.focusPane = 'queue';
+    render();
+    return;
+  }
+
+  if (state.focusPane === 'queue') {
+    const entries = listQueue(state.selectedQueue);
+    if (e.key === 'g') {
+      if (state.pendingG) {
+        state.pendingG = false;
+        state.cursorIndex = 0;
+        render();
+      } else {
+        state.pendingG = true;
+        setTimeout(() => { state.pendingG = false; }, 600);
+      }
+      return;
+    }
+    state.pendingG = false;
+    if (e.key === 'G') { state.cursorIndex = Math.max(0, entries.length - 1); render(); return; }
+    if (e.key === 'j' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      state.cursorIndex = Math.min(Math.max(0, entries.length - 1), state.cursorIndex + 1);
+      render();
+      return;
+    }
+    if (e.key === 'k' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      state.cursorIndex = Math.max(0, state.cursorIndex - 1);
+      render();
+      return;
+    }
+    const current = entries[state.cursorIndex];
+    if (!current) return;
+    if (e.key === 'Enter' || e.key === 'o') {
+      e.preventDefault();
+      openFromQueue(current.path, current.reading, 'desktop');
+      return;
+    }
+    if (e.key === 'l') { e.preventDefault(); performMove(current.path, 'later', { fromArticle: false }); return; }
+    if (e.key === 'd') { e.preventDefault(); performMove(current.path, 'done', { fromArticle: false }); return; }
+    if (e.key === 'x') { e.preventDefault(); performSafeDelete(current.path, { fromArticle: false }); return; }
+  } else {
+    // Active Article Preview bindings
+    const ctx = getArticleNavContext();
+    if (e.key === 'q' || e.key === 'b') {
+      e.preventDefault();
+      state.focusPane = 'queue';
+      render();
+      return;
+    }
+    if (!state.activePath || !ctx?.showFooter) return;
+    if (e.key === 'l') { e.preventDefault(); performMove(state.activePath, 'later', { fromArticle: true }); return; }
+    if (e.key === 'd') { e.preventDefault(); performMove(state.activePath, 'done', { fromArticle: true }); return; }
+    if (e.key === 'x') { e.preventDefault(); performSafeDelete(state.activePath, { fromArticle: true }); return; }
+    if (e.key === 'J' || e.key === ']') { e.preventDefault(); stepArticle(1); return; }
+    if (e.key === 'K' || e.key === '[') { e.preventDefault(); stepArticle(-1); return; }
+    if (e.key === 'PageDown' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      handleHardwarePageKey(state.device === 'all' ? 'boox' : state.device, 1);
+      return;
+    }
+    if (e.key === 'PageUp' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      handleHardwarePageKey(state.device === 'all' ? 'boox' : state.device, -1);
+      return;
+    }
+    if (e.key === ' ') {
+      e.preventDefault();
+      const scroller = document.querySelector(`[data-scroll="${state.device === 'all' ? 'desktop' : state.device}"]`);
+      if (scroller) scroller.scrollTop += (e.shiftKey ? -1 : 1) * Math.max(80, scroller.clientHeight - 32);
+      return;
+    }
+  }
+});
+
+render();
+</script>
+</body>
+</html>
