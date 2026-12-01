@@ -12,7 +12,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 function fixture(deletePort) {
   Notice.messages.length = 0;
   const document = documentFixture(
-    '<div id="content" tabindex="0"><div class="markdown-preview-view"><div class="markdown-preview-sizer"><p>Article prose only</p></div></div></div>',
+    '<div id="content" tabindex="0"><div class="markdown-preview-view"><div class="markdown-preview-sizer"><div class="mod-header mod-ui"><div class="metadata-container"></div></div><p>Article prose only</p></div></div></div>',
   );
   const files = new Map(['a', 'b', 'c', 'new'].map((p) => [p, new TFile(p)]));
   const rows = ['a', 'b', 'c'].map((path) => ({ path, title: path, state: 'inbox' }));
@@ -364,10 +364,7 @@ test('without backlinks or a native footer, actions follow article content insid
 test('top bar precedes native properties, puts traversal before triage and survives header replacement', async () => {
   const f = fixture();
   const sizer = f.contentEl.querySelector('.markdown-preview-sizer');
-  sizer.insertAdjacentHTML(
-    'afterbegin',
-    '<div class="markdown-preview-pusher"></div><div class="mod-header mod-ui"><div class="metadata-container">Properties</div></div>',
-  );
+  sizer.insertAdjacentHTML('afterbegin', '<div class="markdown-preview-pusher"></div>');
   await f.navigation.refresh();
   const top = f.contentEl.querySelector('.arbor-queue-topbar');
   assert.equal(top.parentElement.className, 'mod-header mod-ui');
@@ -392,6 +389,13 @@ test('top bar precedes native properties, puts traversal before triage and survi
   await settle();
   assert.equal(top.parentElement.className, 'mod-header mod-ui');
   assert.equal(f.contentEl.querySelectorAll('.arbor-queue-topbar').length, 1);
+  const header = top.parentElement;
+  header.remove();
+  await settle();
+  assert.equal(f.contentEl.querySelector('.arbor-queue-topbar'), null);
+  sizer.prepend(header);
+  await settle();
+  assert.equal(top.nextElementSibling.className, 'metadata-container');
   top.querySelector('[aria-label="Next article"]').click();
   await settle();
   assert.equal(f.view.file.path, 'b');

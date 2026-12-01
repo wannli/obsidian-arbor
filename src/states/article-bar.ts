@@ -68,11 +68,9 @@ export class QueueArticleBar {
         if (this.topbar.nextElementSibling !== metadata) metadata.before(this.topbar);
       } else if (nativeHeader.lastElementChild !== this.topbar) nativeHeader.append(this.topbar);
     } else {
-      const parent = sizer ?? viewport;
-      const pusher = parent.querySelector(':scope > .markdown-preview-pusher');
-      if (pusher) {
-        if (pusher.nextElementSibling !== this.topbar) pusher.after(this.topbar);
-      } else if (parent.firstElementChild !== this.topbar) parent.prepend(this.topbar);
+      // Obsidian virtualizes the header away while reading farther down. Do not
+      // attach a fake document start to the first currently rendered section.
+      this.topbar.remove();
     }
     const nativeFooter = sizer?.querySelector(':scope > .mod-footer');
     // Reuse the native end-of-document slot, before backlinks and the sizer's trailing
