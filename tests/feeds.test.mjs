@@ -32,7 +32,15 @@ const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>News</title
   <item><title>Repeated</title><link>https://example.org/one</link><pubDate>Wed, 25 Nov 2026 12:00:00 GMT</pubDate></item>
   <item><title>Second</title><link>https://example.org/two</link><description>Second summary</description></item>
 </channel></rss>`;
-function fixture(extractImported, xml = rss) {
+function fixture(
+  extractImported,
+  xml = rss,
+  safety = {
+    async prepare() {
+      return () => {};
+    },
+  },
+) {
   const rootFolder = { path: '' };
   const files = new Map([['', rootFolder]]);
   const calls = [];
@@ -47,7 +55,7 @@ function fixture(extractImported, xml = rss) {
     async listNotes(name) {
       return [...files.values()]
         .filter((f) => f instanceof TFile && parse(f.content.split('---\n')[1])?.kind === name)
-        .map((f) => ({ path: f.path }));
+        .map((f) => ({ path: f.path, values: { url: parse(f.content.split('---\n')[1]).url } }));
     },
     async explain(path) {
       const file = files.get(path);
@@ -92,6 +100,7 @@ function fixture(extractImported, xml = rss) {
     controller.signal,
     undefined,
     extractImported,
+    safety,
   );
   return { app, host, files, api, plugin, calls, controller, network: () => network };
 }
@@ -294,6 +303,81 @@ test('a challenge response in the full import pipeline leaves literal feed text 
   }
   assert.match(articles[0].content, /Hello world/);
   assert.match(articles[1].content, /Second summary/);
+});
+
+test('an unready import guard blocks refresh before any feed request or article write', async () => {
+  const f = fixture(undefined, rss, {
+    async prepare() {
+      throw Error('Feed import deferred: Sync is busy.');
+    },
+  });
+  await f.host.add('https://example.org/feed');
+  const before = f.calls.length;
+  await assert.rejects(f.host.refresh(), /Sync is busy/);
+  assert.equal(f.network(), 0);
+  assert.equal(f.calls.length, before);
+});
+
+test('the negative-lookup permit is checked at the final article create boundary', async () => {
+  let checks = 0;
+  const f = fixture(undefined, rss, {
+    async prepare() {
+      return () => {
+        checks++;
+        throw Error('An incoming Sync change revoked the import permit.');
+      };
+    },
+  });
+  await f.host.add('https://example.org/feed');
+  const before = f.calls.length;
+  const report = await f.host.refresh();
+  assert.equal(report.imported, 0);
+  assert.equal(checks, 2);
+  assert.equal(f.calls.length, before);
+  assert.ok(report.failures.every((f) => f.includes('revoked')));
+});
+
+test('moved articles are matched by URL across folders; a stale indexed path is uncertain, not absent', async () => {
+  const f = fixture();
+  await f.host.add('https://example.org/feed');
+  await f.host.refresh();
+  for (const file of [...f.files.values()].filter(
+    (f) => f instanceof TFile && parse(f.content.split('---\n')[1]).kind === 'article',
+  )) {
+    f.files.delete(file.path);
+    file.path = 'article/' + file.path;
+    f.files.set(file.path, file);
+  }
+  const before = f.calls.length;
+  assert.equal((await f.host.refresh()).existing, 3);
+  assert.equal(f.calls.length, before);
+  const list = f.api.listNotes.bind(f.api);
+  f.api.listNotes = async (role) =>
+    role === 'article'
+      ? [{ path: 'Stale original path.md', values: { url: 'https://example.org/one' } }]
+      : list(role);
+  await assert.rejects(f.host.refresh(), /indexed note moved or disappeared/);
+  assert.equal(f.calls.length, before);
+});
+
+test('post-Sync duplicate inspection reports both paths without modifying either copy; refresh blocks that URL', async () => {
+  const f = fixture();
+  await f.host.add('https://example.org/feed');
+  await f.host.refresh();
+  const original = f.files.get('First.md');
+  assert.ok(original);
+  const duplicate = new TFile('article/First.md', original.content);
+  f.files.set(duplicate.path, duplicate);
+  const before = f.calls.length,
+    bytes = [original.content, duplicate.content];
+  assert.deepEqual(await f.host.findDuplicates(), [
+    { url: 'https://example.org/one', paths: ['First.md', 'article/First.md'] },
+  ]);
+  const report = await f.host.refresh();
+  assert.deepEqual(report.conflicts, ['https://example.org/one']);
+  assert.equal(report.imported, 0);
+  assert.equal(f.calls.length, before);
+  assert.deepEqual([original.content, duplicate.content], bytes);
 });
 
 test('RSS/Atom parse is bounded, keeps occurrences, selects before dedup and rejects DTD', () => {

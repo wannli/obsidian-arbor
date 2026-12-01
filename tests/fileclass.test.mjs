@@ -393,6 +393,13 @@ function feedFixture(
     () => ' article ',
     get,
     controller.signal,
+    undefined,
+    undefined,
+    {
+      async prepare() {
+        return () => {};
+      },
+    },
   );
   return { plugin, app, host, files, controller, creates: () => creates };
 }

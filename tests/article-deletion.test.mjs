@@ -170,6 +170,12 @@ function fixture(
         return true;
       },
     },
+    undefined,
+    {
+      async prepare() {
+        return () => {};
+      },
+    },
   );
   host.register({ registerEvent() {} });
   return {

@@ -49,6 +49,16 @@ After a user-triggered feed refresh saves and verifies new imports, at most two 
 
 The composition root reuses the capture feature's identity-bound per-file extraction jobs. Each import carries its exact create-and-feed-body snapshot; intervening edits stop extraction before retrieval or at the guarded save. Success replaces feed text with Defuddle Markdown and enriches the new note's scalar title from a meaningful page title. Other properties, publication date, feed provenance, comments and filenames remain unchanged. Generic hostname/untitled page titles leave the feed title intact. Offline/transport failures retain pending feed content; restricted/invalid pages retain feed content and receive a verified failed status. Existing populated articles still require confirmed re-extraction; there is no startup/background vault scan or access-control bypass.
 
+### Conservative Sync and duplicate guard
+
+Feed refresh requires a connected, healthy, settled Obsidian Sync provider when that core plugin is enabled. Local-only vaults remain supported. A narrow read-only compatibility adapter checks known provider lifecycle/activity flags and the open connection; unfamiliar enabled-provider shapes fail closed. No credentials, encryption keys or Sync settings are read or changed. Other sync providers are not covered.
+
+The import guard waits up to three seconds for a 300ms quiet window, verifies that nonempty Markdown notes have metadata, and tracks dirty notes and vault/metadata/Fileclass index revisions. Each URL lookup receives a permit that is rechecked immediately before creating an article. A change during lookup, an indexed path that moved/disappeared, unverified metadata, Sync activity/error/pause/disconnection, or unload defers import rather than treating the article as absent. A failed initial readiness check sends no feed request. Once an owned article has been created, its guarded body save/extraction can finish even if Sync begins uploading it; only further creates require another permit.
+
+Debounced metadata, file and Fileclass events also inspect duplicate URLs after Sync. Detection is advisory: it never merges, trashes or suppresses notes. A change-sensitive notice points to **Arbor: Review duplicate articles**, which lists the URLs and paths. Existing multiple matches continue to block imports of that URL. Failed or stale audits do not claim a clean vault. Startup checks inspect membership/metadata only; there is no background feed fetch or extraction.
+
+This is conservative local protection and post-Sync detection, **not** a distributed lock, a cross-device transaction, or a guarantee against simultaneous creations on disconnected devices. All importing devices need the updated build. Native compatibility is checked against Obsidian 1.15.1's observed read-only Sync shape; unknown future shapes defer imports. The user's live duplicate cleanup is a separate explicitly authorised operation, not plugin startup behavior.
+
 ### Follow-up verification boundary
 
 The compact-list/new-import/scoped-origin follow-up passes **469 automated tests**, including refresh → shared PendingArticleExtractor → real Defuddle → guarded body/title/status persistence, challenge-page fallback, bounded concurrency, no old-note backfill, and the exact newly-extracted-article deletion error caused by an unrelated broken short origin. Same-name ambiguity and real clipping references remain protected. This reproduces a plausible cause of the reported main-vault error; the user's vault has not been inspected.
@@ -78,7 +88,7 @@ Local evidence: `.sandbox/evidence/native-reading/safe-delete-host.json`, `safe-
 ## Pending feed article extraction
 
 New imports keep their feed-provided text, set `extraction: pending`, and store `feed` as a quoted wikilink to the subscription note, not a plaintext path.
-Refresh does not fetch full article pages. Opening a pending feed article starts the shared Defuddle extraction in the background while its feed text remains readable.
+Refresh extracts only its own successfully saved new imports, as described above. Older pending feed articles are not backfilled by refresh. Opening a pending feed article can still start the shared Defuddle extraction in the background while its feed text remains readable.
 A successful extraction replaces the inspected body and sets `complete` only after verifying persistence. An extraction failure preserves the feed text and sets `failed`; offline or unavailable retrieval stays `pending`.
 Completed and failed articles are not automatically retried. Existing imports are not migrated or backfilled by refresh.
 

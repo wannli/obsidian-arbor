@@ -2,6 +2,9 @@ import { errorMessage } from '../platform/async.ts';
 import { TFile } from 'obsidian';
 import type { App, Plugin } from 'obsidian';
 import { ArticleDeletion } from './deletion.ts';
+import { FeedImportSafety } from './import-safety.ts';
+import type { ImportSafety } from './import-safety.ts';
+export type DuplicateArticles = { url: string; paths: string[] };
 import type { ArticleDeletionOptions, ArticleDeletionResult } from './deletion.ts';
 import {
   splitFrontmatter,
@@ -46,6 +49,7 @@ type RefreshRun = {
 export class FeedHost {
   private running = false;
   private readonly deletion?: ArticleDeletion;
+  private readonly importSafety: ImportSafety;
   constructor(
     private readonly app: App,
     private readonly getPlugin: () => unknown,
@@ -54,13 +58,16 @@ export class FeedHost {
     private readonly signal: AbortSignal,
     retention?: ArticleDeletionOptions,
     private readonly extractImported?: ExtractImported,
+    importSafety?: ImportSafety,
   ) {
+    this.importSafety = importSafety ?? new FeedImportSafety(app, signal);
     if (retention)
       this.deletion = new ArticleDeletion(app, getPlugin, articleClass, signal, retention);
   }
 
   register(plugin: Pick<Plugin, 'registerEvent'>): void {
     this.deletion?.register(plugin);
+    this.importSafety.register?.(plugin);
   }
 
   async delete(
@@ -111,7 +118,8 @@ export class FeedHost {
     const notes: TFile[] = [];
     for (const { path } of candidates) {
       const file = this.app.vault.getAbstractFileByPath(path);
-      if (!(file instanceof TFile) || file.extension !== 'md') continue;
+      if (!(file instanceof TFile) || file.extension !== 'md')
+        throw new Error(`Feed lookup is uncertain: indexed note moved or disappeared (${path}).`);
       const membership = fileclassMembership(
         await current.read(() => current.api.explain(path)),
         role,
@@ -176,6 +184,7 @@ export class FeedHost {
     fields: Record<string, unknown>,
     name: string,
     source: TFile | null,
+    checkImport?: () => void,
   ): Promise<ImportedArticle> {
     role = role.trim();
     if (!(await current.read(() => current.api.getSchema(role))))
@@ -201,6 +210,7 @@ export class FeedHost {
     current.check();
     // A racing or uncertain create is never retried, even if it may have persisted.
     const initial = createFrontmatter({ [alias]: role, ...fields });
+    checkImport?.(); // No await between this permit and dispatching the create.
     const file = await this.app.vault.create(path, initial);
     await this.verify(current, file, role); // Failure leaves a visible note; no silent rollback.
     return { file, initial };
@@ -303,6 +313,7 @@ export class FeedHost {
         report.existing++;
         return;
       }
+      const checkImport = await this.importSafety.prepare();
       const matches = await this.matches(current, this.articleClass(), entry.url);
       if (matches.length > 1) {
         seen.add(entry.url);
@@ -331,6 +342,7 @@ export class FeedHost {
         },
         entry.title,
         subscription,
+        checkImport,
       );
       const initial = await this.writeBody(current, created.file, entry.url, text, created.initial);
       run.created.push({ file: created.file, initial });
@@ -395,6 +407,46 @@ export class FeedHost {
     await Promise.all([worker(), worker()]);
   }
 
+  /** Advisory detection only: never merge, trash, or suppress duplicate articles. */
+  async findDuplicates(): Promise<DuplicateArticles[]> {
+    const current = this.session(),
+      role = this.articleClass().trim();
+    if (!(await current.read(() => current.api.getSchema(role))))
+      throw new Error(`Load the ${role} Fileclass schema first.`);
+    const rows = await current.read(() => current.api.listNotes(role, { columns: ['url'] }));
+    const candidates = new Map<string, Set<string>>();
+    for (const row of rows) {
+      try {
+        if (typeof row.values.url !== 'string') continue;
+        const url = feedUrl(row.values.url),
+          paths = candidates.get(url) ?? new Set<string>();
+        paths.add(row.path);
+        candidates.set(url, paths);
+      } catch {
+        /* Advisory lookup ignores invalid URLs, not uncertain mutations. */
+      }
+    }
+    const result: DuplicateArticles[] = [];
+    for (const [url, candidatesForUrl] of candidates) {
+      if (candidatesForUrl.size < 2) continue;
+      const paths: string[] = [];
+      for (const path of candidatesForUrl) {
+        const file = this.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile))
+          throw new Error('Duplicate lookup changed; waiting for indexing.');
+        if (
+          fileclassMembership(await current.read(() => current.api.explain(path)), role) !==
+          'member'
+        )
+          throw new Error('Duplicate membership changed; waiting for indexing.');
+        const data = await this.data(current, file);
+        if (typeof data.url === 'string' && feedUrl(data.url) === url) paths.push(file.path);
+      }
+      if (paths.length > 1) result.push({ url, paths: paths.sort() });
+    }
+    return result.sort((a, b) => a.url.localeCompare(b.url));
+  }
+
   async refresh(only?: TFile): Promise<FeedReport> {
     if (this.running) throw new Error('A feed operation is already running.');
     this.running = true;
@@ -409,6 +461,7 @@ export class FeedHost {
     };
     try {
       const current = this.session();
+      await this.importSafety.prepare(); // No feed request while Sync/index readiness is uncertain.
       const { files, counts } = await this.subscriptions(current);
       if (only && !files.includes(only))
         throw new Error('The selected subscription is no longer recognised.');

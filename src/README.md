@@ -22,6 +22,8 @@
 - `platform/note/links.ts` shares native syntax/resolution and stricter unambiguous identity checks for retention.
 - `platform/note/filenames.ts` and `offsets.ts` own portable names, candidate paths and source-line arithmetic.
 - `platform/urls.ts` distinguishes article identity from content links: only identity discards fragments.
+- `platform/sync.ts` is a narrow read-only Obsidian Sync readiness adapter; unknown enabled-provider shapes fail closed.
+- `feeds/import-safety.ts` owns bounded settling and revision-checked create permits; feed commands own advisory post-Sync duplicate notices and review.
 - `platform/article-order.ts` shares canonical publication/filename ordering between queues and dog-ear fallback.
 - `platform/preview-input.ts` shares input/selection guards between hardware paging and queue shortcuts.
 - `platform/async.ts`, `http.ts`, `limits.ts` and `notice.ts` share mechanics, not feature policy.
