@@ -1,3 +1,4 @@
+import { articleTitle, compareArticles } from '../platform/article-order.ts';
 import { normalizeBookmarkText } from './bookmark.ts';
 import { MAX_BOOKMARK_LENGTH } from '../platform/limits.ts';
 import { SerialQueue, errorMessage } from '../platform/async.ts';
@@ -26,37 +27,20 @@ export function resumeTarget(
   if (marked.length === 1) return { outcome: 'open', path: marked[0]!.path };
   const inbox = notes
     .filter((note) => note.values.reading === 'inbox')
-    .sort((a, b) => {
-      // Preserve publication-date ordering with Reader's YYMMDD filename fallback.
-      const timestamp = (value: unknown): number | undefined => {
-        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/u.test(value)) return;
-        const parsed = Date.parse(value);
-        const [year, month, day] = value.slice(0, 10).split('-').map(Number);
-        const date = new Date(Date.UTC(year!, month! - 1, day));
-        if (
-          Number.isFinite(parsed) &&
-          date.getUTCFullYear() === year &&
-          date.getUTCMonth() === month! - 1 &&
-          date.getUTCDate() === day
-        )
-          return parsed;
-      };
-      const date = (note: ResumeNote) => {
-        const match = /^(\d{2})(\d{2})(\d{2}) /u.exec(
-          note.path.slice(note.path.lastIndexOf('/') + 1),
-        );
-        return (
-          timestamp(note.values.published) ??
-          (match ? timestamp(`20${match[1]}-${match[2]}-${match[3]}`) : undefined) ??
-          0
-        );
-      };
-      const title = (note: ResumeNote) =>
-        typeof note.values.title === 'string' && note.values.title.trim()
-          ? note.values.title.trim()
-          : note.path.slice(note.path.lastIndexOf('/') + 1).replace(/\.md$/u, '');
-      return date(b) - date(a) || title(a).localeCompare(title(b)) || a.path.localeCompare(b.path);
-    });
+    .sort((a, b) =>
+      compareArticles(
+        {
+          path: a.path,
+          title: articleTitle(a.path, a.values.title),
+          published: a.values.published,
+        },
+        {
+          path: b.path,
+          title: articleTitle(b.path, b.values.title),
+          published: b.values.published,
+        },
+      ),
+    );
   return inbox.length ? { outcome: 'open', path: inbox[0]!.path } : { outcome: 'empty' };
 }
 

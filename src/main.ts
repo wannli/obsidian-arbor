@@ -17,7 +17,8 @@ import { ReadingRouter } from './reading/router.ts';
 import { ReadingCommands, drainPositionBeforeStop } from './reading/commands.ts';
 import { createReadingQueues } from './states/host.ts';
 import { QueueView, queueViewType } from './states/view.ts';
-import { registerStateCommands } from './states/commands.ts';
+import { QueueNavigation } from './states/navigation.ts';
+import { revealQueue, registerStateCommands } from './states/commands.ts';
 import { retainClippedArticle } from './states/retention.ts';
 import { SchemaCommands } from './schemas/commands.ts';
 import { getFileclassPlugin, readFileclassConfiguration } from './platform/fileclass.ts';
@@ -32,6 +33,7 @@ export default class ArborPlugin extends Plugin {
       for (const leaf of this.app.workspace.getLeavesOfType(queueViewType)) {
         if (leaf.view instanceof QueueView) leaf.view.scheduleRefresh();
       }
+      this.queueNavigation.reset();
       this.router.articleClassChanged();
     },
     clippingClassChanged: () => this.clippingHighlights?.refresh(),
@@ -51,7 +53,7 @@ export default class ArborPlugin extends Plugin {
     () => this.getFileclass(),
     () => this.articleClass,
     this.lifetime.signal,
-    new NativeReadingView(),
+    new NativeReadingView((leaf, direction) => this.queueNavigation.navigate(direction, leaf)),
     this.positionView,
   );
   private readonly readingCommands = new ReadingCommands(
@@ -77,6 +79,15 @@ export default class ArborPlugin extends Plugin {
     this.app,
     () => this.getFileclass(),
     () => this.articleClass,
+  );
+  private readonly queueNavigation = new QueueNavigation(
+    this.app,
+    this.queues,
+    async () => {
+      this.positionView.flush();
+      await this.position.drain();
+    },
+    (queue) => revealQueue(this.app, queue),
   );
   private readonly feeds = new FeedHost(
     this.app,
@@ -105,7 +116,8 @@ export default class ArborPlugin extends Plugin {
   async onload(): Promise<void> {
     await this.configurationState.load();
     if (this.lifetime.signal.aborted) return;
-    registerStateCommands(this, this.queues);
+    registerStateCommands(this, this.queues, this.queueNavigation);
+    this.queueNavigation.register(this);
     this.pendingExtraction = new PendingArticleExtractor({
       app: this.app,
       getFileclass: this.getFileclass,

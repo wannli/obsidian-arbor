@@ -1,0 +1,150 @@
+import { Menu } from 'obsidian';
+import type { MarkdownView, TFile } from 'obsidian';
+import { previewInputAllowed } from '../platform/preview-input.ts';
+import { queueLabels } from './states.ts';
+import type { ReadingState } from './states.ts';
+import type { QueueContext } from './session.ts';
+
+interface ArticleActions {
+  next(): Promise<void>;
+  previous(): Promise<void>;
+  move(target: ReadingState | 'delete'): Promise<void>;
+  queue(queue: ReadingState): Promise<void>;
+  active(): boolean;
+  canDelete: boolean;
+}
+
+/** Generated native-preview attachment. It owns no saved article content. */
+export class QueueArticleBar {
+  private readonly footer: HTMLElement;
+  private readonly header: HTMLElement;
+  private readonly observer: MutationObserver;
+  private context?: QueueContext;
+  private disposed = false;
+  private readonly root: HTMLElement;
+  constructor(
+    private readonly view: MarkdownView,
+    private readonly file: TFile,
+    private readonly actions: ArticleActions,
+  ) {
+    this.root = view.containerEl;
+    const doc = this.root.ownerDocument;
+    this.footer = doc.createElement('div');
+    this.footer.className = 'arbor-queue-footer';
+    this.footer.setAttribute('role', 'navigation');
+    this.footer.setAttribute('aria-label', 'Reading queue');
+    this.header = view.addAction('list-end', 'Article queue actions', (event) => this.menu(event));
+    this.root.addEventListener('keydown', this.keydown, true);
+    const Observer = doc.defaultView!.MutationObserver;
+    this.observer = new Observer(() => this.mount());
+    this.observer.observe(view.contentEl, { childList: true, subtree: true });
+  }
+  private valid(): boolean {
+    return !this.disposed && this.view.file === this.file && this.view.getMode() === 'preview';
+  }
+  private mount(): void {
+    if (!this.valid()) {
+      this.footer.remove();
+      return;
+    }
+    const preview = this.view.previewMode.containerEl;
+    const viewport = preview.matches('.markdown-preview-view')
+      ? preview
+      : preview.querySelector('.markdown-preview-view');
+    if (!viewport) return;
+    const sizer = viewport.querySelector(':scope > .markdown-preview-sizer');
+    // A sibling after the native sizer survives virtualized Markdown section replacement.
+    if (sizer && sizer.nextElementSibling !== this.footer) sizer.after(this.footer);
+    else if (!sizer && this.footer.parentElement !== viewport) viewport.append(this.footer);
+  }
+  update(context: QueueContext): void {
+    this.context = context;
+    this.footer.replaceChildren();
+    const primary = this.footer.ownerDocument.createElement('div');
+    primary.className = 'arbor-queue-actions';
+    const button = (
+      parent: HTMLElement,
+      text: string,
+      click: () => Promise<void>,
+      disabled = false,
+    ) => {
+      const el = parent.ownerDocument.createElement('button');
+      el.textContent = text;
+      el.disabled = disabled;
+      el.addEventListener('click', () => {
+        if (this.valid() && this.actions.active()) void click();
+      });
+      parent.append(el);
+      return el;
+    };
+    if (context.queue === 'stream' || context.queue === 'inbox') {
+      button(primary, 'Later →', () => this.actions.move('later')).classList.add('mod-cta');
+    }
+    if (context.queue !== 'done') button(primary, 'Done →', () => this.actions.move('done'));
+    else button(primary, 'Move to Later', () => this.actions.move('later'));
+    if (this.actions.canDelete) button(primary, 'Delete', () => this.actions.move('delete'));
+    this.footer.append(primary);
+    const navigation = this.footer.ownerDocument.createElement('div');
+    navigation.className = 'arbor-queue-actions arbor-queue-traversal';
+    button(navigation, '← Prev', () => this.actions.previous(), context.index <= 0);
+    button(
+      navigation,
+      `${queueLabels[context.queue]} (${context.index + 1} / ${context.paths.length})`,
+      () => this.actions.queue(context.queue),
+    );
+    button(navigation, 'Next →', () => this.actions.next());
+    this.footer.append(navigation);
+    this.mount();
+  }
+  private menu(event: MouseEvent): void {
+    if (!this.valid() || !this.actions.active() || !this.context) return;
+    const queue = this.context.queue;
+    const menu = new Menu();
+    const add = (title: string, action: () => Promise<void>) =>
+      menu.addItem((item) => item.setTitle(title).onClick(action));
+    if (queue === 'stream' || queue === 'inbox')
+      add('Later & next', () => this.actions.move('later'));
+    if (queue !== 'done') add('Done & next', () => this.actions.move('done'));
+    else add('Move to Later', () => this.actions.move('later'));
+    if (this.actions.canDelete) add('Delete & next', () => this.actions.move('delete'));
+    add('Next article', () => this.actions.next());
+    add('Previous article', () => this.actions.previous());
+    add('Open queue', () => this.actions.queue(queue));
+    menu.showAtMouseEvent(event);
+  }
+  private readonly keydown = (event: KeyboardEvent): void => {
+    if (
+      !this.valid() ||
+      !this.actions.active() ||
+      !this.context ||
+      !previewInputAllowed(event, this.root)
+    )
+      return;
+    const queue = this.context.queue;
+    const action =
+      event.key === 'J' || event.key === ']'
+        ? () => this.actions.next()
+        : event.key === 'K' || event.key === '['
+          ? () => this.actions.previous()
+          : ['q', 'b'].includes(event.key)
+            ? () => this.actions.queue(queue)
+            : event.key === 'l' && (queue === 'inbox' || queue === 'stream')
+              ? () => this.actions.move('later')
+              : event.key === 'd' && queue !== 'done'
+                ? () => this.actions.move('done')
+                : event.key === 'x' && this.actions.canDelete
+                  ? () => this.actions.move('delete')
+                  : undefined;
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void action();
+  };
+  dispose(): void {
+    this.disposed = true;
+    this.observer.disconnect();
+    this.root.removeEventListener('keydown', this.keydown, true);
+    this.footer.remove();
+    this.header.remove();
+  }
+}

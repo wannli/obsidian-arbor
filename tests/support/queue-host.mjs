@@ -1,0 +1,70 @@
+import { JSDOM } from 'jsdom';
+export { TFile, MarkdownView, Notice } from './obsidian.mjs';
+
+export class ItemView {
+  constructor(leaf) {
+    this.app = leaf.app;
+    this.leaf = leaf;
+    this.contentEl = leaf.contentEl;
+    this.scope = null;
+  }
+  registerEvent() {}
+  async setState() {}
+}
+export class Scope {
+  bindings = [];
+  register(modifiers, key, callback) {
+    this.bindings.push({ modifiers, key, callback });
+  }
+}
+export class Menu {
+  static latest;
+  constructor() {
+    this.items = [];
+    Menu.latest = this;
+  }
+  addItem(callback) {
+    const item = {
+      setTitle(v) {
+        this.title = v;
+        return this;
+      },
+      setChecked(v) {
+        this.checked = v;
+        return this;
+      },
+      setDisabled(v) {
+        this.disabled = v;
+        return this;
+      },
+      onClick(v) {
+        this.click = v;
+        return this;
+      },
+    };
+    callback(item);
+    this.items.push(item);
+    return this;
+  }
+  showAtMouseEvent() {}
+}
+export function documentFixture(html = '<div id="content"></div>') {
+  const window = new JSDOM(html).window;
+  const proto = window.HTMLElement.prototype;
+  proto.empty = function () {
+    this.replaceChildren();
+  };
+  proto.createEl = function (tag, opts = {}) {
+    const el = window.document.createElement(tag);
+    if (opts.text) el.textContent = opts.text;
+    if (opts.cls) el.className = opts.cls;
+    if (opts.href) el.setAttribute('href', opts.href);
+    for (const [key, value] of Object.entries(opts.attr ?? {})) el.setAttribute(key, value);
+    this.append(el);
+    return el;
+  };
+  proto.createDiv = function (opts) {
+    return this.createEl('div', opts);
+  };
+  return window.document;
+}

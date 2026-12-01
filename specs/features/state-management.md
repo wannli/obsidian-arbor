@@ -1,6 +1,6 @@
 ---
 created: 2026-11-24
-status: implemented-initial-slice-host-proof-pending
+status: implemented-queue-navigation-host-proof-pending
 ---
 
 # State management
@@ -34,23 +34,33 @@ A note can be readable without belonging to a queue, as in the Reader baseline.
 Do not impose a universal rule that all state changes are manual: preserved feed expiry and annotation retention have automatic effects.
 The exact interaction between those effects and Arbor's new marking flow remains unresolved.
 
-## Initial queue interface
+## Queue interface
 
-The authorised initial interface is one reading-queue pane with a queue selector.
-Use **Arbor: Open reading queues** to open it or return to the existing pane.
+The selected architecture is a hybrid QueueSession with stateless canonical fallback.
+See the [navigation handover](../../docs/research/261201-queue-navigation-options.md) for the evaluated alternatives.
+Use **Arbor: Open reading queues** to reveal the existing pane or create it in the native left sidedock.
+On phones and narrow mobile windows, this uses Obsidian's native drawer.
 It starts with Inbox and saves the selected queue in the workspace layout.
-The selector offers Stream, Inbox, Later, and Done.
+Compact Stream, Inbox, Later, and Done buttons show counts.
 
 Fileclass supplies article membership through its public inspection methods.
 The article class defaults to `article` and is configurable in Arbor settings.
 Folders, a legacy `type` field, and old `status` values do not establish membership or queue placement.
 
-The pane lists article titles with their paths, sorted by title and then path.
-A missing or blank title falls back to the filename.
-Opening a title uses normal Obsidian file navigation; it does not change state.
-Each row has a native menu for moving the article to another queue.
-Four command-palette actions also move the active article, including articles that are currently unqueued.
-These actions stay on the current file; they do not advance to another article.
+All four queues sort newest-first by valid published date, then a leading YYMMDD filename date, then title/path.
+Undated entries use timestamp zero. A missing or blank title falls back to the filename.
+Rows show feed, compact date, opened-before and extraction cues instead of the raw path; the path remains in the title tooltip.
+The most recent root reading leaf's article is highlighted.
+Opening a row reuses that root leaf and moves focus to the article; Cmd/Ctrl-click requests a new tab.
+Opening does not change reading state.
+Rows offer direct Later/Done actions where applicable and a native move menu.
+List triage stays in the list and retains the cursor at the next surviving row.
+Four existing command-palette move actions remain stationary, including for unqueued articles.
+
+Scoped list shortcuts are j/k or arrows, gg/G, Enter/o, l/d, 1–4, h or brackets, and r.
+Tab remains native focus traversal so every touch control also remains keyboard-accessible.
+Preview shortcuts are l/d for triage, J/K or brackets for article traversal, and q/b for the queue.
+Inputs, editing, selections, IME composition, modifiers, menus/modals and key-repeat suppress preview actions.
 
 A shared `ReadingQueues` module lists queues and explicitly changes state without a mounted reading view.
 Its Obsidian adapter uses Fileclass's validated `setValue` operation for the `reading` field.
@@ -62,7 +72,29 @@ No cross-device reservation or transactional guarantee is claimed.
 Metadata and Fileclass index events refresh the lists.
 Missing dependencies appear as errors, not empty queues.
 Missing or unsupported reading values stay unqueued until explicitly changed.
-The initial pane does not add deletion, bulk actions, feed refresh, extraction triggers, or Reader's full keyboard/filter interface.
+No bulk actions, feed refresh, extraction triggers, or filters are added.
+Delete is absent unless an ArticleDeletePort is supplied.
+This capability must preserve feed suppression and clipping/link retention; no raw trash fallback exists.
+
+## Article traversal and triage
+
+Queue entry captures a per-reading-leaf ordered snapshot.
+New arrivals do not enter that traversal; deleted or reclassified neighbours are skipped.
+Leaving the snapshot invalidates it.
+Dog-ear return, direct links and restart use canonical ordering without requiring queue entry.
+
+Native Markdown preview gets an end-of-article footer and one native header action menu.
+Stream/Inbox offer Later and Done; Later offers Done; Done offers Move to Later.
+Navigation includes Previous, queue position/reveal, and Next.
+A fresh Next at the tail reveals the same queue; Previous at the start stays put.
+The article leaf is never silently closed or switched to a different queue.
+
+In-article triage computes candidates before mutation, flushes/drains reading position, and advances only after confirmed success.
+Unconfirmed, rejected or blocked writes stay on the article and report the problem.
+Neighbours are revalidated after mutation; concurrent actions cannot cascade.
+The separate triage-and-next and next/previous commands share these operations.
+Start triaging Inbox/Stream and Read Later capture a queue snapshot.
+Safe-delete results advance only after deletion or a protected result that confirms movement out of the source queue.
 
 ## Verification
 
@@ -82,6 +114,6 @@ Existing Reader data is not rewritten automatically.
 See [typed schemas and persisted state](../../docs/planning/open-seams.md#typed-schemas-and-persisted-state) and
 [feed retention and marking](../../docs/planning/open-seams.md#feed-retention-and-marking).
 Eligibility beyond the configured article class and any additional automatic transition defaults remain unresolved.
-The initial selector/list interface is selected; native-host interaction and physical-device verification are still required.
+The hybrid queue interface and its defaults are selected; native-host interaction and physical-device verification are still required.
 The simulated host tests are not evidence of a successful native Obsidian run.
 Research state names and properties remain deferred; the reading field does not choose their representation.

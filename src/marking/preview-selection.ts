@@ -34,12 +34,14 @@ export function collectPreviewClipping(
     );
   const parent = (node: Node) => (node.nodeType === 1 ? (node as Element) : node.parentElement);
   if (
-    parent(original.startContainer)?.closest('.arbor-note-pills') ||
-    parent(original.endContainer)?.closest('.arbor-note-pills')
+    parent(original.startContainer)?.closest('.arbor-note-pills, .arbor-queue-footer') ||
+    parent(original.endContainer)?.closest('.arbor-note-pills, .arbor-queue-footer')
   )
     throw reject();
   const selectedContent = original.cloneContents();
-  selectedContent.querySelectorAll('.arbor-note-pills').forEach((pills) => pills.remove());
+  selectedContent
+    .querySelectorAll('.arbor-note-pills, .arbor-queue-footer')
+    .forEach((pills) => pills.remove());
   if (selectedContent.querySelector(unsupported)) throw reject();
   // Browser paragraph selection may use the parent element's child offsets, or
   // end at offset zero in the next paragraph. Inspect selected text, not the
@@ -50,7 +52,7 @@ export function collectPreviewClipping(
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!original.intersectsNode(node)) continue;
     const text = node as Text;
-    if (text.parentElement?.closest('.arbor-note-pills')) continue;
+    if (text.parentElement?.closest('.arbor-note-pills, .arbor-queue-footer')) continue;
     const from = original.startContainer === text ? original.startOffset : 0;
     const to = original.endContainer === text ? original.endOffset : text.length;
     // intersectsNode can include a node touched only at its endpoint.
@@ -66,7 +68,7 @@ export function collectPreviewClipping(
       !paragraph ||
       !root.contains(paragraph) ||
       [...paragraph.querySelectorAll(unsupported)].some(
-        (element) => !element.closest('.arbor-note-pills'),
+        (element) => !element.closest('.arbor-note-pills, .arbor-queue-footer'),
       )
     )
       throw reject();
@@ -100,7 +102,9 @@ export function collectPreviewClipping(
     throw new Error('The selection has foreign or unavailable source provenance.');
   const docId = owning(paragraphs.values().next().value!.first.node)?.context.docId;
   const prose = (fragment: DocumentFragment | HTMLElement): string => {
-    fragment.querySelectorAll('.arbor-note-pills').forEach((element) => element.remove());
+    fragment
+      .querySelectorAll('.arbor-note-pills, .arbor-queue-footer')
+      .forEach((element) => element.remove());
     return fragment.textContent ?? '';
   };
   return previewClippingPassage(

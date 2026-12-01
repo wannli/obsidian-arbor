@@ -10,7 +10,7 @@ status: consolidated-draft
 Targets are desktop, iPad, iPhone, and Android Boox. One architecture must account for different pane sizes, touch/keyboard input, and e-ink constraints; device success requires actual device evidence.
 
 A quiet, Obsidian-native reading view of the same Markdown file, not a second document.
-Native Obsidian Markdown reading mode is the default for `article`. Previous/Next buttons are always available there and step vertically by a screenful with overlap. These buttons stay within the article and never advance to another note. Horizontal book columns are not part of this selected interaction.
+Native Obsidian Markdown reading mode is the default for `article`. There are no on-screen pagination buttons or floating page controls. Desktop, iPad and iPhone use ordinary vertical scrolling. Hardware PageUp/PageDown/ArrowUp/ArrowDown keys step vertically by a screenful with 32px overlap, including on mobile/Android Boox. A fresh non-repeat press at a true boundary invokes the queue navigation callback; held keys cannot cascade across articles. Horizontal book columns are not part of this selected interaction.
 Notes recognised by Fileclass as `article` open in native reading mode by default. Other notes use normal Markdown opening unless reading mode is explicitly requested.
 Open as Markdown source switches the current note to Obsidian's native source editor without immediately forcing it back into reading mode.
 Switching views does not change type, state, or file location and does not create a copy.
@@ -18,11 +18,11 @@ Switching views does not change type, state, or file location and does not creat
 Reader can display other note types without requiring a URL or feed membership.
 Expose relevant shared Mark actions, without owning their creation or linking implementations.
 State management is a separate interface and spec; do not rebuild the old combined toolbar by assumption.
-The exact cross-interface shortcuts are unresolved.
+State management supplies the quiet end-of-article footer, a single native header bail-out menu, triage shortcuts, and queue traversal. Reading receives only the boundary callback; it does not import queue state. See the [state-management contract](state-management.md).
 
 ## Preserve from Reader
 
-Preserve reading position, dog-ear return, scrolling, keyboard and touch navigation, and device-local presentation behavior. Preserve page-at-a-time movement and boundary safety, but replace Reader's horizontal columns with the selected vertical screenful buttons in native reading mode.
+Preserve reading position, dog-ear return, scrolling, keyboard and touch navigation, and device-local presentation behavior. Preserve page-at-a-time movement and boundary safety, but replace Reader's horizontal columns with vertical hardware screenful stepping in native reading mode.
 Use the [preservation audit](../../docs/research/261124-reader-preservation-audit.md) for detailed source and test evidence.
 This does not preserve highlight-only actions removed by the Arbor direction.
 Changes to old queue controls and selection-mode shortcuts need reconciliation, not silent copying.
@@ -47,8 +47,8 @@ Actual mobile, e-ink, and cross-device claims require relevant device evidence; 
 
 ## Open details
 
-The earlier [view architecture investigation](../../docs/research/261125-reader-view-options.md) recommended a dedicated file view for horizontal book pages. The later [native-host prototype](../../docs/research/261125-native-reading-feasibility.md) found that ordinary native flow supports vertical screenful stepping while forcing horizontal columns breaks native paragraph navigation. Wannes selected native reading mode by default with always-available vertical screenful buttons; no pagination switch is needed. The prototype remains throwaway evidence, not a verified production implementation.
-Native opening/escape has an initial implementation. Durable position and dog-ear return are implemented on `feat/reading-position` with synthetic tests; native-host proof remains outstanding. Selection mapping for Mark and physical-device behavior remain unfinished.
+The earlier [view architecture investigation](../../docs/research/261125-reader-view-options.md) recommended a dedicated file view for horizontal book pages. The later [native-host prototype](../../docs/research/261125-native-reading-feasibility.md) found that ordinary native flow supports vertical screenful stepping while forcing horizontal columns breaks native paragraph navigation. Wannes initially selected vertical screenful buttons. The later [queue-navigation review](../../docs/research/261201-queue-navigation-options.md) supersedes that control choice: ordinary scrolling plus hardware paging, with no on-screen page buttons. The prototype remains throwaway evidence, not a verified production implementation.
+Native opening/escape has an initial implementation. Durable position and dog-ear return are implemented on `feat/reading-position` with synthetic tests; native-host proof remains outstanding. Queue navigation now has synthetic tests for screenful overlap, mobile activation, input/selection guards, fresh boundary presses and re-entrancy. The native reading host script uses keyboard events and checks that page buttons are absent. This implementation has not yet been integrated into dev or verified in native Obsidian or on physical devices.
 
 See [opening/navigation integration](../../docs/planning/open-seams.md#opening-and-navigation-integration).
 Default-view routing, explicit view override lifetime, and changes to controls need a bounded implementation contract.
@@ -59,7 +59,7 @@ See the [native reading evidence](../../docs/development/native-reading-slice.md
 Wannes approved preserving text-anchor position and dog-ear handoff for this slice.
 
 - Persist a normalized visible-text quotation in `bookmark`, at most 256 UTF-16 units. Never persist pixels or percentages.
-- Capture from native preview text, excluding properties, hidden content, controls, and embedded notes.
+- Capture from native preview text, excluding properties, hidden content, controls, embedded notes, and the generated queue footer. Clipping selection likewise excludes footer labels.
 - Save after a 300 ms scroll debounce. Flush captured pending state when leaving preview, closing a pane, or hiding the page.
 - Restore the first matching passage. Missing text leaves native opening behavior unchanged. Restoration never saves a replacement anchor.
 - Explicit native paragraph/line reveals take precedence. Interaction during opening cancels automatic restoration.

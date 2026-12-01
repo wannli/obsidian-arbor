@@ -1,48 +1,68 @@
 /* Obsidian loads this stylesheet into native and pop-out documents. Editor rules stay CM-scoped. */
-.is-mobile .arbor-reading-page-host {
-  position: relative;
-}
-.is-mobile .arbor-reading-page-controls {
-  position: absolute;
-  z-index: 5;
-  inset-inline-end: 12px;
-  /* The native mobile toolbar floats over the bottom of the view, not outside it. */
-  inset-block-end: calc(112px + env(safe-area-inset-bottom, 0px));
+.arbor-queue-tabs,
+.arbor-queue-actions {
   display: flex;
-  flex-direction: column;
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--background-secondary);
-  box-shadow: var(--shadow-s);
+  flex-wrap: wrap;
+  gap: 0.35em;
 }
-.is-mobile .arbor-reading-page-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  box-shadow: none;
-  background: transparent;
-  color: var(--text-muted);
-  opacity: 1;
+.arbor-queue-tabs button {
+  flex: 1 1 auto;
+  padding-inline: 0.4em;
 }
-.is-mobile .arbor-reading-page-button:hover,
-.is-mobile .arbor-reading-page-button:active {
+.arbor-queue-tabs button[aria-pressed='true'] {
   background: var(--background-modifier-hover);
-  color: var(--text-normal);
+  color: var(--text-accent);
+  font-weight: var(--font-semibold);
 }
-.is-mobile .arbor-reading-page-button:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
+.arbor-queue-refresh {
+  margin-block: 0.5em;
 }
-/* Keep the final passage scrollable above the floating controls. */
-.is-mobile .arbor-reading-page-host .markdown-preview-sizer {
-  padding-block-end: calc(230px + env(safe-area-inset-bottom, 0px));
+.arbor-queue-row {
+  padding-block: 0.75em;
+  border-block-end: 1px solid var(--background-modifier-border);
+}
+.arbor-queue-row[aria-current='true'] {
+  border-inline-start: 3px solid var(--interactive-accent);
+  padding-inline-start: 0.5em;
+}
+.arbor-queue-row > a {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.arbor-queue-meta {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  margin-block: 0.35em;
+}
+.arbor-queue-footer {
+  max-width: var(--file-line-width);
+  margin: 1em auto;
+  padding: 1em var(--file-margins, 16px);
+  border-block-start: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+}
+.arbor-queue-footer .arbor-queue-actions {
+  justify-content: center;
+}
+.arbor-queue-traversal {
+  margin-block-start: 0.75em;
+}
+.arbor-queue-traversal button {
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.is-mobile .arbor-queue-footer {
+  padding-block-end: calc(112px + env(safe-area-inset-bottom, 0px));
+}
+@media (pointer: coarse) {
+  .arbor-queue-view button,
+  .arbor-queue-footer button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .arbor-captured-note .setting-item,
 .arbor-captured-note .setting-item-control {

@@ -1,3 +1,4 @@
+import { articleTitle, compareArticles } from '../platform/article-order.ts';
 import { errorMessage } from '../platform/async.ts';
 export const readingStates = ['stream', 'inbox', 'later', 'done'] as const;
 export type ReadingState = (typeof readingStates)[number];
@@ -16,6 +17,11 @@ export interface QueueEntry {
   path: string;
   title: string;
   state: ReadingState;
+  published?: unknown;
+  feed?: unknown;
+  bookmark?: unknown;
+  extraction?: unknown;
+  error?: unknown;
 }
 
 /** Fileclass supplies membership; the host supplies serialized frontmatter writes. */
@@ -42,18 +48,24 @@ export class ReadingQueues<File> {
 
   async list(state: ReadingState): Promise<QueueEntry[]> {
     if (!isReadingState(state)) throw new Error('Unknown reading queue.');
+    return (await this.entries()).filter((entry) => entry.state === state);
+  }
+
+  async entries(): Promise<QueueEntry[]> {
     const notes = await this.environment.articles();
     return notes
-      .filter(({ values }) => values.reading === state)
+      .filter(({ values }) => isReadingState(values.reading))
       .map(({ path, values }) => ({
         path,
-        title:
-          typeof values.title === 'string' && values.title.trim()
-            ? values.title.trim()
-            : path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/u, ''),
-        state,
+        title: articleTitle(path, values.title),
+        state: values.reading as ReadingState,
+        published: values.published,
+        feed: values.feed,
+        bookmark: values.bookmark,
+        extraction: values.extraction,
+        error: values.error,
       }))
-      .sort((a, b) => a.title.localeCompare(b.title) || a.path.localeCompare(b.path));
+      .sort(compareArticles);
   }
 
   /** Explicitly setting a valid state may also queue an article with missing/unknown state. */

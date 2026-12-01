@@ -9,7 +9,7 @@ try {
     const arbor = app.plugins.plugins.arbor;
     const alias = app.plugins.plugins.fileclass?.settings?.fileClassAlias;
     if (!arbor || !alias || !/^[-\\w]+$/.test(alias)) throw new Error('Fixture plugins are unavailable.');
-    const path = 'Arbor button proof ' + Date.now() + '.md';
+    const path = 'Arbor hardware paging proof ' + Date.now() + '.md';
     if (app.vault.getAbstractFileByPath(path)) throw new Error('Synthetic fixture path occupied.');
     const markdown = '---\\n' + alias + ': ' + JSON.stringify(arbor.articleClass) + '\\n---\\n\\n' +
       Array.from({ length: 160 }, (_, i) => 'Paragraph ' + i + ' ' + 'reading passage '.repeat(22)).join('\\n\\n');
@@ -29,32 +29,33 @@ try {
       const view = await waitFor(() => leaf.view?.file === file && leaf.view.getMode?.() === 'preview'
         && leaf.view.previewMode?.containerEl?.textContent?.length > 100 ? leaf.view : null);
       const root = view.previewMode.containerEl;
-      const actions = () => [...view.containerEl.querySelectorAll('[aria-label]')];
-      const button = (name) => actions().find((element) => element.getAttribute('aria-label') === name);
-      await waitFor(() => button('Page down') && button('Page up'));
-      if (button('Page down').hidden || button('Page up').hidden)
-        throw new Error('Page controls are unexpectedly hidden.');
+      if (view.containerEl.querySelector('[aria-label="Page down"], [aria-label="Page up"], .arbor-reading-page-controls'))
+        throw new Error('Obsolete on-screen pagination controls are mounted.');
       const viewport = await waitFor(() => [root, ...root.querySelectorAll('*')].find((element) =>
-          /auto|scroll/.test(getComputedStyle(element).overflowY)
-          && element.clientHeight > 100 && element.scrollHeight > element.clientHeight));
-        let next = 0, previous = 0;
-        for (let i = 0; i < 35; i++) {
-          const before = viewport.scrollTop, end = viewport.scrollHeight - viewport.clientHeight;
-          button('Page down')?.click();
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          if (before < end - 2 && viewport.scrollTop <= before)
-            throw new Error('Page down stopped before the end of the article.');
-          next++;
-        }
-        for (let i = 0; i < 35; i++) {
-          const before = viewport.scrollTop;
-          button('Page up')?.click();
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          if (before > 2 && viewport.scrollTop >= before)
-            throw new Error('Page up did not move back.');
-          previous++;
-        }
-        return { next, previous, finalTop: viewport.scrollTop, mode: view.getMode() };
+        /auto|scroll/.test(getComputedStyle(element).overflowY)
+        && element.clientHeight > 100 && element.scrollHeight > element.clientHeight));
+      app.workspace.setActiveLeaf(leaf, { focus: true });
+      const press = (key) => view.containerEl.dispatchEvent(new KeyboardEvent('keydown', {
+        key, bubbles: true, cancelable: true,
+      }));
+      let next = 0, previous = 0;
+      // Stop at the boundary: a fresh subsequent press belongs to queue navigation.
+      while (viewport.scrollTop < viewport.scrollHeight - viewport.clientHeight - 2 && next < 200) {
+        const before = viewport.scrollTop;
+        press(next % 2 ? 'ArrowDown' : 'PageDown');
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (viewport.scrollTop <= before) throw new Error('Hardware paging stopped before the end.');
+        next++;
+      }
+      while (viewport.scrollTop > 2 && previous < 200) {
+        const before = viewport.scrollTop;
+        press(previous % 2 ? 'ArrowUp' : 'PageUp');
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (viewport.scrollTop >= before) throw new Error('Hardware paging did not move back.');
+        previous++;
+      }
+      if (!next || !previous || viewport.scrollTop > 2) throw new Error('Hardware paging did not traverse the article.');
+      return { next, previous, finalTop: viewport.scrollTop, mode: view.getMode(), paginationButtons: 0 };
     } finally {
       const wasActive = app.workspace.activeLeaf === leaf;
       leaf?.detach();

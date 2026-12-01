@@ -1,5 +1,6 @@
 import type { MarkdownView, TFile, WorkspaceLeaf } from 'obsidian';
 import { nextScreenPosition } from './screenful.ts';
+import { previewInputAllowed } from '../platform/preview-input.ts';
 
 /** The public preview container surrounds the native scroll surface. */
 export function nativeViewport(root: HTMLElement): HTMLElement | undefined {
@@ -30,36 +31,71 @@ export function stepScreen(viewport: HTMLElement, direction: -1 | 1): void {
 interface ReadingControls {
   file: TFile;
   view: MarkdownView;
-  previous: HTMLElement;
-  next: HTMLElement;
-  stack?: HTMLElement;
+  dispose(): void;
 }
 
-/** Page controls shared by an article's native reading and editing modes. */
+/** Hardware paging only. Queue policy is supplied by the composition root. */
 export class NativeReadingView {
   private readonly controls = new Map<WorkspaceLeaf, ReadingControls>();
+  private boundaryBusy = false;
+  private readonly boundary: (leaf: WorkspaceLeaf, direction: -1 | 1) => Promise<void>;
+  constructor(
+    boundary: (leaf: WorkspaceLeaf, direction: -1 | 1) => Promise<void> = async () => {},
+  ) {
+    this.boundary = boundary;
+  }
 
   show(leaf: WorkspaceLeaf, view: MarkdownView, file: TFile): void {
     const current = this.controls.get(leaf);
     if (current?.view === view && current.file === file) return;
     this.remove(leaf);
-    const previous = view.addAction('chevron-up', 'Page up', () => this.step(leaf, -1));
-    const next = view.addAction('chevron-down', 'Page down', () => this.step(leaf, 1));
-    let stack: HTMLElement | undefined;
-    if (view.contentEl.ownerDocument.body.classList.contains('is-mobile')) {
-      stack = view.contentEl.ownerDocument.createElement('div');
-      stack.className = 'arbor-reading-page-controls';
-      stack.setAttribute('role', 'group');
-      stack.setAttribute('aria-label', 'Page controls');
-      previous.classList.add('arbor-reading-page-button');
-      next.classList.add('arbor-reading-page-button');
-      stack.append(previous, next);
-      view.contentEl.classList.add('arbor-reading-page-host');
-      view.contentEl.append(stack);
-    }
-    this.controls.set(leaf, { file, view, previous, next, stack });
+    const root = view.containerEl ?? view.contentEl;
+    const keydown = (event: KeyboardEvent) => {
+      const direction = ['PageDown', 'ArrowDown'].includes(event.key)
+        ? 1
+        : ['PageUp', 'ArrowUp'].includes(event.key)
+          ? -1
+          : undefined;
+      if (
+        !direction ||
+        leaf.view !== view ||
+        view.file !== file ||
+        view.app.workspace.activeLeaf !== leaf ||
+        view.getMode() !== 'preview' ||
+        !previewInputAllowed(event, root)
+      )
+        return;
+      // Also handles short/image-only articles, where no overflowing viewport exists.
+      const viewport =
+        nativeViewport(view.previewMode.containerEl) ??
+        view.previewMode.containerEl.querySelector<HTMLElement>('.markdown-preview-view') ??
+        view.previewMode.containerEl;
+      if (viewport.clientHeight <= 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.boundaryBusy) return;
+      const end = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      const atBoundary = direction === 1 ? viewport.scrollTop >= end - 1 : viewport.scrollTop <= 1;
+      if (!atBoundary) {
+        stepScreen(viewport, direction);
+        return;
+      }
+      this.boundaryBusy = true;
+      void this.boundary(leaf, direction).finally(() => {
+        this.boundaryBusy = false;
+      });
+    };
+    // Hardware events can target body when native preview has no focused descendant.
+    // This document listener is scoped by active leaf, file identity, preview and input guards.
+    root.ownerDocument.addEventListener('keydown', keydown, true);
+    this.controls.set(leaf, {
+      file,
+      view,
+      dispose: () => root.ownerDocument.removeEventListener('keydown', keydown, true),
+    });
   }
 
+  /** Explicit command compatibility; never mounts on-screen pagination controls. */
   step(leaf: WorkspaceLeaf, direction: -1 | 1): void {
     const control = this.controls.get(leaf);
     if (!control || leaf.view !== control.view || control.view.file !== control.file) return;
@@ -80,15 +116,9 @@ export class NativeReadingView {
   }
 
   remove(leaf: WorkspaceLeaf): void {
-    const control = this.controls.get(leaf);
-    if (!control) return;
-    control.previous.remove();
-    control.next.remove();
-    control.stack?.remove();
-    if (control.stack) control.view.contentEl.classList.remove('arbor-reading-page-host');
+    this.controls.get(leaf)?.dispose();
     this.controls.delete(leaf);
   }
-
   dispose(): void {
     for (const leaf of this.controls.keys()) this.remove(leaf);
   }

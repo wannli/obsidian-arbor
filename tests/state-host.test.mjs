@@ -78,7 +78,11 @@ function fixture() {
 test('adapter uses Fileclass membership and its validated writer, not a binding alias or type field', async () => {
   const f = fixture();
   assert.equal((await f.queues.list('inbox')).length, 1);
-  assert.deepEqual(f.calls[0], ['list', 'article', { columns: ['title', 'reading'] }]);
+  assert.deepEqual(f.calls[0], [
+    'list',
+    'article',
+    { columns: ['title', 'reading', 'published', 'feed', 'bookmark', 'extraction', 'error'] },
+  ]);
   assert.equal((await f.queues.move('Article.md', 'later')).outcome, 'saved');
   assert.deepEqual(
     f.calls.find(([action]) => action === 'set'),

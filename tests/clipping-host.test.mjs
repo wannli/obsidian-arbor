@@ -243,6 +243,33 @@ test('reading multi-paragraph selections ignore interspersed generated pills wit
   f.controller.abort();
 });
 
+test('queue footer labels are never captured, including selections ending inside the footer', async () => {
+  for (const endInside of [false, true]) {
+    const f = fixture({ mode: 'preview' });
+    const footer = f.preview.ownerDocument.createElement('div');
+    footer.className = 'arbor-queue-footer';
+    footer.innerHTML = '<p>Inbox 1 of 12</p><button>Later →</button>';
+    f.preview.append(footer);
+    if (endInside) {
+      const range = f.doc.createRange();
+      range.setStart(f.preview.querySelector('p').firstChild, 0);
+      range.setEnd(footer.querySelector('p').firstChild, 5);
+      f.doc.getSelection().addRange(range);
+    } else f.select();
+    f.commands[0].callback();
+    await settle();
+    if (endInside) {
+      assert.equal(f.files.size, 1);
+      assert.match(Notice.messages.at(-1), /generated content/);
+    } else {
+      const saved = [...f.files.values()].find((file) => file !== f.source);
+      assert.ok(saved, Notice.messages.join('\n'));
+      assert.doesNotMatch(saved.content, /Inbox 1 of 12|Later/);
+    }
+    f.controller.abort();
+  }
+});
+
 test('inline type controls are excluded from capture offsets/text while endpoints inside controls remain unsupported', async () => {
   for (const selection of ['after-pill', 'across-pill', 'inside-pill']) {
     const f = fixture({ mode: 'preview' }),

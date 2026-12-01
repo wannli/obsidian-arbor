@@ -1,10 +1,21 @@
 import { errorMessage } from '../platform/async.ts';
-import { ItemView, Menu, Setting } from 'obsidian';
+import { MAX_BOOKMARK_LENGTH } from '../platform/limits.ts';
+import { articleTimestamp } from '../platform/article-order.ts';
+import { previewInputAllowed } from '../platform/preview-input.ts';
+import { ItemView, Menu, Scope } from 'obsidian';
 import type { TFile, WorkspaceLeaf } from 'obsidian';
 import { isReadingState, queueLabels, readingStates } from './states.ts';
-import type { ReadingQueues, ReadingState } from './states.ts';
+import type { QueueEntry, ReadingQueues, ReadingState } from './states.ts';
+import type { QueueNavigation } from './navigation.ts';
 
 export const queueViewType = 'arbor-reading-queues';
+
+function sourceName(value: unknown): string {
+  const text = Array.isArray(value) ? value[0] : value;
+  if (typeof text !== 'string') return '';
+  const link = /^\[\[([^\]]+)\]\]$/u.exec(text);
+  return link ? link[1]!.split('|').pop()!.split('/').pop()!.replace(/\.md$/u, '') : text;
+}
 
 export class QueueView extends ItemView {
   private queue: ReadingState = 'inbox';
@@ -14,12 +25,55 @@ export class QueueView extends ItemView {
   private moving = false;
   private status?: HTMLElement;
   private rows?: HTMLElement;
+  private tabs = new Map<ReadingState, HTMLButtonElement>();
+  private entries: QueueEntry[] = [];
+  private cursor = 0;
+  private previousG = 0;
 
   constructor(
     leaf: WorkspaceLeaf,
     private readonly queues: ReadingQueues<TFile>,
+    private readonly queueNavigation: Pick<QueueNavigation, 'open' | 'deletePort'>,
   ) {
     super(leaf);
+    this.scope ??= new Scope(this.app.scope);
+    const bind = (key: string, action: () => void, modifiers: 'Shift'[] = []) => {
+      this.scope!.register(modifiers, key, (event) => {
+        if (!previewInputAllowed(event, this.contentEl)) return;
+        action();
+        return false;
+      });
+    };
+    bind('j', () => this.select(this.cursor + 1));
+    bind('ArrowDown', () => this.select(this.cursor + 1));
+    bind('k', () => this.select(this.cursor - 1));
+    bind('ArrowUp', () => this.select(this.cursor - 1));
+    bind('g', () => {
+      const now = Date.now();
+      if (now - this.previousG < 600) this.select(0);
+      this.previousG = now;
+    });
+    bind('G', () => this.select(this.entries.length - 1), ['Shift']);
+    for (const key of ['Enter', 'o'])
+      bind(key, () => {
+        const entry = this.entries[this.cursor];
+        if (entry) void this.open(entry);
+      });
+    bind('l', () => this.moveSelected('later'));
+    bind('d', () => this.moveSelected('done'));
+    bind('x', () => {
+      const entry = this.entries[this.cursor];
+      if (entry && this.queueNavigation.deletePort) void this.remove(entry.path);
+    });
+    readingStates.forEach((state, i) => bind(String(i + 1), () => this.choose(state)));
+    const cycle = (direction: number) =>
+      this.choose(readingStates[(readingStates.indexOf(this.queue) + direction + 4) % 4]!);
+    bind('h', () => cycle(-1));
+    bind('[', () => cycle(-1));
+    bind(']', () => cycle(1));
+    bind('r', () => {
+      void this.refresh();
+    });
   }
   getViewType(): string {
     return queueViewType;
@@ -41,127 +95,198 @@ export class QueueView extends ItemView {
     await super.setState(state, result);
     if (!this.closed) this.draw();
   }
-
   async onOpen(): Promise<void> {
     this.closed = false;
+    this.contentEl.classList.add('arbor-queue-view');
+    this.contentEl.tabIndex = 0;
     this.draw();
     this.registerEvent(this.app.metadataCache.on('changed', () => this.scheduleRefresh()));
     this.registerEvent(this.app.metadataCache.on('resolved', () => this.scheduleRefresh()));
     this.registerEvent(this.app.vault.on('rename', () => this.scheduleRefresh()));
     this.registerEvent(this.app.vault.on('delete', () => this.scheduleRefresh()));
-    // Fileclass emits this documented workspace event after rebuilding membership.
     this.registerEvent(
       this.app.workspace.on('fileclass:indexed' as 'layout-change', () => this.scheduleRefresh()),
     );
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.scheduleRefresh()));
   }
-
   async onClose(): Promise<void> {
     this.closed = true;
     this.generation++;
     clearTimeout(this.timer);
   }
-
-  private draw(): void {
-    this.contentEl.empty();
-    new Setting(this.contentEl)
-      .setName('Queue')
-      .addDropdown((dropdown) => {
-        for (const state of readingStates) dropdown.addOption(state, queueLabels[state]);
-        dropdown.setValue(this.queue).onChange((value) => {
-          if (!isReadingState(value)) return;
-          this.queue = value;
-          this.app.workspace.requestSaveLayout();
-          if (this.status) this.status.textContent = '';
-          void this.refresh();
-        });
-        dropdown.selectEl.setAttribute('aria-label', 'Reading queue');
-      })
-      .addButton((button) =>
-        button
-          .setIcon('refresh-cw')
-          .setTooltip('Refresh queue')
-          .onClick(() => {
-            void this.refresh();
-          }),
-      );
-    this.status = this.contentEl.createDiv({ attr: { role: 'status', 'aria-live': 'polite' } });
-    this.rows = this.contentEl.createDiv();
+  private choose(state: ReadingState): void {
+    this.queue = state;
+    this.cursor = 0;
+    this.app.workspace.requestSaveLayout();
+    if (this.status) this.status.textContent = '';
     void this.refresh();
   }
-
+  private draw(): void {
+    this.contentEl.empty();
+    this.tabs.clear();
+    const tabs = this.contentEl.createDiv({
+      cls: 'arbor-queue-tabs',
+      attr: { role: 'group', 'aria-label': 'Reading queue' },
+    });
+    for (const state of readingStates) {
+      const tab = tabs.createEl('button', { text: queueLabels[state] });
+      tab.addEventListener('click', () => this.choose(state));
+      this.tabs.set(state, tab);
+    }
+    const refresh = this.contentEl.createEl('button', {
+      text: 'Refresh',
+      cls: 'arbor-queue-refresh',
+    });
+    refresh.addEventListener('click', () => {
+      void this.refresh();
+    });
+    this.status = this.contentEl.createDiv({ attr: { role: 'status', 'aria-live': 'polite' } });
+    this.rows = this.contentEl.createDiv({ cls: 'arbor-queue-rows' });
+    void this.refresh();
+  }
   scheduleRefresh(): void {
     if (this.closed) return;
+    this.generation++;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       void this.refresh();
     }, 150);
   }
-
   async refresh(): Promise<void> {
     if (this.closed || !this.rows) return;
-    const generation = ++this.generation;
-    const state = this.queue;
+    const generation = ++this.generation,
+      state = this.queue;
     try {
-      const entries = await this.queues.list(state);
+      const all = await this.queues.entries();
       if (this.closed || generation !== this.generation) return;
-      const focusedPath = this.contentEl.contains(this.contentEl.ownerDocument.activeElement)
-        ? (this.contentEl.ownerDocument.activeElement as HTMLElement)?.dataset.articlePath
-        : undefined;
+      const entries = all.filter((e) => e.state === state);
+      const selectedPath = this.entries[this.cursor]?.path;
+      const focused = this.rows.contains(this.contentEl.ownerDocument.activeElement);
+      this.entries = entries;
+      const keptIndex = entries.findIndex((e) => e.path === selectedPath);
+      this.cursor =
+        keptIndex >= 0 ? keptIndex : Math.min(this.cursor, Math.max(0, entries.length - 1));
+      for (const [queue, tab] of this.tabs) {
+        tab.textContent = `${queueLabels[queue]} ${all.filter((e) => e.state === queue).length}`;
+        tab.setAttribute('aria-pressed', String(queue === state));
+      }
       this.rows.empty();
       if (!entries.length)
         this.rows.createEl('p', { text: `No articles in ${queueLabels[state]}.` });
-      for (const entry of entries) {
-        const row = new Setting(this.rows).setDesc(entry.path);
-        const link = row.nameEl.createEl('a', {
+      const activePath = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view;
+      const filePath =
+        activePath && 'file' in activePath ? (activePath.file as TFile | null)?.path : undefined;
+      for (const [index, entry] of entries.entries()) {
+        const row = this.rows.createDiv({ cls: 'arbor-queue-row' });
+        row.dataset.articlePath = entry.path;
+        if (filePath === entry.path) row.setAttribute('aria-current', 'true');
+        const link = row.createEl('a', {
           text: entry.title,
           href: entry.path,
           cls: 'internal-link',
+          attr: { title: entry.path },
         });
         link.dataset.articlePath = entry.path;
+        link.tabIndex = index === this.cursor ? 0 : -1;
+        link.addEventListener('focus', () => {
+          this.cursor = index;
+        });
         link.addEventListener('click', (event) => {
           event.preventDefault();
-          void this.app.workspace
-            .openLinkText(entry.path, '', event.ctrlKey || event.metaKey)
-            .catch((error: unknown) => this.showError(error));
+          this.cursor = index;
+          void this.open(entry, event.ctrlKey || event.metaKey);
         });
-        row.addButton((button) => {
-          button
-            .setIcon('arrow-right-left')
-            .setTooltip(`Move ${entry.title} to another queue`)
-            .setDisabled(this.moving);
-          button.buttonEl.dataset.articlePath = entry.path;
-          button.onClick((event) => {
-            const menu = new Menu();
-            for (const target of readingStates) {
-              menu.addItem((item) =>
-                item
-                  .setTitle(queueLabels[target])
-                  .setChecked(target === state)
-                  .setDisabled(target === state || this.moving)
-                  .onClick(() => this.move(entry.path, target)),
-              );
-            }
-            menu.showAtMouseEvent(event);
+        const meta: string[] = [];
+        const feed = sourceName(entry.feed);
+        if (feed) meta.push(feed);
+        const timestamp = articleTimestamp(entry.path, entry.published);
+        if (timestamp)
+          meta.push(
+            new Date(timestamp).toLocaleDateString(undefined, {
+              month: 'short',
+              day: 'numeric',
+              timeZone: 'UTC',
+            }),
+          );
+        const bookmark =
+          typeof entry.bookmark === 'string' ? entry.bookmark.replace(/\s+/gu, ' ').trim() : '';
+        if (bookmark && bookmark.length <= MAX_BOOKMARK_LENGTH) meta.push('Opened');
+        if (entry.extraction === 'failed') meta.push('Extraction failed');
+        else if (entry.extraction === 'pending') meta.push('Pending extraction');
+        row.createDiv({ text: meta.join(' · '), cls: 'arbor-queue-meta' });
+        const actions = row.createDiv({ cls: 'arbor-queue-actions' });
+        const action = (label: string, click: (event: MouseEvent) => void) => {
+          const button = actions.createEl('button', { text: label });
+          button.disabled = this.moving;
+          button.setAttribute('aria-label', `${label}: ${entry.title}`);
+          button.addEventListener('click', (event) => {
+            this.cursor = index;
+            click(event);
           });
+        };
+        if (state === 'stream' || state === 'inbox')
+          action('Later', () => {
+            void this.move(entry.path, 'later');
+          });
+        if (state !== 'done')
+          action('Done', () => {
+            void this.move(entry.path, 'done');
+          });
+        action('Move…', (event) => {
+          const menu = new Menu();
+          for (const target of readingStates)
+            menu.addItem((item) =>
+              item
+                .setTitle(queueLabels[target])
+                .setChecked(target === state)
+                .setDisabled(target === state || this.moving)
+                .onClick(() => this.move(entry.path, target)),
+            );
+          if (this.queueNavigation.deletePort)
+            menu.addItem((item) => item.setTitle('Delete').onClick(() => this.remove(entry.path)));
+          menu.showAtMouseEvent(event);
         });
       }
-      if (focusedPath) {
-        const links = Array.from(this.rows.querySelectorAll<HTMLAnchorElement>('a'));
-        (links.find((link) => link.dataset.articlePath === focusedPath) ?? links[0])?.focus();
-      }
+      if (focused) this.select(this.cursor);
     } catch (error) {
       if (!this.closed && generation === this.generation) {
+        this.entries = [];
         this.rows.empty();
         this.rows.createEl('p', { text: errorMessage(error), attr: { role: 'alert' } });
       }
     }
   }
-
+  private select(index: number): void {
+    this.cursor = Math.max(0, Math.min(index, this.entries.length - 1));
+    const links = this.rows?.querySelectorAll<HTMLAnchorElement>('a');
+    links?.forEach((link, i) => {
+      link.tabIndex = i === this.cursor ? 0 : -1;
+    });
+    links?.[this.cursor]?.focus();
+  }
+  private open(entry: QueueEntry, newTab = false): Promise<void> {
+    return this.queueNavigation.open(this.queue, this.entries, entry.path, newTab);
+  }
+  private moveSelected(state: ReadingState): void {
+    const entry = this.entries[this.cursor];
+    if (entry) void this.move(entry.path, state);
+  }
   private showError(error: unknown): void {
     if (!this.closed && this.status) this.status.textContent = errorMessage(error);
   }
-
+  private async remove(path: string): Promise<void> {
+    if (!this.queueNavigation.deletePort || this.moving || this.closed) return;
+    this.moving = true;
+    try {
+      const result = await this.queueNavigation.deletePort.delete(path);
+      if (result.outcome !== 'deleted') this.showError(result.message);
+    } catch (error) {
+      this.showError(error);
+    } finally {
+      this.moving = false;
+      await this.refresh();
+    }
+  }
   private async move(path: string, target: ReadingState): Promise<void> {
     if (this.moving || this.closed) return;
     this.moving = true;

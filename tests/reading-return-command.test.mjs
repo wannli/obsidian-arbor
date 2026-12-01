@@ -24,6 +24,7 @@ const { Arbor, Notice, TFile } = await bundleTest(
       export class Modal {}
       export class ItemView {}
       export class Menu {}
+      export class Scope {}
       export class Setting {}
       export class PluginSettingTab {}
 
