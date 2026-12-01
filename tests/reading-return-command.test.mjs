@@ -23,6 +23,7 @@ const { Arbor, Notice, TFile, flushPositionBeforeNavigation } = await bundleTest
 
       export class Modal {}
       export class ItemView {}
+      export {setIcon, setTooltip} from ${JSON.stringify(new URL('./support/queue-host.mjs', import.meta.url).href)};
       export class Menu {}
       export class Scope {}
       export class Setting {}

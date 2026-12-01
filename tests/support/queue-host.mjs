@@ -34,6 +34,10 @@ export class Menu {
         this.title = v;
         return this;
       },
+      setIcon(v) {
+        this.icon = v;
+        return this;
+      },
       setChecked(v) {
         this.checked = v;
         return this;
@@ -52,6 +56,15 @@ export class Menu {
     return this;
   }
   showAtMouseEvent() {}
+}
+export function setIcon(el, icon) {
+  const svg = el.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.dataset.icon = icon;
+  svg.classList.add('svg-icon');
+  el.replaceChildren(svg);
+}
+export function setTooltip(el, label) {
+  el.dataset.tooltip = label;
 }
 export function documentFixture(html = '<div id="content"></div>') {
   const window = new JSDOM(html).window;

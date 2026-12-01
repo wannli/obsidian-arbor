@@ -19,7 +19,7 @@ try {
     const buttons = [...lastRow.querySelectorAll('button')];
     const bottom = Math.max(...buttons.map(button => button.getBoundingClientRect().bottom));
     const tabs = [...document.querySelectorAll('.arbor-queue-tabs')]
-      .map(tab => [...tab.children].map(button => button.textContent));
+      .map(tab => [...tab.children].map(button => button.getAttribute('aria-label')));
     return {
       footerParent: footer.parentElement.className,
       afterButtons: backlinks.getBoundingClientRect().top - bottom,
@@ -37,7 +37,7 @@ try {
   assert.ok(result.tabs.length, 'Open the reading queue alongside the article.');
   for (const labels of result.tabs) {
     assert.deepEqual(labels.slice(0, 2), ['Inbox', 'Stream']);
-    assert.match(labels[2], /^Later \d+$/u);
+    assert.match(labels[2], /^Later \(\d+\)$/u);
     assert.equal(labels[3], 'Done');
   }
   assert.equal(host.errors.length, 0);

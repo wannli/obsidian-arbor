@@ -37,7 +37,7 @@ function fixture() {
           path: 'Article.md',
           title: 'An article',
           state,
-          published: '2026-12-01',
+          published: '2026-11-27',
           feed: '[[Feeds/Example|Example]]',
           bookmark: 'Some prose',
           extraction: 'failed',
@@ -56,7 +56,9 @@ function fixture() {
   };
   const view = new QueueView({ app, contentEl }, queues, navigation);
   const button = (text) =>
-    [...contentEl.querySelectorAll('button')].find((b) => b.textContent.startsWith(text));
+    [...contentEl.querySelectorAll('button')].find((b) =>
+      (b.getAttribute('aria-label') ?? b.textContent).startsWith(text),
+    );
   const key = (name) =>
     view.scope.bindings
       .find((b) => b.key === name)
@@ -82,11 +84,26 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
   await f.view.onOpen();
   await settle();
   assert.deepEqual(
-    [...f.contentEl.querySelectorAll('.arbor-queue-tabs button')].map((b) => b.textContent),
-    ['Inbox', 'Stream', 'Later 0', 'Done'],
+    [...f.contentEl.querySelectorAll('.arbor-queue-tabs button')].map((b) =>
+      b.getAttribute('aria-label'),
+    ),
+    ['Inbox', 'Stream', 'Later (0)', 'Done'],
   );
+  const tabs = [...f.contentEl.querySelectorAll('.arbor-queue-tabs button')];
+  assert.deepEqual(
+    tabs.map((tab) => tab.querySelector('svg').dataset.icon),
+    ['inbox', 'waves', 'bookmark', 'archive'],
+  );
+  assert.deepEqual(
+    tabs.map((tab) => tab.textContent),
+    ['', '', '0', ''],
+  );
+  for (const tab of tabs) {
+    assert.equal(tab.dataset.tooltip, tab.getAttribute('aria-label'));
+    assert.equal(tab.querySelector('.arbor-queue-icon').getAttribute('aria-hidden'), 'true');
+  }
   assert.equal(f.contentEl.querySelector('.arbor-queue-refresh'), null);
-  assert.match(f.contentEl.textContent, /Example · (?:Dec 1|1 Dec) · Opened · Extraction failed/u);
+  assert.match(f.contentEl.textContent, /Example · 27 Nov · Opened · Extraction failed/u);
   assert.equal(f.contentEl.querySelector('.arbor-queue-row').getAttribute('aria-current'), 'true');
   f.contentEl.querySelector('a').dispatchEvent(
     new f.document.defaultView.MouseEvent('click', {
@@ -99,17 +116,33 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
   assert.equal(f.opened[0][0], 'inbox');
   assert.equal(f.opened[0][1][0].path, 'Article.md');
   assert.deepEqual(f.opened[0].slice(2), ['Article.md', true]);
+  const heading = f.contentEl.querySelector('.arbor-queue-row-heading');
+  assert.equal(heading.querySelector('a').textContent, 'An article');
+  const actions = [...heading.querySelectorAll('button')];
+  assert.deepEqual(
+    actions.map((button) => button.querySelector('svg').dataset.icon),
+    ['bookmark', 'archive', 'ellipsis'],
+  );
+  assert.deepEqual(
+    actions.map((button) => button.textContent),
+    ['', '', ''],
+  );
+  assert.deepEqual(
+    actions.map((button) => button.getAttribute('aria-label')),
+    ['Later: An article', 'Done: An article', 'Move…: An article'],
+  );
   f.button('Later').click(); // tab, not triage
   await settle();
   assert.match(f.contentEl.textContent, /No articles in Later/u);
   f.button('Inbox').click();
   await settle();
   [...f.contentEl.querySelectorAll('.arbor-queue-actions button')]
-    .find((b) => b.textContent === 'Later')
+    .find((b) => b.getAttribute('aria-label').startsWith('Later:'))
     .click();
   await settle();
   assert.equal(f.getState(), 'later');
-  assert.equal(f.button('Later').textContent, 'Later 1');
+  assert.equal(f.button('Later').getAttribute('aria-label'), 'Later (1)');
+  assert.equal(f.button('Later').textContent, '1');
   assert.match(f.contentEl.textContent, /No articles in Inbox/u);
   assert.equal(f.opened.length, 1);
   await f.view.onClose();

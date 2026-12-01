@@ -6,7 +6,8 @@
   gap: 0.35em;
 }
 .arbor-queue-tabs button {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
   padding-inline: 0.4em;
 }
 .arbor-queue-tabs button[aria-pressed='true'] {
@@ -22,12 +23,45 @@
   border-inline-start: 3px solid var(--interactive-accent);
   padding-inline-start: 0.5em;
 }
-.arbor-queue-row > a {
+.arbor-queue-row-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5em;
+}
+.arbor-queue-row-heading > a {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+.arbor-queue-row-heading .arbor-queue-actions {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+.arbor-queue-row-heading button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+}
+.arbor-queue-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.arbor-queue-icon .svg-icon {
+  width: var(--icon-s, 16px);
+  height: var(--icon-s, 16px);
+}
+.arbor-queue-tabs button,
+.arbor-queue-footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+}
+.arbor-queue-count {
+  font-size: var(--font-ui-small);
 }
 .arbor-queue-meta {
   color: var(--text-muted);
@@ -59,6 +93,7 @@
 }
 @media (pointer: coarse) {
   .arbor-queue-view button,
+  .arbor-queue-view .arbor-queue-row-heading button,
   .arbor-queue-footer button {
     min-width: 44px;
     min-height: 44px;

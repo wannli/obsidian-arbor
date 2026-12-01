@@ -1,6 +1,7 @@
 import { Menu } from 'obsidian';
 import type { MarkdownView, TFile } from 'obsidian';
 import { previewInputAllowed } from '../platform/preview-input.ts';
+import { queueButtonIcon, queueIcons } from './queue-icons.ts';
 import { queueLabels } from './states.ts';
 import type { ReadingState } from './states.ts';
 import type { QueueContext } from './session.ts';
@@ -74,9 +75,11 @@ export class QueueArticleBar {
       text: string,
       click: () => Promise<void>,
       disabled = false,
+      icon?: string,
     ) => {
       const el = parent.ownerDocument.createElement('button');
       el.textContent = text;
+      if (icon) queueButtonIcon(el, icon, text);
       el.disabled = disabled;
       el.addEventListener('click', () => {
         if (this.valid() && this.actions.active()) void click();
@@ -85,11 +88,20 @@ export class QueueArticleBar {
       return el;
     };
     if (context.queue === 'stream' || context.queue === 'inbox') {
-      button(primary, 'Later →', () => this.actions.move('later')).classList.add('mod-cta');
+      button(
+        primary,
+        'Later',
+        () => this.actions.move('later'),
+        false,
+        queueIcons.later,
+      ).classList.add('mod-cta');
     }
-    if (context.queue !== 'done') button(primary, 'Done →', () => this.actions.move('done'));
-    else button(primary, 'Move to Later', () => this.actions.move('later'));
-    if (this.actions.canDelete) button(primary, 'Delete', () => this.actions.move('delete'));
+    if (context.queue !== 'done')
+      button(primary, 'Done', () => this.actions.move('done'), false, queueIcons.done);
+    else
+      button(primary, 'Move to Later', () => this.actions.move('later'), false, queueIcons.later);
+    if (this.actions.canDelete)
+      button(primary, 'Delete', () => this.actions.move('delete'), false, 'trash-2');
     this.footer.append(primary);
     const navigation = this.footer.ownerDocument.createElement('div');
     navigation.className = 'arbor-queue-actions arbor-queue-traversal';
@@ -100,6 +112,8 @@ export class QueueArticleBar {
         ? `${queueLabels[context.queue]} (${context.index + 1} / ${context.paths.length})`
         : queueLabels[context.queue],
       () => this.actions.queue(context.queue),
+      false,
+      queueIcons[context.queue],
     );
     button(navigation, 'Next →', () => this.actions.next());
     this.footer.append(navigation);

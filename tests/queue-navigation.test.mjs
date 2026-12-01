@@ -285,6 +285,16 @@ test('footer sits before backlinks and native trailing padding, survives replace
   assert.equal(footer.nextElementSibling.className, 'embedded-backlinks');
   assert.equal(sizer.style.paddingBottom, '517px');
   assert.equal(f.button('Inbox')?.textContent, 'Inbox');
+  for (const [label, icon] of [
+    ['Later', 'bookmark'],
+    ['Done', 'archive'],
+    ['Inbox', 'inbox'],
+  ]) {
+    const button = f.button(label);
+    assert.equal(button.textContent, label);
+    assert.equal(button.querySelector('svg').dataset.icon, icon);
+    assert.equal(button.getAttribute('aria-label'), label);
+  }
   assert.equal(f.contentEl.querySelectorAll('[aria-label="Article queue actions"]').length, 1);
   assert.equal(f.button('Delete'), undefined);
   assert.equal(visibleText(f.view.previewMode.containerEl).text, 'Article prose only');
@@ -298,7 +308,7 @@ test('footer sits before backlinks and native trailing padding, survives replace
   await settle();
   assert.equal(footer.parentElement.className, 'mod-footer mod-ui');
   assert.equal(footer.nextElementSibling.className, 'embedded-backlinks');
-  f.button('Later →').click();
+  f.button('Later').click();
   await settle();
   assert.equal(f.view.file.path, 'b');
   await f.navigation.refresh();

@@ -2,11 +2,13 @@ import { errorMessage } from '../platform/async.ts';
 import { MAX_BOOKMARK_LENGTH } from '../platform/limits.ts';
 import { articleTimestamp } from '../platform/article-order.ts';
 import { previewInputAllowed } from '../platform/preview-input.ts';
-import { ItemView, Menu, Scope } from 'obsidian';
+import { ItemView, Menu, Scope, setTooltip } from 'obsidian';
 import type { TFile, WorkspaceLeaf } from 'obsidian';
 import { isReadingState, queueLabels } from './states.ts';
 import type { QueueEntry, ReadingQueues, ReadingState } from './states.ts';
 import type { QueueNavigation } from './navigation.ts';
+
+import { queueButtonIcon, queueIcons } from './queue-icons.ts';
 
 export const queueViewType = 'arbor-reading-queues';
 const queueOrder = ['inbox', 'stream', 'later', 'done'] as const;
@@ -130,7 +132,10 @@ export class QueueView extends ItemView {
       attr: { role: 'group', 'aria-label': 'Reading queue' },
     });
     for (const state of queueOrder) {
-      const tab = tabs.createEl('button', { text: queueLabels[state] });
+      const tab = tabs.createEl('button');
+      queueButtonIcon(tab, queueIcons[state], queueLabels[state], true);
+      if (state === 'later')
+        tab.createEl('span', { cls: 'arbor-queue-count', attr: { 'aria-hidden': 'true' } });
       tab.addEventListener('click', () => this.choose(state));
       this.tabs.set(state, tab);
     }
@@ -161,10 +166,14 @@ export class QueueView extends ItemView {
       this.cursor =
         keptIndex >= 0 ? keptIndex : Math.min(this.cursor, Math.max(0, entries.length - 1));
       for (const [queue, tab] of this.tabs) {
-        tab.textContent =
+        const label =
           queue === 'later'
-            ? `${queueLabels[queue]} ${all.filter((e) => e.state === queue).length}`
+            ? `Later (${all.filter((e) => e.state === queue).length})`
             : queueLabels[queue];
+        const count = tab.querySelector('.arbor-queue-count');
+        if (count) count.textContent = String(all.filter((e) => e.state === 'later').length);
+        tab.setAttribute('aria-label', label);
+        setTooltip(tab, label);
         tab.setAttribute('aria-pressed', String(queue === state));
       }
       this.rows.empty();
@@ -177,7 +186,8 @@ export class QueueView extends ItemView {
         const row = this.rows.createDiv({ cls: 'arbor-queue-row' });
         row.dataset.articlePath = entry.path;
         if (filePath === entry.path) row.setAttribute('aria-current', 'true');
-        const link = row.createEl('a', {
+        const heading = row.createDiv({ cls: 'arbor-queue-row-heading' });
+        const link = heading.createEl('a', {
           text: entry.title,
           href: entry.path,
           cls: 'internal-link',
@@ -199,7 +209,7 @@ export class QueueView extends ItemView {
         const timestamp = articleTimestamp(entry.path, entry.published);
         if (timestamp)
           meta.push(
-            new Date(timestamp).toLocaleDateString(undefined, {
+            new Date(timestamp).toLocaleDateString('en-GB', {
               month: 'short',
               day: 'numeric',
               timeZone: 'UTC',
@@ -211,9 +221,10 @@ export class QueueView extends ItemView {
         if (entry.extraction === 'failed') meta.push('Extraction failed');
         else if (entry.extraction === 'pending') meta.push('Pending extraction');
         row.createDiv({ text: meta.join(' · '), cls: 'arbor-queue-meta' });
-        const actions = row.createDiv({ cls: 'arbor-queue-actions' });
-        const action = (label: string, click: (event: MouseEvent) => void) => {
-          const button = actions.createEl('button', { text: label });
+        const actions = heading.createDiv({ cls: 'arbor-queue-actions' });
+        const action = (label: string, icon: string, click: (event: MouseEvent) => void) => {
+          const button = actions.createEl('button', { cls: 'clickable-icon' });
+          queueButtonIcon(button, icon, `${label}: ${entry.title}`, true);
           button.disabled = this.moving;
           button.setAttribute('aria-label', `${label}: ${entry.title}`);
           button.addEventListener('click', (event) => {
@@ -222,19 +233,20 @@ export class QueueView extends ItemView {
           });
         };
         if (state === 'stream' || state === 'inbox')
-          action('Later', () => {
+          action('Later', queueIcons.later, () => {
             void this.move(entry.path, 'later');
           });
         if (state !== 'done')
-          action('Done', () => {
+          action('Done', queueIcons.done, () => {
             void this.move(entry.path, 'done');
           });
-        action('Move…', (event) => {
+        action('Move…', 'ellipsis', (event) => {
           const menu = new Menu();
           for (const target of queueOrder)
             menu.addItem((item) =>
               item
                 .setTitle(queueLabels[target])
+                .setIcon(queueIcons[target])
                 .setChecked(target === state)
                 .setDisabled(target === state || this.moving)
                 .onClick(() => this.move(entry.path, target)),
