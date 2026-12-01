@@ -87,7 +87,7 @@
 .arbor-queue-bar .arbor-queue-actions {
   flex-wrap: nowrap;
   justify-content: safe center;
-  gap: 0;
+  gap: 3px;
   overflow-x: auto;
 }
 .arbor-queue-bar button {
