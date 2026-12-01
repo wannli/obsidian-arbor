@@ -59,6 +59,7 @@ export class QueueArticleBar {
   }
   update(context: QueueContext): void {
     this.context = context;
+    this.footer.dataset.articlePath = this.file.path;
     this.footer.replaceChildren();
     const primary = this.footer.ownerDocument.createElement('div');
     primary.className = 'arbor-queue-actions';

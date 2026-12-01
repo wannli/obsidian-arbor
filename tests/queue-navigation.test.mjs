@@ -274,6 +274,7 @@ test('footer flows after sizer, survives replacement, excludes bookmark text and
   await f.navigation.refresh();
   const footer = f.contentEl.querySelector('.arbor-queue-footer');
   assert.ok(footer);
+  assert.equal(footer.dataset.articlePath, 'a');
   assert.equal(footer.previousElementSibling.className, 'markdown-preview-sizer');
   assert.equal(f.contentEl.querySelectorAll('[aria-label="Article queue actions"]').length, 1);
   assert.equal(f.button('Delete'), undefined);
