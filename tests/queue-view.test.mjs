@@ -9,11 +9,16 @@ const { QueueView } = await bundleTest("export {QueueView} from './src/states/vi
 });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 function fixture() {
-  let state = 'inbox';
+  let state = 'inbox',
+    activePath = 'Article.md';
   const opened = [],
-    events = [];
+    events = [],
+    scrolled = [];
   const document = documentFixture();
   const contentEl = document.querySelector('#content');
+  document.defaultView.HTMLElement.prototype.scrollIntoView = function (options) {
+    scrolled.push({ path: this.dataset.articlePath, options });
+  };
   const on = (name, callback) => {
     const ref = { name, callback };
     events.push(ref);
@@ -27,7 +32,7 @@ function fixture() {
       rootSplit: {},
       requestSaveLayout() {},
       getMostRecentLeaf() {
-        return { view: { file: { path: 'Article.md' } } };
+        return { view: { file: activePath ? { path: activePath } : null } };
       },
     },
   };
@@ -66,6 +71,7 @@ function fixture() {
       ?.callback(new document.defaultView.KeyboardEvent('keydown', { key: name }));
   return {
     document,
+    app,
     view,
     queues,
     navigation,
@@ -75,8 +81,130 @@ function fixture() {
     button,
     key,
     getState: () => state,
+    scrolled,
+    setActivePath: (path) => {
+      activePath = path;
+    },
+    emit: (name) => {
+      const event = events.find((event) => event.name === name);
+      assert.ok(event, `Missing event listener: ${name}`);
+      event.callback();
+    },
   };
 }
+
+test('sidebar initially follows the open article across queues and reveals it without taking focus', async () => {
+  const f = fixture();
+  f.queues.entries = async () => [
+    { path: 'A.md', title: 'A', state: 'inbox' },
+    { path: 'B.md', title: 'B', state: 'later' },
+    { path: 'C.md', title: 'C', state: 'later' },
+  ];
+  f.setActivePath('C.md');
+  const article = f.document.createElement('textarea');
+  f.document.body.append(article);
+  article.focus();
+  await f.view.onOpen();
+  await settle();
+  assert.equal(f.view.getState().queue, 'later');
+  assert.equal(f.button('Later').getAttribute('aria-pressed'), 'true');
+  assert.equal(f.contentEl.querySelector('[aria-current="true"]').dataset.articlePath, 'C.md');
+  assert.equal(f.contentEl.querySelector('a[tabindex="0"]').dataset.articlePath, 'C.md');
+  assert.deepEqual(f.scrolled, [
+    { path: 'C.md', options: { block: 'nearest', inline: 'nearest' } },
+  ]);
+  assert.equal(f.document.activeElement, article);
+  assert.deepEqual(f.opened, []);
+  await f.view.onClose();
+});
+
+test('same-leaf file-open and tab switches follow the actual article, not just metadata refresh', async () => {
+  const f = fixture();
+  f.queues.entries = async () => [
+    { path: 'A.md', title: 'A', state: 'inbox' },
+    { path: 'B.md', title: 'B', state: 'stream' },
+    { path: 'C.md', title: 'C', state: 'done' },
+  ];
+  f.setActivePath('A.md');
+  await f.view.onOpen();
+  await settle();
+  f.setActivePath('B.md');
+  f.emit('file-open');
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  assert.equal(f.view.getState().queue, 'stream');
+  assert.equal(f.scrolled.at(-1).path, 'B.md');
+  f.setActivePath('C.md');
+  f.emit('active-leaf-change');
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  assert.equal(f.view.getState().queue, 'done');
+  assert.equal(f.scrolled.at(-1).path, 'C.md');
+  assert.equal(f.contentEl.querySelector('[aria-current="true"]').dataset.articlePath, 'C.md');
+  assert.deepEqual(f.opened, []);
+  await f.view.onClose();
+});
+
+test('background refresh leaves deliberate queue browsing alone; a newly active article resumes following', async () => {
+  const f = fixture();
+  f.queues.entries = async () => [
+    { path: 'A.md', title: 'A', state: 'inbox' },
+    { path: 'B.md', title: 'B', state: 'later' },
+  ];
+  f.setActivePath('A.md');
+  await f.view.onOpen();
+  await settle();
+  f.button('Later').click();
+  await settle();
+  const count = f.scrolled.length;
+  await f.view.refresh();
+  assert.equal(f.view.getState().queue, 'later');
+  assert.equal(f.scrolled.length, count);
+  f.setActivePath('Unrelated.md');
+  await f.view.refresh();
+  assert.equal(f.view.getState().queue, 'later');
+  assert.equal(f.contentEl.querySelector('[aria-current="true"]'), null);
+  f.setActivePath('A.md');
+  await f.view.refresh();
+  assert.equal(f.view.getState().queue, 'inbox');
+  assert.equal(f.scrolled.at(-1).path, 'A.md');
+  await f.view.onClose();
+});
+
+test('an active article leaf wins over a stale most-recent root leaf', async () => {
+  const f = fixture();
+  f.queues.entries = async () => [
+    { path: 'Article.md', title: 'Root article', state: 'inbox' },
+    { path: 'Popout.md', title: 'Popout article', state: 'done' },
+  ];
+  f.app.workspace.activeLeaf = { view: { file: { path: 'Popout.md' } } };
+  await f.view.onOpen();
+  await settle();
+  assert.equal(f.view.getState().queue, 'done');
+  assert.equal(f.contentEl.querySelector('[aria-current="true"]').dataset.articlePath, 'Popout.md');
+  assert.equal(f.scrolled.at(-1).path, 'Popout.md');
+  await f.view.onClose();
+});
+
+test('metadata redraw preserves sidebar scroll and a deliberately browsed keyboard cursor', async () => {
+  const f = fixture();
+  f.queues.entries = async () => [
+    { path: 'Article.md', title: 'A', state: 'inbox' },
+    { path: 'B.md', title: 'B', state: 'inbox' },
+  ];
+  await f.view.onOpen();
+  await settle();
+  f.key('j');
+  f.contentEl.scrollTop = 250;
+  const count = f.scrolled.length;
+  await f.view.refresh();
+  assert.equal(f.document.activeElement.textContent, 'B');
+  assert.equal(f.contentEl.scrollTop, 250);
+  assert.equal(f.scrolled.length, count);
+  assert.equal(
+    f.contentEl.querySelector('[aria-current="true"]').dataset.articlePath,
+    'Article.md',
+  );
+  await f.view.onClose();
+});
 
 test('compact list uses its pane width, quiet titles and metadata inside the title column', async () => {
   const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
@@ -179,7 +307,8 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
   assert.equal(f.getState(), 'later');
   assert.equal(f.button('Later').getAttribute('aria-label'), 'Later (1)');
   assert.equal(f.button('Later').textContent, '1');
-  assert.match(f.contentEl.textContent, /No articles in Inbox/u);
+  assert.equal(f.view.getState().queue, 'later');
+  assert.ok(f.contentEl.querySelector('[aria-current="true"]'));
   assert.equal(f.opened.length, 1);
   await f.view.onClose();
 });
@@ -234,6 +363,7 @@ test('sidebar trash uses only the supplied safe-delete service and never opens t
 
 test('restored state, empty queues and dependency errors remain distinct', async () => {
   const f = fixture();
+  f.setActivePath('Unrelated.md');
   await f.view.setState({ queue: 'stream' }, {});
   await f.view.onOpen();
   await settle();

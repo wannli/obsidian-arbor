@@ -40,7 +40,7 @@ The selected architecture is a hybrid QueueSession with stateless canonical fall
 See the [navigation handover](../../docs/research/261201-queue-navigation-options.md) for the evaluated alternatives.
 Use **Arbor: Open reading queues** to reveal the existing pane or create it in the native left sidedock.
 On phones and narrow mobile windows, this uses Obsidian's native drawer.
-It starts with Inbox and saves the selected queue in the workspace layout.
+It defaults to Inbox and saves the selected queue in the workspace layout. If a queued article is already open, the sidebar initially follows that article instead.
 The switcher shows Inbox, Stream, Later, and Done, in that order. Shortcuts `1` and `2` select Inbox and Stream respectively. Tabs use native inbox, waves, bookmark, and archive icons, with tooltips and accessible names. Only Later shows a count; triage queues and Done show no totals.
 
 Fileclass supplies article membership through its public inspection methods.
@@ -50,11 +50,11 @@ Folders, a legacy `type` field, and old `status` values do not establish members
 All four queues sort newest-first by valid published date, then a leading YYMMDD filename date, then title/path.
 Undated entries use timestamp zero. A missing or blank title falls back to the filename.
 Rows show feed, day-first English dates such as `27 Nov`, opened-before and extraction cues instead of the raw path; the path remains in the title tooltip.
-The most recent root reading leaf's article is highlighted.
+The active reading leaf's article is highlighted, falling back to the most recent root reading leaf when focus is in a sidebar. On initial mount, a newly active article, or a change to its reading state, the sidebar selects that article's queue and keyboard cursor and scrolls its row into view without opening anything or taking focus away from the article. Both same-leaf `file-open` and `active-leaf-change` events trigger following. Deliberately browsing another queue remains possible: background metadata redraws preserve that choice, scroll position and keyboard cursor until the active article or its state changes. Unqueued and unrelated notes do not force a queue switch.
 Opening a row reuses that root leaf and moves focus to the article; Cmd/Ctrl-click requests a new tab.
 Opening does not change reading state.
 Rows use normal-colour, non-underlined titles, smaller muted metadata directly beneath the title, compact spacing and native hover/focus backgrounds instead of repeated divider lines. Native links, two-line title limits and roving keyboard focus remain. Narrow panes show only the overflow button. A named container query reveals applicable Later/Done/Trash quick actions only when the queue pane itself reaches 32em; window width no longer decides sidebar density. Phones retain overflow-only actions. The menu retains all queue destinations and Trash. Controls align with the first title line; coarse-input targets remain 44px.
-List triage stays in the list and retains the cursor at the next surviving row.
+List triage stays in the list and retains the cursor at the next surviving row. If the triaged row is also the currently open article, following its changed reading state selects its destination queue instead.
 Four existing command-palette move actions remain stationary, including for unqueued articles.
 
 Scoped list shortcuts are j/k or arrows, gg/G, Enter/o, l/d, 1–4, h or brackets, and r.
@@ -96,6 +96,8 @@ Start triaging Inbox/Stream and Read Later capture a queue snapshot.
 Safe-delete results advance only after deletion or a protected result that confirms movement out of the source queue.
 
 ## Verification
+
+The active-article-following follow-up is covered by simulated-host tests for initial queue/cursor selection, scroll-to-current without focus theft, same-leaf opens, tab changes, active-leaf priority over a stale root leaf, deliberate queue browsing, non-article navigation, and preservation of scroll/keyboard position on metadata redraw. Native reload and visual verification of this follow-up remain blocked by isolated Obsidian startup in a macOS keychain call; previous native evidence below does not certify this build.
 
 The safe-delete follow-up is installed and reloaded in the owned sandbox. Native Trash clicks remove disposable articles and advance without closing the reading tab, retain clipping/link-protected sources in Done, and refuse missing feed provenance. Later/Done labels are visible at 492px bar width and hidden at 282px bar width in a 390px viewport; both article bars remain single-row without overflow. The native layout checker passes with enabled Trash, the correct header/footer mounts, Later-only counts and a measured 16px button-to-backlinks gap. Narrow-width evidence is viewport emulation, not a physical-phone test. See `.sandbox/evidence/native-reading/safe-delete-host.json`; the earlier checker invocation without an eligible open article was a prerequisite failure, followed by this successful owned-fixture run.
 

@@ -32,6 +32,7 @@ export class QueueView extends ItemView {
   private entries: QueueEntry[] = [];
   private cursor = 0;
   private previousG = 0;
+  private followedArticle?: string;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -111,6 +112,7 @@ export class QueueView extends ItemView {
       this.app.workspace.on('fileclass:indexed' as 'layout-change', () => this.scheduleRefresh()),
     );
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.scheduleRefresh()));
+    this.registerEvent(this.app.workspace.on('file-open', () => this.scheduleRefresh()));
   }
   async onClose(): Promise<void> {
     this.closed = true;
@@ -153,16 +155,36 @@ export class QueueView extends ItemView {
   }
   async refresh(): Promise<void> {
     if (this.closed || !this.rows) return;
-    const generation = ++this.generation,
-      state = this.queue;
+    const generation = ++this.generation;
     try {
       const all = await this.queues.entries();
       if (this.closed || generation !== this.generation) return;
+      const activeView = this.app.workspace.activeLeaf?.view;
+      const articleView =
+        activeView && 'file' in activeView
+          ? activeView
+          : this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view;
+      const filePath =
+        articleView && 'file' in articleView ? (articleView.file as TFile | null)?.path : undefined;
+      const current = all.find((entry) => entry.path === filePath);
+      const identity = current ? `${current.path}\0${current.state}` : undefined;
+      const follow = identity !== this.followedArticle;
+      this.followedArticle = identity;
+      // Follow actual article/state changes, not every background redraw: readers
+      // can still browse another queue without a metadata event snapping it back.
+      if (follow && current && this.queue !== current.state) {
+        this.queue = current.state;
+        this.app.workspace.requestSaveLayout();
+      }
+      const state = this.queue;
+      const scrollTop = this.contentEl.scrollTop;
       const entries = all.filter((e) => e.state === state);
       const selectedPath = this.entries[this.cursor]?.path;
       const focused = this.rows.contains(this.contentEl.ownerDocument.activeElement);
       this.entries = entries;
-      const keptIndex = entries.findIndex((e) => e.path === selectedPath);
+      const keptIndex = entries.findIndex(
+        (e) => e.path === (follow && current ? current.path : selectedPath),
+      );
       this.cursor =
         keptIndex >= 0 ? keptIndex : Math.min(this.cursor, Math.max(0, entries.length - 1));
       for (const [queue, tab] of this.tabs) {
@@ -179,9 +201,6 @@ export class QueueView extends ItemView {
       this.rows.empty();
       if (!entries.length)
         this.rows.createEl('p', { text: `No articles in ${queueLabels[state]}.` });
-      const activePath = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view;
-      const filePath =
-        activePath && 'file' in activePath ? (activePath.file as TFile | null)?.path : undefined;
       for (const [index, entry] of entries.entries()) {
         const row = this.rows.createDiv({ cls: 'arbor-queue-row' });
         row.dataset.articlePath = entry.path;
@@ -281,7 +300,13 @@ export class QueueView extends ItemView {
           menu.showAtMouseEvent(event);
         }).classList.add('arbor-queue-overflow');
       }
+      this.contentEl.scrollTop = scrollTop;
       if (focused) this.select(this.cursor);
+      if (follow && current)
+        this.rows.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView({
+          block: 'nearest',
+          inline: 'nearest',
+        });
     } catch (error) {
       if (!this.closed && generation === this.generation) {
         this.entries = [];
