@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 import { documentFixture, TFile, MarkdownView, Notice, setIcon } from './support/queue-host.mjs';
@@ -525,6 +526,40 @@ test('native action refresh preserves focus and identity, while removed actions 
   assert.equal(f.log.length, before);
   assert.equal(f.rows.find((r) => r.path === 'b').state, 'inbox');
   f.close();
+});
+
+test('native mobile right-alignment cannot strand leading overflowing controls and host buttons retain their width', async () => {
+  const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  const strip = css.match(
+    /\.view-header \.view-actions\.arbor-queue-native-actions\s*\{[^}]+\}/u,
+  )?.[0];
+  const buttons = css.match(
+    /\.view-actions\.arbor-queue-native-actions > \.view-action\s*\{[^}]+\}/u,
+  )?.[0];
+  assert.ok(strip);
+  assert.ok(buttons);
+  for (const platform of ['is-phone', 'is-tablet']) {
+    const f = fixture();
+    f.document.body.classList.add('is-mobile', platform);
+    const style = f.document.createElement('style');
+    // Taken from Obsidian 1.15.1's actual core stylesheet, not an assumed default.
+    style.textContent = '.is-mobile .view-actions {justify-content:flex-end}' + strip + buttons;
+    f.document.head.append(style);
+    await f.navigation.refresh();
+    const native = f.contentEl.querySelector('.view-actions');
+    const computed = f.document.defaultView.getComputedStyle(native);
+    assert.equal(computed.justifyContent, 'flex-start');
+    assert.equal(computed.overflowX, 'auto');
+    assert.equal(Number.parseFloat(computed.minWidth), 0);
+    for (const button of native.children)
+      assert.equal(f.document.defaultView.getComputedStyle(button).flexShrink, '0');
+    f.close();
+    assert.equal(
+      f.document.defaultView.getComputedStyle(native).justifyContent,
+      'flex-end',
+      'Disposal restores the native layout',
+    );
+  }
 });
 
 test('native and footer actions ignore auxiliary clicks rather than dispatching destructive work', async () => {

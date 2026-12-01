@@ -117,7 +117,9 @@
     display: inline;
   }
 }
-.view-actions.arbor-queue-native-actions {
+.view-header .view-actions.arbor-queue-native-actions {
+  /* Native mobile flex-end makes leading overflowing controls unreachable. */
+  justify-content: flex-start;
   min-width: 0;
   max-width: 100%;
   flex-shrink: 1;
@@ -126,7 +128,7 @@
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
-.arbor-queue-native-action {
+.view-actions.arbor-queue-native-actions > .view-action {
   flex: 0 0 auto;
 }
 .arbor-queue-native-action:focus-visible {
@@ -153,7 +155,7 @@
   .arbor-queue-view button,
   .arbor-queue-view .arbor-queue-row-heading button,
   .arbor-queue-bar button,
-  .arbor-queue-native-action {
+  .view-actions.arbor-queue-native-actions > .view-action {
     min-width: 44px;
     min-height: 44px;
   }
