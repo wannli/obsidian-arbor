@@ -61,7 +61,9 @@ Only unanswered questions belong here.
 - Existing unsubscribe preserves provenance; later deletion can fail because the subscription needed for suppression is missing. Preserve this baseline unless a deliberate change is chosen.
 - Expiry can depend on publication data or a date-prefixed filename. Initial creation and mover behavior must not silently change age authority or weaken unknown-age protection.
 
-**Next artifact:** Minimal cross-module retention contract and negative deletion scenarios, using the audited behavior as baseline.
+**Manual deletion progress:** The authorised queue Trash implementation now retains annotated/referenced articles in Done, records verified per-subscription suppression before recoverable trash, and blocks uncertain origins/provenance or in-use/conflicting sources. Synthetic negative scenarios are in `tests/article-deletion.test.mjs`; the contract is in the feed spec. This does not settle automatic expiry, unsubscribe or every Mark action's promotion policy.
+
+**Next artifact:** Remaining expiry/promotion contracts and native/device evidence beyond the manual-deletion scenarios.
 **Candidate ticket:** Human-led integration decision; depends on relevant state and marking contracts.
 
 ## Opening and navigation integration

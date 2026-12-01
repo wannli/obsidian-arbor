@@ -18,6 +18,7 @@ const { FeedHost, feedUrl, parseFeed, recentEntries, safeFeedText, TFile } = awa
       }));
     },
     obsidian: `import {parse} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
+        export {MarkdownView, parseLinktext} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
         export class TFile { constructor(path, content) { this.path = path; this.content = content; this.extension = 'md'; } }
         export const parseYaml = parse;
         export function getFrontMatterInfo(text) { const match = text.match(/^---\\n([\\s\\S]*?)\\n---(?:\\n|$)/); return {exists: !!match, frontmatter: match?.[1] ?? ''}; }`,

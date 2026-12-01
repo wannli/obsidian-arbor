@@ -74,7 +74,7 @@ Missing dependencies appear as errors, not empty queues.
 Missing or unsupported reading values stay unqueued until explicitly changed.
 No bulk actions, feed refresh or filters are added. Article re-extraction is a separate confirmed action in the article bars, not a queue-list refresh.
 Trash is disabled unless an ArticleDeletePort is supplied, with an explanation in its tooltip. The header menu and delete shortcut remain unavailable without that service.
-This capability must preserve feed suppression and clipping/link retention; no raw trash fallback exists.
+Production now supplies the feed-owned safe-deletion service. It preserves feed suppression and clipping/link retention; no raw trash fallback exists. See [manual safe deletion](feeds.md#manual-safe-deletion).
 
 ## Article traversal and triage
 

@@ -338,6 +338,7 @@ const recognitionHosts = await bundleTest(
       }));
     },
     obsidian: `import { parse } from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
+    export {parseLinktext} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
     export class TFile { constructor(path, content) { this.path = path; this.content = content; this.extension = 'md'; } }
     export class Modal {}
     export class Setting {}

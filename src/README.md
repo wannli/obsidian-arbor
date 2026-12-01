@@ -3,22 +3,23 @@
 `main.ts` composes features, registers their host wiring and supplies explicit cross-feature callbacks.
 `settings.ts` owns settings persistence and the settings tab.
 
-| Folder                | Responsibility                                                                  | Main entry points                                          |
-| --------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `capture/`            | Save URL, deduplication, pending extraction and safe HTML conversion            | `commands.ts`, `pending.ts`                                |
-| `feeds/`              | Offline subscriptions and explicit RSS/Atom import                              | `host.ts`, `commands.ts`                                   |
-| `reading/`            | Native reading, routing, screenful controls, bookmarks and dog-ear              | `router.ts`, `position-view.ts`                            |
-| `states/`             | Reading-state transitions, queue sessions and native-preview queue controls     | `host.ts`, `navigation.ts`, `session.ts`, `article-bar.ts` |
-| `marking/`            | Clipping, typed creation/classification, source references and contextual edits | `host.ts`, `typed-note-service.ts`, `typed-note-ui.ts`     |
-| `marking/highlights/` | Ephemeral reverse index, derived highlights and note-owned pill presentation    | `host.ts`, `index.ts`, `note-pills.ts`                     |
-| `schemas/`            | Trusted bundled assets and create-only Fileclass schema loading                 | `commands.ts`, `loading.ts`                                |
-| `platform/`           | Fileclass access, note operations and shared host/async mechanics               | See below                                                  |
+| Folder                | Responsibility                                                                     | Main entry points                                          |
+| --------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `capture/`            | Save URL, deduplication, pending extraction and safe HTML conversion               | `commands.ts`, `pending.ts`                                |
+| `feeds/`              | Offline subscriptions, explicit RSS/Atom import and retention-safe manual deletion | `host.ts`, `commands.ts`                                   |
+| `reading/`            | Native reading, routing, screenful controls, bookmarks and dog-ear                 | `router.ts`, `position-view.ts`                            |
+| `states/`             | Reading-state transitions, queue sessions and native-preview queue controls        | `host.ts`, `navigation.ts`, `session.ts`, `article-bar.ts` |
+| `marking/`            | Clipping, typed creation/classification, source references and contextual edits    | `host.ts`, `typed-note-service.ts`, `typed-note-ui.ts`     |
+| `marking/highlights/` | Ephemeral reverse index, derived highlights and note-owned pill presentation       | `host.ts`, `index.ts`, `note-pills.ts`                     |
+| `schemas/`            | Trusted bundled assets and create-only Fileclass schema loading                    | `commands.ts`, `loading.ts`                                |
+| `platform/`           | Fileclass access, note operations and shared host/async mechanics                  | See below                                                  |
 
 ## Shared modules
 
 - `platform/fileclass.ts` owns plugin lookup, public v1 capability checks, configuration, pinned sessions and bounded recognition waits.
 - `platform/note/frontmatter.ts` owns splitting, strict or explicitly tolerant parsing, new-note serialization and reserved property names.
 - `platform/note/guarded-store.ts` owns compare-and-swap writes, file identity, readback, explicit editor policies and identity-checked configured new-note paths.
+- `platform/note/links.ts` shares native syntax/resolution and stricter unambiguous identity checks for retention.
 - `platform/note/filenames.ts` and `offsets.ts` own portable names, candidate paths and source-line arithmetic.
 - `platform/urls.ts` distinguishes article identity from content links: only identity discards fragments.
 - `platform/article-order.ts` shares canonical publication/filename ordering between queues and dog-ear fallback.
@@ -39,7 +40,7 @@ No Fileclass extension, private field editor, API 1.2 creation requirement, or a
 ## Dependency and test seams
 
 Features depend on `platform/`, not on another feature's host adapter.
-Cross-feature actions are wired in `main.ts`; for example, clipping retention invokes the state module.
+Cross-feature actions are wired in `main.ts`; for example, clipping retention invokes the state module, and feed-owned deletion requests a verified Done transition through a callback. Feed import and manual deletion share one operation gate; bounded origin proof and suppression remain feed policy.
 `platform/` must not import feature modules. `tests/architecture.test.mjs` checks these directions.
 
 Pure modules do not import Obsidian at runtime. `host.ts`, views, commands and modals adapt those modules to Obsidian.

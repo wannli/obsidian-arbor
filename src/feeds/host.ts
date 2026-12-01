@@ -1,6 +1,8 @@
 import { errorMessage } from '../platform/async.ts';
 import { TFile } from 'obsidian';
-import type { App } from 'obsidian';
+import type { App, Plugin } from 'obsidian';
+import { ArticleDeletion } from './deletion.ts';
+import type { ArticleDeletionOptions, ArticleDeletionResult } from './deletion.ts';
 import {
   splitFrontmatter,
   frontmatterProperties,
@@ -31,13 +33,39 @@ type RefreshRun = { current: FeedSession; seen: Set<string>; report: FeedReport 
 /** All feed writes are explicit; no startup refresh, expiry or deletion hook. */
 export class FeedHost {
   private running = false;
+  private readonly deletion?: ArticleDeletion;
   constructor(
     private readonly app: App,
     private readonly getPlugin: () => unknown,
     private readonly articleClass: () => string,
     private readonly get: (url: string) => Promise<Response>,
     private readonly signal: AbortSignal,
-  ) {}
+    retention?: ArticleDeletionOptions,
+  ) {
+    if (retention)
+      this.deletion = new ArticleDeletion(app, getPlugin, articleClass, signal, retention);
+  }
+
+  register(plugin: Pick<Plugin, 'registerEvent'>): void {
+    this.deletion?.register(plugin);
+  }
+
+  async delete(path: string): Promise<ArticleDeletionResult> {
+    if (!this.deletion)
+      return { outcome: 'blocked', path, message: 'Safe deletion is not available.' };
+    if (this.running)
+      return {
+        outcome: 'blocked',
+        path,
+        message: 'Wait for the current feed operation to finish.',
+      };
+    this.running = true;
+    try {
+      return await this.deletion.delete(path);
+    } finally {
+      this.running = false;
+    }
+  }
 
   private session(): FeedSession {
     const pinned = pinFileclass(this.getPlugin, ['getSchema', 'listNotes', 'explain'], this.signal);

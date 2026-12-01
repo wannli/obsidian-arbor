@@ -90,7 +90,7 @@ export default class ArborPlugin extends Plugin {
     this.queues,
     () => flushPositionBeforeNavigation(this.positionView, this.position),
     (queue) => revealQueue(this.app, queue),
-    undefined,
+    { delete: (path) => this.feeds.delete(path) },
     (file, current) => this.extractPending(file, false, current),
   );
   private readonly feeds = new FeedHost(
@@ -99,6 +99,10 @@ export default class ArborPlugin extends Plugin {
     () => this.articleClass,
     (url) => httpGet(url, 'application/rss+xml, application/atom+xml, application/xml, text/xml'),
     this.lifetime.signal,
+    {
+      isBusy: (file) => this.extractionJobs.has(file),
+      moveToDone: async (file) => (await this.queues.move(file.path, 'done')).outcome === 'saved',
+    },
   );
   private readonly feedCommands = new FeedCommands(this.app, this.feeds);
   private readonly schemaCommands = new SchemaCommands(
@@ -120,6 +124,7 @@ export default class ArborPlugin extends Plugin {
   async onload(): Promise<void> {
     await this.configurationState.load();
     if (this.lifetime.signal.aborted) return;
+    this.feeds.register(this);
     registerStateCommands(this, this.queues, this.queueNavigation);
     this.queueNavigation.register(this);
     this.pendingExtraction = new PendingArticleExtractor({

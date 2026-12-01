@@ -41,7 +41,19 @@ Use controlled clocks for calendar expiry and distinguish inspected tests from t
 
 This branch implements offline add and explicit refresh commands/settings, RSS/Atom parsing, a latest-20-occurrences window, local URL reuse/conflict reports, per-subscription `deleted_urls` suppression on import, and creation of Fileclass-bound `reading: stream` notes in Obsidian's configured new-note location. Existing articles are never modified. Subscription options (`url`, `enabled`, `deleted_urls`) are managed in their ordinary Markdown/YAML notes; there is no second settings database. Feed text is imported as conservative literal text, not publisher Markdown or HTML. Tests use synthetic vault and XML fixtures, not a running Obsidian host.
 
-**Not implemented here:** rich feed formatting, subscription editor UI, expiry, trash/deletion commands, reference protection, unsubscribe, scheduled polling, or personal-vault migration. This is not complete Reader feed parity. A new note whose Fileclass recognition or content save fails is retained and reported; retry only after inspecting it. Native-host and physical-device validation remain outstanding. Do not use the absence of expiry/delete commands as permission to add a simpler destructive policy later.
+**Still not implemented:** rich feed formatting, subscription editor UI, expiry, unsubscribe, scheduled polling, or personal-vault migration. Manual safe deletion is described below. This is not complete Reader feed parity. A new note whose Fileclass recognition or content save fails is retained and reported; retry only after inspecting it. Native-host and physical-device validation remain outstanding. Do not use the absence of expiry as permission to add a simpler destructive policy later.
+
+## Manual safe deletion
+
+The queue bars, sidebar actions and Delete article & next command use one feed-owned deletion service, composed in `main.ts`. It shares the feed host's operation gate with add/refresh so an in-flight refresh cannot reimport from a stale suppression snapshot. No automatic expiry or raw-trash fallback is added.
+
+Topics, rendered highlights, authored vault links in the body or custom properties, and retained notes whose native `origin` resolves to the article protect the source. A protected result keeps the article and confirms `reading: done` through the state service before advancing. Source metadata, publisher URLs, literal code and HTML comments are not annotations. Existing clipping files, quotation text and origin links are never rewritten or deleted.
+
+Negative origin proof uses cached properties and fresh vault/metadata events to scope candidate reads; it is not a rule that every unrelated unreadable note blocks every deletion. Dirty/uncached candidates and unresolved short origins require inspection. Reads are bounded to 200 candidates, 200 KB per candidate and 1 MB total; incomplete inspection blocks deletion. A fully qualified broken origin to another source does not block this article. Concurrent reference changes invalidate the proof.
+
+A disposable feed article requires a stable, unambiguous subscription link, Fileclass feed membership, valid article/subscription URLs and a valid `deleted_urls` sequence. Suppression is appended and read back before recoverable vault-local trash. Subscription comments, unrelated properties and body are retained; byte-identical YAML formatting is not promised. Missing or malformed provenance blocks deletion rather than silently forgetting suppression. Already suppressed URLs are not appended again.
+
+File identity, exact source bytes, Fileclass/configuration lifetime, source editors, unsaved buffers, duplicate reading panes and extraction jobs are guarded. Unload/conflicts stop undispatched work. A suppression write may persist while a later guard prevents trash; it is reported and never rolled back or retried. Native trash acknowledgement failures are unconfirmed, not permission to repeat deletion. The final local checks and dispatch are contiguous, but native trash is not an atomic cross-file or cross-device transaction.
 
 ## Pending feed article extraction
 

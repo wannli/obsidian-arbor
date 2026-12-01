@@ -129,6 +129,12 @@ test('queue navigation waits for position writes without inheriting an already-r
   );
 });
 
+test('production registers deletion only through the composed safe-delete service', async () => {
+  const f = await fixture([{ reading: 'inbox' }]);
+  assert.ok(f.plugin.commands.has('delete-article-next'));
+  f.plugin.onunload();
+});
+
 test('registered return command opens the dog-ear without changing article bytes or fetching', async () => {
   const f = await fixture([
     { dog_ear: true, reading: 'stream', bookmark: 'Article body.' },
