@@ -291,7 +291,11 @@ test('footer sits before backlinks and native trailing padding, survives replace
     ['Done', 'archive'],
   ]) {
     const button = f.button(label);
-    assert.equal(button.textContent, '');
+    assert.equal(button.textContent, label);
+    assert.equal(
+      button.querySelector('.arbor-queue-action-label').getAttribute('aria-hidden'),
+      'true',
+    );
     assert.equal(button.querySelector('svg').dataset.icon, icon);
     assert.equal(button.getAttribute('aria-label'), label);
   }
@@ -346,7 +350,12 @@ test('both bars use one identical ordered control row without queue indicators i
       );
       assert.equal(buttons[1].disabled, queue === 'later');
       assert.equal(buttons[2].disabled, queue === 'done');
-      assert.equal(bar.textContent, '');
+      assert.equal(bar.textContent, 'LaterDone');
+      assert.deepEqual(
+        [...bar.querySelectorAll('.arbor-queue-action-label')].map((label) => label.textContent),
+        ['Later', 'Done'],
+      );
+      for (const index of [0, 3, 4, 5]) assert.equal(buttons[index].textContent, '');
       assert.equal(buttons[0].querySelector('svg').dataset.icon, 'chevron-left');
       assert.equal(buttons[4].querySelector('svg').dataset.icon, 'refresh-cw');
       assert.equal(buttons[5].querySelector('svg').dataset.icon, 'chevron-right');

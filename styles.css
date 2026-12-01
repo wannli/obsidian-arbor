@@ -75,6 +75,7 @@
   margin-block: 0.35em;
 }
 .arbor-queue-bar {
+  container: arbor-queue-actions / inline-size;
   max-width: var(--file-line-width);
   margin: 1em auto 0;
   padding: 1em 0 0;
@@ -95,6 +96,14 @@
   padding-inline: 6px;
   gap: 4px;
   font-size: var(--font-ui-small);
+}
+.arbor-queue-action-label {
+  display: none;
+}
+@container arbor-queue-actions (min-width: 28em) {
+  .arbor-queue-action-label {
+    display: inline;
+  }
 }
 .arbor-queue-topbar {
   margin-block: 1em;

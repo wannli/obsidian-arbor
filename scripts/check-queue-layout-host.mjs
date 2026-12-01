@@ -47,7 +47,7 @@ try {
     assert.equal(bar.labels[4], 'Re-extract article');
     assert.equal(bar.labels[5], 'Next article');
     assert.equal(bar.rows, 1);
-    assert.equal(bar.text, '');
+    assert.equal(bar.text, 'LaterDone');
   }
   assert.ok(
     result.afterButtons >= 8 && result.afterButtons <= 24,

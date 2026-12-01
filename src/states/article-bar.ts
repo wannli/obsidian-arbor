@@ -117,21 +117,23 @@ export class QueueArticleBar {
       context.index <= 0,
       true,
     );
-    const later = button(
-      'Later',
-      queueIcons.later,
-      () => this.actions.move('later'),
-      context.queue === 'later',
-      true,
-    );
-    if (context.queue === 'stream' || context.queue === 'inbox') later.classList.add('mod-cta');
-    button(
-      'Done',
-      queueIcons.done,
-      () => this.actions.move('done'),
-      context.queue === 'done',
-      true,
-    );
+    for (const target of ['later', 'done'] as const) {
+      const title = target === 'later' ? 'Later' : 'Done';
+      const action = button(
+        title,
+        queueIcons[target],
+        () => this.actions.move(target),
+        context.queue === target,
+        true,
+      );
+      const label = action.ownerDocument.createElement('span');
+      label.className = 'arbor-queue-action-label';
+      label.textContent = title;
+      label.setAttribute('aria-hidden', 'true');
+      action.append(label);
+      if (target === 'later' && (context.queue === 'stream' || context.queue === 'inbox'))
+        action.classList.add('mod-cta');
+    }
     button(
       this.actions.canDelete ? 'Trash article' : 'Trash article (safe deletion unavailable)',
       'trash-2',
