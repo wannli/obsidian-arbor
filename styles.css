@@ -37,9 +37,12 @@
 .arbor-queue-footer {
   max-width: var(--file-line-width);
   margin: 1em auto 0;
-  padding: 1em 0;
+  padding: 1em 0 0;
   border-block-start: 1px solid var(--background-modifier-border);
   font-size: var(--font-ui-small);
+}
+.markdown-preview-view .arbor-queue-footer + .embedded-backlinks {
+  margin-block-start: var(--size-4-4, 16px);
 }
 .arbor-queue-footer .arbor-queue-actions {
   justify-content: center;

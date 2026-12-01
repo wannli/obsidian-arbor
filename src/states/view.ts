@@ -4,11 +4,12 @@ import { articleTimestamp } from '../platform/article-order.ts';
 import { previewInputAllowed } from '../platform/preview-input.ts';
 import { ItemView, Menu, Scope } from 'obsidian';
 import type { TFile, WorkspaceLeaf } from 'obsidian';
-import { isReadingState, queueLabels, readingStates } from './states.ts';
+import { isReadingState, queueLabels } from './states.ts';
 import type { QueueEntry, ReadingQueues, ReadingState } from './states.ts';
 import type { QueueNavigation } from './navigation.ts';
 
 export const queueViewType = 'arbor-reading-queues';
+const queueOrder = ['inbox', 'stream', 'later', 'done'] as const;
 
 function sourceName(value: unknown): string {
   const text = Array.isArray(value) ? value[0] : value;
@@ -65,9 +66,9 @@ export class QueueView extends ItemView {
       const entry = this.entries[this.cursor];
       if (entry && this.queueNavigation.deletePort) void this.remove(entry.path);
     });
-    readingStates.forEach((state, i) => bind(String(i + 1), () => this.choose(state)));
+    queueOrder.forEach((state, i) => bind(String(i + 1), () => this.choose(state)));
     const cycle = (direction: number) =>
-      this.choose(readingStates[(readingStates.indexOf(this.queue) + direction + 4) % 4]!);
+      this.choose(queueOrder[(queueOrder.indexOf(this.queue) + direction + 4) % 4]!);
     bind('h', () => cycle(-1));
     bind('[', () => cycle(-1));
     bind(']', () => cycle(1));
@@ -128,7 +129,7 @@ export class QueueView extends ItemView {
       cls: 'arbor-queue-tabs',
       attr: { role: 'group', 'aria-label': 'Reading queue' },
     });
-    for (const state of readingStates) {
+    for (const state of queueOrder) {
       const tab = tabs.createEl('button', { text: queueLabels[state] });
       tab.addEventListener('click', () => this.choose(state));
       this.tabs.set(state, tab);
@@ -230,7 +231,7 @@ export class QueueView extends ItemView {
           });
         action('Move…', (event) => {
           const menu = new Menu();
-          for (const target of readingStates)
+          for (const target of queueOrder)
             menu.addItem((item) =>
               item
                 .setTitle(queueLabels[target])

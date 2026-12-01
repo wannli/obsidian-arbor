@@ -83,7 +83,7 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
   await settle();
   assert.deepEqual(
     [...f.contentEl.querySelectorAll('.arbor-queue-tabs button')].map((b) => b.textContent),
-    ['Stream', 'Inbox', 'Later 0', 'Done'],
+    ['Inbox', 'Stream', 'Later 0', 'Done'],
   );
   assert.equal(f.contentEl.querySelector('.arbor-queue-refresh'), null);
   assert.match(f.contentEl.textContent, /Example · (?:Dec 1|1 Dec) · Opened · Extraction failed/u);
@@ -123,9 +123,9 @@ test('native move menu and unconfirmed write feedback never claim success or nav
   f.button('Move…').click();
   assert.deepEqual(
     Menu.latest.items.map((i) => i.title),
-    ['Stream', 'Inbox', 'Later', 'Done'],
+    ['Inbox', 'Stream', 'Later', 'Done'],
   );
-  assert.equal(Menu.latest.items[1].disabled, true);
+  assert.equal(Menu.latest.items[0].disabled, true);
   await Menu.latest.items[3].click();
   assert.match(f.contentEl.textContent, /Move not confirmed: Check the note/u);
   assert.deepEqual(f.opened, []);
@@ -198,6 +198,12 @@ test('scoped list keys retain next-row cursor after triage, switch tabs and prot
   await settle();
   assert.equal(entries.length, 2);
   input.blur();
+  f.key('2');
+  await settle();
+  assert.equal(f.view.getState().queue, 'stream');
+  f.key('1');
+  await settle();
+  assert.equal(f.view.getState().queue, 'inbox');
   f.key('3');
   await settle();
   assert.equal(f.view.getState().queue, 'later');

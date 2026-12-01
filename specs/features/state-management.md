@@ -41,7 +41,7 @@ See the [navigation handover](../../docs/research/261201-queue-navigation-option
 Use **Arbor: Open reading queues** to reveal the existing pane or create it in the native left sidedock.
 On phones and narrow mobile windows, this uses Obsidian's native drawer.
 It starts with Inbox and saves the selected queue in the workspace layout.
-The switcher shows Stream, Inbox, Later, and Done. Only Later shows a count; triage queues and Done show no totals.
+The switcher shows Inbox, Stream, Later, and Done, in that order. Shortcuts `1` and `2` select Inbox and Stream respectively. Only Later shows a count; triage queues and Done show no totals.
 
 Fileclass supplies article membership through its public inspection methods.
 The article class defaults to `article` and is configurable in Arbor settings.
@@ -83,7 +83,7 @@ New arrivals do not enter that traversal; deleted or reclassified neighbours are
 Leaving the snapshot invalidates it.
 Dog-ear return, direct links and restart use canonical ordering without requiring queue entry.
 
-Native Markdown preview gets an end-of-article footer and one native header action menu. The article actions sit in the native footer slot before backlinks and before the native trailing reading space, not after the entire preview sizer. Preview rerenders remount the attachment without changing native section layout or padding.
+Native Markdown preview gets an end-of-article footer and one native header action menu. The article actions sit in the native footer slot before backlinks and before the native trailing reading space, not after the entire preview sizer. Preview rerenders remount the attachment without changing native section layout or padding. A single native 16px spacing token separates the last button row from backlinks; footer padding does not add another gap. `npm run test:queue-layout:host` checks the live spacing and Later-only labels in the owned sandbox.
 Stream/Inbox offer Later and Done; Later offers Done; Done offers Move to Later.
 Navigation includes Previous, queue reveal, and Next. Only Later shows numerical progress; Stream, Inbox, and Done show their queue label without totals.
 A fresh Next at the tail reveals the same queue; Previous at the start stays put.
