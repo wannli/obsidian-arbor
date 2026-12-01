@@ -221,7 +221,7 @@ export class QueueView extends ItemView {
         if (bookmark && bookmark.length <= MAX_BOOKMARK_LENGTH) meta.push('Opened');
         if (entry.extraction === 'failed') meta.push('Extraction failed');
         else if (entry.extraction === 'pending') meta.push('Pending extraction');
-        row.createDiv({ text: meta.join(' · '), cls: 'arbor-queue-meta' });
+        if (meta.length) title.createDiv({ text: meta.join(' · '), cls: 'arbor-queue-meta' });
         const actions = heading.createDiv({ cls: 'arbor-queue-actions' });
         const action = (
           label: string,

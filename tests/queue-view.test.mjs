@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { bundleTest } from './support/bundle.mjs';
 import { documentFixture, Menu } from './support/queue-host.mjs';
 const host = new URL('./support/queue-host.mjs', import.meta.url).href;
@@ -76,6 +77,25 @@ function fixture() {
     getState: () => state,
   };
 }
+
+test('compact list uses its pane width, quiet titles and metadata inside the title column', async () => {
+  const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(css, /container: arbor-queue-list \/ inline-size/);
+  assert.match(css, /@container arbor-queue-list \(min-width: 32em\)/);
+  assert.doesNotMatch(css, /@media \(max-width: 600px\)/);
+  assert.match(
+    css,
+    /\.arbor-queue-title > a \{\s*color: var\(--text-normal\);\s*text-decoration: none;/,
+  );
+  const f = fixture();
+  await f.view.onOpen();
+  await settle();
+  const title = f.contentEl.querySelector('.arbor-queue-title');
+  assert.ok(title.querySelector('a'));
+  assert.ok(title.querySelector('.arbor-queue-meta'));
+  assert.match(title.textContent, /An article.*Example.*27 Nov/s);
+  await f.view.onClose();
+});
 
 test('host View.open lifecycle mounts and loads the queue without invoking article navigation', async () => {
   const f = fixture();

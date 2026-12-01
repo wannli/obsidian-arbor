@@ -53,7 +53,7 @@ Rows show feed, day-first English dates such as `27 Nov`, opened-before and extr
 The most recent root reading leaf's article is highlighted.
 Opening a row reuses that root leaf and moves focus to the article; Cmd/Ctrl-click requests a new tab.
 Opening does not change reading state.
-Desktop rows offer Later/Done quick actions where applicable, then Trash and an overflow menu. Phones and viewports up to 600px show only the overflow button, giving titles more width. The overflow menu retains all queue destinations and Trash. Controls align with the title's first line, independently of whether the title wraps to two lines; touch targets remain 44px.
+Rows use normal-colour, non-underlined titles, smaller muted metadata directly beneath the title, compact spacing and native hover/focus backgrounds instead of repeated divider lines. Native links, two-line title limits and roving keyboard focus remain. Narrow panes show only the overflow button. A named container query reveals applicable Later/Done/Trash quick actions only when the queue pane itself reaches 32em; window width no longer decides sidebar density. Phones retain overflow-only actions. The menu retains all queue destinations and Trash. Controls align with the first title line; coarse-input targets remain 44px.
 List triage stays in the list and retains the cursor at the next surviving row.
 Four existing command-palette move actions remain stationary, including for unqueued articles.
 
