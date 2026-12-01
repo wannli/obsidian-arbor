@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
 import { stringify } from 'yaml';
 
-const { Arbor, Notice, TFile } = await bundleTest(
-  "export {default as Arbor} from './src/main.ts'; export {Notice, TFile} from 'obsidian';",
+const { Arbor, Notice, TFile, flushPositionBeforeNavigation } = await bundleTest(
+  "export {default as Arbor} from './src/main.ts'; export {Notice, TFile} from 'obsidian'; export {flushPositionBeforeNavigation} from './src/reading/commands.ts';",
   {
     external: ['file:*'],
     loader: { '.md': 'text' },
@@ -98,6 +98,35 @@ async function fixture(values) {
   return { plugin, opened, files, notices: Notice.messages };
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('queue navigation waits for position writes without inheriting an already-reported failure', async () => {
+  const calls = [];
+  await flushPositionBeforeNavigation(
+    {
+      flush() {
+        calls.push('flush');
+      },
+    },
+    {
+      async drain() {
+        calls.push('drain');
+        throw new Error('Deleted prior article');
+      },
+    },
+  );
+  assert.deepEqual(calls, ['flush', 'drain']);
+  await assert.rejects(
+    flushPositionBeforeNavigation(
+      {
+        flush() {
+          throw new Error('Capture unavailable');
+        },
+      },
+      { async drain() {} },
+    ),
+    /Capture unavailable/,
+  );
+});
 
 test('registered return command opens the dog-ear without changing article bytes or fetching', async () => {
   const f = await fixture([

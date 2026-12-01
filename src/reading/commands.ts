@@ -71,6 +71,17 @@ export class ReadingCommands {
   }
 }
 
+/** Position sessions report their own write failures. Wait for them, but do not let a
+ * historical rejected tail (for example a deleted article) strand future queue entry.
+ */
+export async function flushPositionBeforeNavigation(
+  view: Pick<ReadingPositionView, 'flush'>,
+  position: Pick<ReadingPosition<TFile>, 'drain'>,
+): Promise<void> {
+  view.flush();
+  await position.drain().catch(() => {});
+}
+
 /** Stop capturing first; let already-captured writes settle before stopping the writer.
  * Obsidian does not await unload, so process termination can interrupt this best effort.
  */

@@ -14,7 +14,11 @@ import { NativeReadingView } from './reading/native-view.ts';
 import { createReadingPosition } from './reading/position-host.ts';
 import { ReadingPositionView } from './reading/position-view.ts';
 import { ReadingRouter } from './reading/router.ts';
-import { ReadingCommands, drainPositionBeforeStop } from './reading/commands.ts';
+import {
+  ReadingCommands,
+  drainPositionBeforeStop,
+  flushPositionBeforeNavigation,
+} from './reading/commands.ts';
 import { createReadingQueues } from './states/host.ts';
 import { QueueView, queueViewType } from './states/view.ts';
 import { QueueNavigation } from './states/navigation.ts';
@@ -83,10 +87,7 @@ export default class ArborPlugin extends Plugin {
   private readonly queueNavigation = new QueueNavigation(
     this.app,
     this.queues,
-    async () => {
-      this.positionView.flush();
-      await this.position.drain();
-    },
+    () => flushPositionBeforeNavigation(this.positionView, this.position),
     (queue) => revealQueue(this.app, queue),
   );
   private readonly feeds = new FeedHost(

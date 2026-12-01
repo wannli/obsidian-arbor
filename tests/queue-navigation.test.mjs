@@ -127,6 +127,27 @@ function fixture(deletePort) {
   };
 }
 
+test('queue opening and traversal explicitly request preview before focus can preserve source mode', async () => {
+  const f = fixture(),
+    requests = [];
+  f.view.mode = 'source';
+  const openFile = f.leaf.openFile.bind(f.leaf);
+  f.leaf.openFile = async (file, options) => {
+    requests.push(options);
+    f.view.mode = options?.state?.mode ?? 'source';
+    await openFile(file);
+  };
+  await f.navigation.open('inbox', f.rows, 'a');
+  assert.equal(f.view.mode, 'preview');
+  await f.navigation.navigate(1);
+  assert.equal(f.view.file.path, 'b');
+  assert.deepEqual(requests, [
+    { state: { mode: 'preview' }, active: true },
+    { state: { mode: 'preview' }, active: true },
+  ]);
+  f.close();
+});
+
 test('direct entry uses canonical fallback; triage flushes, confirms, and opens the next article', async () => {
   const f = fixture();
   await f.navigation.triage('later');

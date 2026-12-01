@@ -111,7 +111,7 @@ export class QueueNavigation {
         ? this.app.workspace.getLeaf('tab')
         : (this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit) ??
           this.app.workspace.getLeaf('tab'));
-      await leaf.openFile(file);
+      await leaf.openFile(file, { state: { mode: 'preview' }, active: true });
       if (this.stopped) return;
       const entry = this.entry(leaf);
       if (entry.file !== file) {
@@ -203,7 +203,7 @@ export class QueueNavigation {
         if (!live.some((e) => e.path === path)) continue;
         const file = this.app.vault.getAbstractFileByPath(path);
         if (!(file instanceof TFile)) continue;
-        await current.leaf.openFile(file);
+        await current.leaf.openFile(file, { state: { mode: 'preview' }, active: true });
         this.app.workspace.setActiveLeaf(current.leaf, { focus: true });
         this.scheduleRefresh();
         return;
