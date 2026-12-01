@@ -57,7 +57,7 @@ export class QueueView extends ItemView {
     for (const key of ['Enter', 'o'])
       bind(key, () => {
         const entry = this.entries[this.cursor];
-        if (entry) void this.open(entry);
+        if (entry) void this.openArticle(entry);
       });
     bind('l', () => this.moveSelected('later'));
     bind('d', () => this.moveSelected('done'));
@@ -194,7 +194,7 @@ export class QueueView extends ItemView {
         link.addEventListener('click', (event) => {
           event.preventDefault();
           this.cursor = index;
-          void this.open(entry, event.ctrlKey || event.metaKey);
+          void this.openArticle(entry, event.ctrlKey || event.metaKey);
         });
         const meta: string[] = [];
         const feed = sourceName(entry.feed);
@@ -264,7 +264,7 @@ export class QueueView extends ItemView {
     });
     links?.[this.cursor]?.focus();
   }
-  private open(entry: QueueEntry, newTab = false): Promise<void> {
+  private openArticle(entry: QueueEntry, newTab = false): Promise<void> {
     return this.queueNavigation.open(this.queue, this.entries, entry.path, newTab);
   }
   private moveSelected(state: ReadingState): void {

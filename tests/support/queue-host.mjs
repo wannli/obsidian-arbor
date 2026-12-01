@@ -9,6 +9,11 @@ export class ItemView {
     this.scope = null;
   }
   registerEvent() {}
+  async open(parent) {
+    parent.append(this.contentEl);
+    this._loaded = true;
+    await this.onOpen();
+  }
   async setState() {}
 }
 export class Scope {

@@ -64,6 +64,19 @@ function fixture() {
   return { document, view, queues, events, opened, contentEl, button, key, getState: () => state };
 }
 
+test('host View.open lifecycle mounts and loads the queue without invoking article navigation', async () => {
+  const f = fixture();
+  await f.view.open(f.document.body);
+  await settle();
+  assert.ok(
+    f.contentEl.querySelector('.arbor-queue-tabs'),
+    'Host opening must call onOpen and render the queue',
+  );
+  assert.equal(f.view._loaded, true);
+  assert.deepEqual(f.opened, []);
+  await f.view.onClose();
+});
+
 test('segmented tabs have counts, metadata, direct triage and active article; open captures snapshot', async () => {
   const f = fixture();
   await f.view.onOpen();
