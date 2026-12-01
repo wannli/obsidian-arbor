@@ -98,6 +98,8 @@ Safe-delete results advance only after deletion or a protected result that confi
 
 ## Verification
 
+The latest native desktop check passed the queue flow with both article bars. A 430px viewport with emulated coarse input showed only row overflow actions and 44×44px targets. First-line icon alignment measured 0px difference for one- and two-line titles, on desktop and at that narrow width. The top bar appeared below the inline title and before properties, with navigation before triage. It detaches when Obsidian virtualizes the native header away and returns with that header. This is not physical-phone certification. Local reports and screenshots use `.sandbox/evidence/native-reading/queue-navigation-responsive.json` and `queue-navigation-phone-*.png`.
+
 Automated tests exercise the shared operation against serialized note contents, the Fileclass adapter against a test host, and queue interactions against a simulated Obsidian interface:
 
 - Recognized reading states can be listed and explicitly changed without overwriting unrelated properties or prose.

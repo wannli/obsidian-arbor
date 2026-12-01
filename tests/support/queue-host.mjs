@@ -64,6 +64,8 @@ export function setIcon(el, icon) {
   el.replaceChildren(svg);
 }
 export function setTooltip(el, label) {
+  // Native Obsidian uses aria-label as the tooltip text.
+  el.setAttribute('aria-label', label);
   el.dataset.tooltip = label;
 }
 export function documentFixture(html = '<div id="content"></div>') {

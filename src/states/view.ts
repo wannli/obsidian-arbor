@@ -257,7 +257,7 @@ export class QueueView extends ItemView {
           !this.queueNavigation.deletePort,
         );
         if (!this.queueNavigation.deletePort)
-          setTooltip(trash, 'Safe article deletion is not available yet.');
+          setTooltip(trash, `Trash: ${entry.title} (safe deletion unavailable)`);
         action('Article actions', 'ellipsis', (event) => {
           const menu = new Menu();
           for (const target of queueOrder)

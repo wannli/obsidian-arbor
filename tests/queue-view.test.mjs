@@ -140,7 +140,12 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
   );
   assert.deepEqual(
     actions.map((button) => button.getAttribute('aria-label')),
-    ['Later: An article', 'Done: An article', 'Trash: An article', 'Article actions: An article'],
+    [
+      'Later: An article',
+      'Done: An article',
+      'Trash: An article (safe deletion unavailable)',
+      'Article actions: An article',
+    ],
   );
   f.button('Later').click(); // tab, not triage
   await settle();
@@ -198,7 +203,7 @@ test('sidebar trash uses only the supplied safe-delete service and never opens t
     assert.deepEqual(calls, allowed ? ['Article.md'] : []);
     assert.deepEqual(f.opened, []);
     if (allowed) assert.match(f.contentEl.textContent, /protected annotations/u);
-    else assert.match(trash.dataset.tooltip, /not available/u);
+    else assert.match(trash.dataset.tooltip, /unavailable/u);
     f.button('Article actions').click();
     assert.equal(Menu.latest.items.at(-1).disabled, !allowed);
     assert.ok(f.contentEl.querySelector('.arbor-queue-title > a'));
