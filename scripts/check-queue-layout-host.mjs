@@ -5,9 +5,9 @@ import { connect } from './support/host.mjs';
 const host = await connect();
 try {
   const result = await host.evaluate(`(async () => {
-    let footer, backlinks;
+    let view, footer, backlinks;
     for (let i = 0; i < 50; i++) {
-      const view = app.workspace.getMostRecentLeaf(app.workspace.rootSplit)?.view;
+      view = app.workspace.getMostRecentLeaf(app.workspace.rootSplit)?.view;
       footer = view?.containerEl.querySelector('.arbor-queue-footer');
       backlinks = footer?.nextElementSibling;
       if (backlinks?.classList.contains('embedded-backlinks')) break;
@@ -15,39 +15,43 @@ try {
     }
     if (!backlinks?.classList.contains('embedded-backlinks'))
       throw new Error('Open a queued article with native backlinks to verify footer spacing.');
-    const top = footer.closest('.markdown-preview-view').querySelector('.arbor-queue-topbar');
-    const lastRow = footer.querySelector('.arbor-queue-controls');
-    const buttons = [...lastRow.querySelectorAll('button')];
-    const bottom = Math.max(...buttons.map(button => button.getBoundingClientRect().bottom));
-    const tabs = [...document.querySelectorAll('.arbor-queue-tabs')]
-      .map(tab => [...tab.children].map(button => button.getAttribute('aria-label')));
+    const top = [...view.containerEl.querySelectorAll('.arbor-queue-native-action')];
+    const bottomButtons = [...footer.querySelectorAll('button')];
+    const bottom = Math.max(...bottomButtons.map(button => button.getBoundingClientRect().bottom));
+    const inspect = (buttons, position) => ({
+      position, labels: buttons.map(button => button.getAttribute('aria-label')),
+      rows: new Set(buttons.map(button => button.getBoundingClientRect().top)).size,
+      text: buttons.map(button => button.textContent).join(''),
+      trash: buttons.filter(button => button.getAttribute('aria-label')?.startsWith('Trash article')).map(button => ({disabled:button.disabled,icon:!!button.querySelector('svg.svg-icon')})),
+    });
     return {
       footerParent: footer.parentElement.className,
-      topParent: top?.parentElement.className ?? null,
-      topBeforeProperties: top?.nextElementSibling?.classList.contains('metadata-container') ?? false,
-      controls: [...footer.closest('.markdown-preview-view').querySelectorAll('.arbor-queue-bar')].map(bar => ({labels:[...bar.querySelectorAll('button')].map(button => button.getAttribute('aria-label')),rows:[...new Set([...bar.querySelectorAll('button')].map(button => button.getBoundingClientRect().top))].length,text:bar.textContent})),
-      trashButtons: [...footer.closest('.markdown-preview-view').querySelectorAll('.arbor-queue-bar button')].filter(button => button.getAttribute('aria-label')?.startsWith('Trash article')).map(button => ({disabled:button.disabled,icon:!!button.querySelector('.arbor-queue-icon')})),
+      nativeParent: top[0]?.parentElement.className ?? null,
+      nativeOverflowX: top[0] ? getComputedStyle(top[0].parentElement).overflowX : null,
+      obsoleteTopBars: view.containerEl.querySelectorAll('.arbor-queue-topbar').length,
+      obsoleteMenuLaunchers: view.containerEl.querySelectorAll('[aria-label="Article queue actions"]').length,
+      controls: [inspect(top,'native'), inspect(bottomButtons,'footer')],
       afterButtons: backlinks.getBoundingClientRect().top - bottom,
-      tabs,
+      tabs: [...document.querySelectorAll('.arbor-queue-tabs')].map(tab => [...tab.children].map(button => button.getAttribute('aria-label'))),
       refreshButtons: document.querySelectorAll('.arbor-queue-refresh').length,
       nativePadding: getComputedStyle(footer.closest('.markdown-preview-sizer')).paddingBottom,
     };
   })()`);
   assert.equal(result.footerParent, 'mod-footer mod-ui');
-  // The native header, and therefore its bar, can be virtualized away at the end.
-  if (result.topParent !== null) {
-    assert.equal(result.topParent, 'mod-header mod-ui');
-    assert.equal(result.topBeforeProperties, true);
-  }
-  assert.equal(result.trashButtons.length, result.topParent === null ? 1 : 2);
-  assert.ok(result.trashButtons.every((button) => button.icon));
-  for (const bar of result.controls) {
-    assert.deepEqual(bar.labels.slice(0, 3), ['Previous article', 'Later', 'Done']);
-    assert.ok(bar.labels[3].startsWith('Trash article'));
-    assert.equal(bar.labels[4], 'Re-extract article');
-    assert.equal(bar.labels[5], 'Next article');
-    assert.equal(bar.rows, 1);
-    assert.equal(bar.text, 'LaterDone');
+  assert.match(result.nativeParent, /view-actions/u);
+  assert.equal(result.nativeOverflowX, 'auto');
+  assert.equal(result.obsoleteTopBars, 0);
+  assert.equal(result.obsoleteMenuLaunchers, 0);
+  for (const controls of result.controls) {
+    assert.deepEqual(controls.labels.slice(0, 3), ['Previous article', 'Later', 'Done']);
+    assert.ok(controls.labels[3].startsWith('Trash article'));
+    assert.equal(controls.labels[4], 'Re-extract article');
+    assert.equal(controls.labels[5], 'Next article');
+    assert.equal(controls.labels.length, 6);
+    assert.equal(controls.rows, 1);
+    assert.equal(controls.text, controls.position === 'native' ? '' : 'LaterDone');
+    assert.equal(controls.trash.length, 1);
+    assert.ok(controls.trash[0].icon);
   }
   assert.ok(
     result.afterButtons >= 8 && result.afterButtons <= 24,

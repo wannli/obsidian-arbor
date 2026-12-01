@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bundleTest } from './support/bundle.mjs';
-import { documentFixture, TFile, MarkdownView, Notice, Menu } from './support/queue-host.mjs';
+import { documentFixture, TFile, MarkdownView, Notice, setIcon } from './support/queue-host.mjs';
 import { visibleText } from '../src/reading/visible-text.ts';
 const host = new URL('./support/queue-host.mjs', import.meta.url).href;
 const { QueueNavigation, revealQueue, registerStateCommands } = await bundleTest(
@@ -12,7 +12,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 function fixture(deletePort, reextract) {
   Notice.messages.length = 0;
   const document = documentFixture(
-    '<div id="content" tabindex="0"><div class="markdown-preview-view"><div class="markdown-preview-sizer"><div class="mod-header mod-ui"><div class="metadata-container"></div></div><p>Article prose only</p></div></div></div>',
+    '<div id="content" tabindex="0"><div class="view-header"><div class="view-actions"><button class="view-action" aria-label="Native edit"></button></div></div><div class="markdown-preview-view"><div class="markdown-preview-sizer"><div class="mod-header mod-ui"><div class="metadata-container"></div></div><p>Article prose only</p></div></div></div>',
   );
   const files = new Map(['a', 'b', 'c', 'new'].map((p) => [p, new TFile(p)]));
   const rows = ['a', 'b', 'c'].map((path) => ({ path, title: path, state: 'inbox' }));
@@ -32,8 +32,10 @@ function fixture(deletePort, reextract) {
     addAction(icon, title, action) {
       const button = document.createElement('button');
       button.setAttribute('aria-label', title);
+      button.className = 'view-action clickable-icon';
+      setIcon(button, icon);
       button.addEventListener('click', action);
-      contentEl.append(button);
+      contentEl.querySelector('.view-actions').prepend(button);
       return button;
     },
   });
@@ -327,7 +329,7 @@ test('safe-delete capability is optional; blocked/protected-without-move stay, p
   }
 });
 
-test('footer sits before backlinks and native trailing padding, survives replacement and supplies a single header menu', async () => {
+test('footer sits before backlinks and native trailing padding, survives replacement and has no redundant menu', async () => {
   const f = fixture();
   const sizer = f.contentEl.querySelector('.markdown-preview-sizer');
   sizer.style.paddingBottom = '517px';
@@ -347,7 +349,7 @@ test('footer sits before backlinks and native trailing padding, survives replace
     ['Later', 'bookmark'],
     ['Done', 'archive'],
   ]) {
-    const button = f.button(label);
+    const button = footer.querySelector(`[aria-label="${label}"]`);
     assert.equal(button.textContent, label);
     assert.equal(
       button.querySelector('.arbor-queue-action-label').getAttribute('aria-hidden'),
@@ -356,16 +358,11 @@ test('footer sits before backlinks and native trailing padding, survives replace
     assert.equal(button.querySelector('svg').dataset.icon, icon);
     assert.equal(button.getAttribute('aria-label'), label);
   }
-  assert.equal(f.contentEl.querySelectorAll('[aria-label="Article queue actions"]').length, 1);
+  assert.equal(f.contentEl.querySelectorAll('[aria-label="Article queue actions"]').length, 0);
+  assert.equal(f.contentEl.querySelectorAll('.arbor-queue-native-action').length, 6);
   assert.equal(f.button('Trash article (safe deletion unavailable)').disabled, true);
   assert.equal(visibleText(f.view.previewMode.containerEl).text, 'Article prose only');
-  f.button('Article queue actions').click();
-  assert.deepEqual(
-    Menu.latest.items.map((i) => i.title),
-    ['Later & next', 'Done & next', 'Next article', 'Previous article', 'Open queue'],
-  );
   footer.remove();
-  f.contentEl.querySelector('.arbor-queue-topbar').remove();
   sizer.replaceWith(sizer.cloneNode(true));
   await settle();
   assert.equal(footer.parentElement.className, 'mod-footer mod-ui');
@@ -383,7 +380,7 @@ test('footer sits before backlinks and native trailing padding, survives replace
   assert.equal(f.contentEl.querySelector('[aria-label="Article queue actions"]'), null);
 });
 
-test('both bars use one identical ordered control row without queue indicators in every queue', async () => {
+test('native top actions and footer have identical order and disabled states in every queue', async () => {
   for (const queue of ['stream', 'inbox', 'later', 'done']) {
     const f = fixture();
     f.rows.forEach((row) => {
@@ -416,6 +413,15 @@ test('both bars use one identical ordered control row without queue indicators i
       assert.equal(buttons[0].querySelector('svg').dataset.icon, 'chevron-left');
       assert.equal(buttons[4].querySelector('svg').dataset.icon, 'refresh-cw');
       assert.equal(buttons[5].querySelector('svg').dataset.icon, 'chevron-right');
+      const top = [...f.contentEl.querySelectorAll('.arbor-queue-native-action')];
+      assert.deepEqual(
+        top.map((button) => button.getAttribute('aria-label')),
+        buttons.map((button) => button.getAttribute('aria-label')),
+      );
+      assert.deepEqual(
+        top.map((button) => button.disabled),
+        buttons.map((button) => button.disabled),
+      );
     }
     f.close();
   }
@@ -441,57 +447,84 @@ test('without backlinks or a native footer, actions follow article content insid
   f.close();
 });
 
-test('top bar precedes native properties, puts traversal before triage and survives header replacement', async () => {
+test('desktop, phone and tablet use direct native top actions, without a document-header row or menu launcher', async () => {
+  for (const platform of ['desktop', 'is-phone', 'is-tablet']) {
+    const f = fixture();
+    if (platform !== 'desktop') f.document.body.classList.add('is-mobile', platform);
+    await f.navigation.refresh();
+    const native = f.contentEl.querySelector('.view-actions');
+    const controls = [...native.querySelectorAll('.arbor-queue-native-action')];
+    assert.deepEqual(
+      controls.map((b) => b.getAttribute('aria-label')),
+      [
+        'Previous article',
+        'Later',
+        'Done',
+        'Trash article (safe deletion unavailable)',
+        'Re-extract article',
+        'Next article',
+      ],
+    );
+    assert.deepEqual(
+      controls.map((b) => b.querySelector('svg').dataset.icon),
+      ['chevron-left', 'bookmark', 'archive', 'trash-2', 'refresh-cw', 'chevron-right'],
+    );
+    assert.ok(controls.every((b) => b.textContent === ''));
+    assert.equal(controls[0].getAttribute('aria-disabled'), 'true');
+    assert.equal(controls[3].disabled, true);
+    assert.equal(f.contentEl.querySelector('.arbor-queue-topbar'), null);
+    assert.equal(f.contentEl.querySelector('[aria-label="Article queue actions"]'), null);
+    assert.equal(visibleText(f.view.previewMode.containerEl).text, 'Article prose only');
+    const header = f.contentEl.querySelector('.mod-header');
+    header.remove();
+    await settle();
+    assert.ok(
+      controls.every((b) => b.isConnected),
+      'Virtualizing the document header must not hide native top controls',
+    );
+    native.querySelector('[aria-label="Next article"]').click();
+    await settle();
+    assert.equal(f.view.file.path, 'b');
+    await f.navigation.refresh();
+    assert.equal(native.querySelectorAll('.arbor-queue-native-action').length, 6);
+    assert.ok(
+      [...native.querySelectorAll('.arbor-queue-native-action')].every(
+        (b) => b.dataset.articlePath === 'b',
+      ),
+    );
+    assert.equal(native.querySelector('[aria-label="Previous article"]').disabled, false);
+    native.querySelector('[aria-label="Later"]').click();
+    await settle();
+    assert.equal(f.rows.find((r) => r.path === 'b').state, 'later');
+    assert.equal(f.view.file.path, 'c');
+    f.close();
+    assert.equal(native.querySelector('.arbor-queue-native-action'), null);
+    assert.equal(native.classList.contains('arbor-queue-native-actions'), false);
+    assert.ok(
+      native.querySelector('[aria-label="Native edit"]'),
+      'Unrelated native controls must survive disposal',
+    );
+  }
+});
+
+test('native action refresh preserves focus and identity, while removed actions cannot operate on a later article', async () => {
   const f = fixture();
-  const sizer = f.contentEl.querySelector('.markdown-preview-sizer');
-  sizer.insertAdjacentHTML('afterbegin', '<div class="markdown-preview-pusher"></div>');
   await f.navigation.refresh();
-  const top = f.contentEl.querySelector('.arbor-queue-topbar');
-  assert.equal(top.parentElement.className, 'mod-header mod-ui');
-  assert.equal(top.nextElementSibling.className, 'metadata-container');
-  assert.equal(top.dataset.articlePath, 'a');
-  assert.ok(top.firstElementChild.classList.contains('arbor-queue-controls'));
-  assert.deepEqual(
-    [...top.firstElementChild.children].map((b) => b.getAttribute('aria-label')),
-    [
-      'Previous article',
-      'Later',
-      'Done',
-      'Trash article (safe deletion unavailable)',
-      'Re-extract article',
-      'Next article',
-    ],
-  );
-  assert.equal(top.firstElementChild.firstElementChild.disabled, true);
-  assert.equal(top.firstElementChild.children[3].disabled, true);
-  assert.equal(visibleText(f.view.previewMode.containerEl).text, 'Article prose only');
-  top.remove();
-  sizer
-    .querySelector('.mod-header')
-    .replaceWith(sizer.querySelector('.mod-header').cloneNode(true));
+  const original = [...f.contentEl.querySelectorAll('.arbor-queue-native-action')];
+  original[2].focus();
+  await f.navigation.refresh();
+  assert.deepEqual([...f.contentEl.querySelectorAll('.arbor-queue-native-action')], original);
+  assert.equal(f.document.activeElement, original[2]);
+  original[5].click();
   await settle();
-  assert.equal(top.parentElement.className, 'mod-header mod-ui');
-  assert.equal(f.contentEl.querySelectorAll('.arbor-queue-topbar').length, 1);
-  const header = top.parentElement;
-  header.remove();
-  await settle();
-  assert.equal(f.contentEl.querySelector('.arbor-queue-topbar'), null);
-  sizer.prepend(header);
-  await settle();
-  assert.equal(top.nextElementSibling.className, 'metadata-container');
-  top.querySelector('[aria-label="Next article"]').click();
-  await settle();
+  await f.navigation.refresh();
   assert.equal(f.view.file.path, 'b');
-  await f.navigation.refresh();
-  const nextTop = f.contentEl.querySelector('.arbor-queue-topbar');
-  assert.equal(nextTop.dataset.articlePath, 'b');
-  assert.equal(nextTop.querySelector('[aria-label="Previous article"]').disabled, false);
-  nextTop.querySelector('[aria-label="Later"]').click();
+  const before = f.log.length;
+  original[2].dispatchEvent(new f.document.defaultView.MouseEvent('click'));
   await settle();
-  assert.equal(f.rows.find((r) => r.path === 'b').state, 'later');
-  assert.equal(f.view.file.path, 'c');
+  assert.equal(f.log.length, before);
+  assert.equal(f.rows.find((r) => r.path === 'b').state, 'inbox');
   f.close();
-  assert.equal(f.contentEl.querySelector('.arbor-queue-topbar'), null);
 });
 
 test('re-extraction flushes position, shares busy guards and never advances the reading queue', async () => {
@@ -521,7 +554,7 @@ test('re-extraction flushes position, shares busy guards and never advances the 
   f.close();
 });
 
-test('both article bars share safe trash handling; absent service stays disabled even on synthetic clicks', async () => {
+test('native top actions and footer share safe trash handling; absent service stays disabled even on synthetic clicks', async () => {
   for (const allowed of [false, true]) {
     const calls = [];
     const f = fixture(
@@ -535,9 +568,9 @@ test('both article bars share safe trash handling; absent service stays disabled
         : undefined,
     );
     await f.navigation.refresh();
-    const trash = [...f.contentEl.querySelectorAll('.arbor-queue-bar button')].filter((b) =>
-      b.getAttribute('aria-label')?.startsWith('Trash article'),
-    );
+    const trash = [
+      ...f.contentEl.querySelectorAll('.arbor-queue-native-action, .arbor-queue-footer button'),
+    ].filter((b) => b.getAttribute('aria-label')?.startsWith('Trash article'));
     assert.equal(trash.length, 2);
     for (const button of trash) {
       assert.equal(button.disabled, !allowed);

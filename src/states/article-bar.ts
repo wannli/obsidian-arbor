@@ -1,4 +1,4 @@
-import { Menu } from 'obsidian';
+import { setTooltip } from 'obsidian';
 import type { MarkdownView, TFile } from 'obsidian';
 import { previewInputAllowed } from '../platform/preview-input.ts';
 import { queueButtonIcon, queueIcons } from './queue-icons.ts';
@@ -14,12 +14,19 @@ interface ArticleActions {
   canDelete: boolean;
   refresh?(): Promise<void>;
 }
+interface Control {
+  label: string;
+  icon: string;
+  action(): Promise<void>;
+  disabled: boolean;
+  visibleLabel?: string;
+}
 
-/** Generated native-preview attachment. It owns no saved article content. */
+/** Native top actions and an end-of-article attachment; no saved-content mutations. */
 export class QueueArticleBar {
   private readonly footer: HTMLElement;
-  private readonly topbar: HTMLElement;
-  private readonly header: HTMLElement;
+  private readonly header: HTMLElement[] = [];
+  private headerParent?: HTMLElement;
   private readonly observer: MutationObserver;
   private context?: QueueContext;
   private disposed = false;
@@ -31,16 +38,10 @@ export class QueueArticleBar {
   ) {
     this.root = view.containerEl;
     const doc = this.root.ownerDocument;
-    const bar = (position: 'topbar' | 'footer') => {
-      const el = doc.createElement('div');
-      el.className = `arbor-queue-bar arbor-queue-${position}`;
-      el.setAttribute('role', 'navigation');
-      el.setAttribute('aria-label', `Reading queue (${position === 'topbar' ? 'top' : 'bottom'})`);
-      return el;
-    };
-    this.footer = bar('footer');
-    this.topbar = bar('topbar');
-    this.header = view.addAction('list-end', 'Article queue actions', (event) => this.menu(event));
+    this.footer = doc.createElement('div');
+    this.footer.className = 'arbor-queue-bar arbor-queue-footer';
+    this.footer.setAttribute('role', 'navigation');
+    this.footer.setAttribute('aria-label', 'Reading queue (bottom)');
     this.root.addEventListener('keydown', this.keydown, true);
     const Observer = doc.defaultView!.MutationObserver;
     this.observer = new Observer(() => this.mount());
@@ -52,7 +53,7 @@ export class QueueArticleBar {
   private mount(): void {
     if (!this.valid()) {
       this.footer.remove();
-      this.topbar.remove();
+      this.removeHeader();
       return;
     }
     const preview = this.view.previewMode.containerEl;
@@ -61,20 +62,8 @@ export class QueueArticleBar {
       : preview.querySelector('.markdown-preview-view');
     if (!viewport) return;
     const sizer = viewport.querySelector(':scope > .markdown-preview-sizer');
-    const nativeHeader = sizer?.querySelector(':scope > .mod-header');
-    if (nativeHeader) {
-      const metadata = nativeHeader.querySelector(':scope > .metadata-container');
-      if (metadata) {
-        if (this.topbar.nextElementSibling !== metadata) metadata.before(this.topbar);
-      } else if (nativeHeader.lastElementChild !== this.topbar) nativeHeader.append(this.topbar);
-    } else {
-      // Obsidian virtualizes the header away while reading farther down. Do not
-      // attach a fake document start to the first currently rendered section.
-      this.topbar.remove();
-    }
     const nativeFooter = sizer?.querySelector(':scope > .mod-footer');
-    // Reuse the native end-of-document slot, before backlinks and the sizer's trailing
-    // reading space. Never move or restyle Markdown sections or native padding.
+    // Native end-of-document slot, before backlinks and trailing reading space.
     if (nativeFooter) {
       if (nativeFooter.firstElementChild !== this.footer) nativeFooter.prepend(this.footer);
     } else {
@@ -82,90 +71,107 @@ export class QueueArticleBar {
       if (parent.lastElementChild !== this.footer) parent.append(this.footer);
     }
   }
+  private controls(context: QueueContext): Control[] {
+    return [
+      {
+        label: 'Previous article',
+        icon: 'chevron-left',
+        action: () => this.actions.previous(),
+        disabled: context.index <= 0,
+      },
+      {
+        label: 'Later',
+        icon: queueIcons.later,
+        action: () => this.actions.move('later'),
+        disabled: context.queue === 'later',
+        visibleLabel: 'Later',
+      },
+      {
+        label: 'Done',
+        icon: queueIcons.done,
+        action: () => this.actions.move('done'),
+        disabled: context.queue === 'done',
+        visibleLabel: 'Done',
+      },
+      {
+        label: this.actions.canDelete
+          ? 'Trash article'
+          : 'Trash article (safe deletion unavailable)',
+        icon: 'trash-2',
+        action: () => this.actions.move('delete'),
+        disabled: !this.actions.canDelete,
+      },
+      {
+        label: 'Re-extract article',
+        icon: 'refresh-cw',
+        action: () => this.actions.refresh!(),
+        disabled: !this.actions.refresh,
+      },
+      {
+        label: 'Next article',
+        icon: 'chevron-right',
+        action: () => this.actions.next(),
+        disabled: false,
+      },
+    ];
+  }
+  private invoke(index: number): void {
+    if (!this.valid() || !this.actions.active() || !this.context) return;
+    const control = this.controls(this.context)[index];
+    if (control && !control.disabled) void control.action();
+  }
   update(context: QueueContext): void {
     this.context = context;
-    this.render(this.footer, context);
-    this.render(this.topbar, context);
+    const specs = this.controls(context);
+    // Obsidian's addAction prepends. Register right-to-left so the native
+    // floating strip has the same Previous → Next order as the footer.
+    for (const [index, control] of [...specs.entries()].reverse()) {
+      if (this.header[index]) continue;
+      const button = this.view.addAction(control.icon, control.label, () => this.invoke(index));
+      this.header[index] = button;
+      button.classList.add('arbor-queue-native-action');
+      this.headerParent = button.parentElement ?? undefined;
+      this.headerParent?.classList.add('arbor-queue-native-actions');
+    }
+    for (const [index, control] of specs.entries()) {
+      const button = this.header[index]!;
+      button.dataset.articlePath = this.file.path;
+      setTooltip(button, control.label);
+      button.setAttribute('aria-disabled', String(control.disabled));
+      button.toggleAttribute('disabled', control.disabled);
+      button.tabIndex = control.disabled ? -1 : 0;
+    }
+    this.renderFooter(specs, context);
     this.mount();
   }
-  private render(bar: HTMLElement, context: QueueContext): void {
-    bar.dataset.articlePath = this.file.path;
-    bar.replaceChildren();
-    const controls = bar.ownerDocument.createElement('div');
+  private renderFooter(specs: Control[], context: QueueContext): void {
+    this.footer.dataset.articlePath = this.file.path;
+    this.footer.replaceChildren();
+    const controls = this.footer.ownerDocument.createElement('div');
     controls.className = 'arbor-queue-actions arbor-queue-controls';
-    const button = (
-      text: string,
-      icon: string,
-      click: () => Promise<void>,
-      disabled = false,
-      iconOnly = false,
-    ) => {
-      const el = controls.ownerDocument.createElement('button');
-      el.textContent = text;
-      queueButtonIcon(el, icon, text, iconOnly);
-      el.disabled = disabled;
-      el.addEventListener('click', () => {
-        if (!el.disabled && this.valid() && this.actions.active()) void click();
-      });
-      controls.append(el);
-      return el;
-    };
-    button(
-      'Previous article',
-      'chevron-left',
-      () => this.actions.previous(),
-      context.index <= 0,
-      true,
-    );
-    for (const target of ['later', 'done'] as const) {
-      const title = target === 'later' ? 'Later' : 'Done';
-      const action = button(
-        title,
-        queueIcons[target],
-        () => this.actions.move(target),
-        context.queue === target,
-        true,
-      );
-      const label = action.ownerDocument.createElement('span');
-      label.className = 'arbor-queue-action-label';
-      label.textContent = title;
-      label.setAttribute('aria-hidden', 'true');
-      action.append(label);
-      if (target === 'later' && (context.queue === 'stream' || context.queue === 'inbox'))
-        action.classList.add('mod-cta');
+    for (const [index, control] of specs.entries()) {
+      const button = controls.ownerDocument.createElement('button');
+      queueButtonIcon(button, control.icon, control.label, true);
+      button.disabled = control.disabled;
+      button.addEventListener('click', () => this.invoke(index));
+      if (control.visibleLabel) {
+        const label = button.ownerDocument.createElement('span');
+        label.className = 'arbor-queue-action-label';
+        label.textContent = control.visibleLabel;
+        label.setAttribute('aria-hidden', 'true');
+        button.append(label);
+      }
+      if (control.label === 'Later' && (context.queue === 'stream' || context.queue === 'inbox'))
+        button.classList.add('mod-cta');
+      controls.append(button);
     }
-    button(
-      this.actions.canDelete ? 'Trash article' : 'Trash article (safe deletion unavailable)',
-      'trash-2',
-      () => this.actions.move('delete'),
-      !this.actions.canDelete,
-      true,
-    );
-    button(
-      'Re-extract article',
-      'refresh-cw',
-      () => this.actions.refresh!(),
-      !this.actions.refresh,
-      true,
-    );
-    button('Next article', 'chevron-right', () => this.actions.next(), false, true);
-    bar.append(controls);
+    this.footer.append(controls);
   }
-  private menu(event: MouseEvent): void {
-    if (!this.valid() || !this.actions.active() || !this.context) return;
-    const queue = this.context.queue;
-    const menu = new Menu();
-    const add = (title: string, action: () => Promise<void>) =>
-      menu.addItem((item) => item.setTitle(title).onClick(action));
-    if (queue === 'stream' || queue === 'inbox')
-      add('Later & next', () => this.actions.move('later'));
-    if (queue !== 'done') add('Done & next', () => this.actions.move('done'));
-    else add('Move to Later', () => this.actions.move('later'));
-    if (this.actions.canDelete) add('Delete & next', () => this.actions.move('delete'));
-    add('Next article', () => this.actions.next());
-    add('Previous article', () => this.actions.previous());
-    add('Open queue', () => this.actions.queue(queue));
-    menu.showAtMouseEvent(event);
+  private removeHeader(): void {
+    for (const button of this.header) button.remove();
+    this.header.length = 0;
+    this.headerParent?.classList.remove('arbor-queue-native-actions');
+    this.headerParent = undefined;
   }
   private readonly keydown = (event: KeyboardEvent): void => {
     if (
@@ -200,7 +206,6 @@ export class QueueArticleBar {
     this.observer.disconnect();
     this.root.removeEventListener('keydown', this.keydown, true);
     this.footer.remove();
-    this.topbar.remove();
-    this.header.remove();
+    this.removeHeader();
   }
 }
