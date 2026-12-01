@@ -55,6 +55,14 @@ A disposable feed article requires a stable, unambiguous subscription link, File
 
 File identity, exact source bytes, Fileclass/configuration lifetime, source editors, unsaved buffers, duplicate reading panes and extraction jobs are guarded. Unload/conflicts stop undispatched work. A suppression write may persist while a later guard prevents trash; it is reported and never rolled back or retried. Native trash acknowledgement failures are unconfirmed, not permission to repeat deletion. The final local checks and dispatch are contiguous, but native trash is not an atomic cross-file or cross-device transaction.
 
+For in-article deletion, navigation temporarily stages its same active reading leaf as an empty native view immediately before dispatch. This prevents Obsidian's file-deletion handler from closing the tab. The deletion service rechecks source/reference guards afterward, and a final UI guard refuses a retargeted pane. A kept original is restored after blocked dispatch; confirmed deletion advances in the retained tab. Read-only preview guards use public `getViewData()`, not the inactive editor buffer, which can legitimately lag reading metadata writes.
+
+### Focused verification
+
+Main-worktree `dev` passes `npm run check`: **453 tests**, formatting, metadata checks, strict types and build. The installed Arbor runtime was reloaded in the owned Obsidian 1.15.1 sandbox, with unchanged Fileclass 0.2.15. Native article-bar clicks verify ordinary recoverable trash and next-neighbour handoff, normalized feed suppression saved before trash, clipping-origin and authored-link protection into Done, unchanged clipping quotation/origin bytes, and missing-subscription refusal. Temporary live fixtures are removed; the two intentionally trashed articles remain recoverable in vault-local Trash.
+
+Local evidence: `.sandbox/evidence/native-reading/safe-delete-host.json`, `safe-delete-wide-labels.png`, `safe-delete-narrow-labels.png`, and `safe-delete-blocked.png`. Installed JS/manifest/styles match `dist/`; the successful flow records no native console errors or uncaught exceptions. This focused check does not certify physical devices, popouts, movers, Sync or real-site extraction.
+
 ## Pending feed article extraction
 
 New imports keep their feed-provided text, set `extraction: pending`, and store `feed` as a quoted wikilink to the subscription note, not a plaintext path.
