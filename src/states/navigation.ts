@@ -179,6 +179,7 @@ export class QueueNavigation {
     const current = this.active(leaf);
     if (!current || !this.valid(current)) return;
     this.busy = true;
+    let staged = false;
     try {
       const entries = await this.queues.entries();
       if (!this.valid(current)) return;
@@ -204,7 +205,21 @@ export class QueueNavigation {
           notify('Safe article deletion is not available yet.');
           return;
         }
-        const result = await this.deletePort.delete(sourcePath);
+        const result = await this.deletePort.delete(sourcePath, async () => {
+          if (!this.valid(current)) throw new Error('The active article changed before Trash.');
+          staged = true;
+          await current.leaf.setViewState({ type: 'empty' }, { history: false });
+          const check = () => {
+            if (
+              this.stopped ||
+              this.app.workspace.activeLeaf !== current.leaf ||
+              current.leaf.view.getViewType() !== 'empty'
+            )
+              throw new Error('The reading pane changed before Trash.');
+          };
+          check();
+          return check;
+        });
         deleted = result.outcome === 'deleted' && result.path === sourcePath;
         if (
           result.outcome === 'blocked' ||
@@ -241,6 +256,20 @@ export class QueueNavigation {
     } catch (error) {
       if (!this.stopped) notify(errorMessage(error));
     } finally {
+      // A failed/uncertain dispatch that kept the original file must not strand its tab.
+      if (
+        staged &&
+        !this.stopped &&
+        this.app.workspace.activeLeaf === current.leaf &&
+        current.leaf.view.getViewType() === 'empty' &&
+        this.app.vault.getAbstractFileByPath(current.file.path) === current.file
+      ) {
+        try {
+          await current.leaf.openFile(current.file, { state: { mode: 'preview' }, active: true });
+        } catch (error) {
+          notify(errorMessage(error));
+        }
+      }
       this.busy = false;
       this.scheduleRefresh();
     }

@@ -43,5 +43,6 @@ export type DeleteResult =
   | { outcome: 'protected'; path: string; newState?: ReadingState; message: string }
   | { outcome: 'blocked'; path: string; message: string };
 export interface ArticleDeletePort {
-  delete(path: string): Promise<DeleteResult>;
+  /** Optional native-view handoff immediately before dispatch; returned guard cancels stale UI. */
+  delete(path: string, prepareTrash?: () => Promise<() => void>): Promise<DeleteResult>;
 }

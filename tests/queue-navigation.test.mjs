@@ -24,6 +24,7 @@ function fixture(deletePort, reextract) {
     contentEl,
     containerEl: contentEl,
     mode: 'preview',
+    getViewType: () => 'markdown',
     getMode() {
       return this.mode;
     },
@@ -150,6 +151,38 @@ test('confirmed native deletion may replace the active article with EmptyView be
   assert.equal(f.leaf.view, f.view);
   assert.equal(f.view.file, f.files.get('b'));
   f.close();
+});
+
+test('staging the same active leaf prevents native tab closure and restores it on blocked trash', async () => {
+  for (const blocked of [false, true]) {
+    let f;
+    f = fixture({
+      async delete(path, prepareTrash) {
+        const check = await prepareTrash();
+        assert.equal(f.leaf.view.getViewType(), 'empty');
+        check();
+        if (blocked) return { outcome: 'blocked', path, message: 'Native dispatch declined' };
+        f.files.delete(path);
+        f.rows.splice(
+          f.rows.findIndex((row) => row.path === path),
+          1,
+        );
+        return { outcome: 'deleted', path };
+      },
+    });
+    f.leaf.setViewState = async () => {
+      f.leaf.view = { getViewType: () => 'empty' };
+    };
+    const open = f.leaf.openFile.bind(f.leaf);
+    f.leaf.openFile = async (file) => {
+      f.leaf.view = f.view;
+      await open(file);
+    };
+    await f.navigation.triage('delete');
+    assert.equal(f.leaf.view, f.view);
+    assert.equal(f.view.file, f.files.get(blocked ? 'a' : 'b'));
+    f.close();
+  }
 });
 
 test('queue opening and traversal explicitly request preview before focus can preserve source mode', async () => {

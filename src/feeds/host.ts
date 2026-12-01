@@ -50,7 +50,10 @@ export class FeedHost {
     this.deletion?.register(plugin);
   }
 
-  async delete(path: string): Promise<ArticleDeletionResult> {
+  async delete(
+    path: string,
+    prepareTrash?: () => Promise<() => void>,
+  ): Promise<ArticleDeletionResult> {
     if (!this.deletion)
       return { outcome: 'blocked', path, message: 'Safe deletion is not available.' };
     if (this.running)
@@ -61,7 +64,7 @@ export class FeedHost {
       };
     this.running = true;
     try {
-      return await this.deletion.delete(path);
+      return await this.deletion.delete(path, prepareTrash);
     } finally {
       this.running = false;
     }

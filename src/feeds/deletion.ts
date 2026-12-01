@@ -38,7 +38,10 @@ export class ArticleDeletion {
     this.references.register(plugin);
   }
 
-  async delete(path: string): Promise<ArticleDeletionResult> {
+  async delete(
+    path: string,
+    prepareTrash?: () => Promise<() => void>,
+  ): Promise<ArticleDeletionResult> {
     let suppressionAttempted = false,
       trashDispatched = false;
     try {
@@ -168,7 +171,13 @@ export class ArticleDeletion {
       await member(file, name);
       await unchanged();
       referenceCheck();
+      // Native FileView tabs otherwise close themselves on vault deletion. The UI may
+      // stage its same active leaf as EmptyView, but cannot waive any data guard.
+      const viewCheck = await prepareTrash?.();
+      await unchanged();
+      referenceCheck();
       check();
+      viewCheck?.();
       // Explicit vault-local trash is recoverable, independent of a permanent-delete preference.
       // No await between final local validation and native dispatch; no cross-device CAS is claimed.
       trashDispatched = true;

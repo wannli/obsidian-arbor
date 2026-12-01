@@ -527,6 +527,43 @@ test('feed refresh and deletion share one gate, preventing stale refresh from re
   assert.deepEqual(wrote(f), []);
 });
 
+test('native-view handoff runs only for disposable articles and cannot waive final source guards', async () => {
+  const protectedSource = fixture({}, 'An ==annotated== passage.');
+  let preparations = 0;
+  const protectedResult = await protectedSource.host.delete(
+    protectedSource.article.path,
+    async () => {
+      preparations++;
+      return () => {};
+    },
+  );
+  assert.equal(protectedResult.outcome, 'protected');
+  assert.equal(preparations, 0);
+  const f = fixture();
+  const result = await f.host.delete(f.article.path, async () => {
+    f.update(f.article, f.article.bytes + 'Concurrent change during view handoff.');
+    return () => {};
+  });
+  assert.equal(result.outcome, 'blocked');
+  assert.equal(
+    f.calls.some(([action]) => action === 'trash'),
+    false,
+  );
+});
+
+test('a stale handoff guard stops native dispatch after all asynchronous validation', async () => {
+  const f = fixture();
+  const result = await f.host.delete(f.article.path, async () => () => {
+    throw Error('The user changed reading panes');
+  });
+  assert.equal(result.outcome, 'blocked');
+  assert.match(result.message, /changed reading panes/);
+  assert.equal(
+    f.calls.some(([action]) => action === 'trash'),
+    false,
+  );
+});
+
 test('native trash rejection after removal is unconfirmed and never retried', async () => {
   const f = fixture();
   f.hooks.afterTrash = () => {

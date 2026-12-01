@@ -90,7 +90,7 @@ export default class ArborPlugin extends Plugin {
     this.queues,
     () => flushPositionBeforeNavigation(this.positionView, this.position),
     (queue) => revealQueue(this.app, queue),
-    { delete: (path) => this.feeds.delete(path) },
+    { delete: (path, prepareTrash) => this.feeds.delete(path, prepareTrash) },
     (file, current) => this.extractPending(file, false, current),
   );
   private readonly feeds = new FeedHost(
