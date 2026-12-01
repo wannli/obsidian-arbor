@@ -1,6 +1,6 @@
 ---
 created: 2026-11-24
-status: implemented-queue-navigation-host-proof-pending
+status: implemented-queue-navigation-bounded-desktop-proof
 ---
 
 # State management
@@ -114,6 +114,6 @@ Existing Reader data is not rewritten automatically.
 See [typed schemas and persisted state](../../docs/planning/open-seams.md#typed-schemas-and-persisted-state) and
 [feed retention and marking](../../docs/planning/open-seams.md#feed-retention-and-marking).
 Eligibility beyond the configured article class and any additional automatic transition defaults remain unresolved.
-The hybrid queue interface and its defaults are selected; native-host interaction and physical-device verification are still required.
+The hybrid queue interface and its defaults are selected. A bounded native desktop flow passed five consecutive runs in the owned sandbox on Obsidian 1.15.1 with Fileclass 0.2.15. It exercised sidedock mounting, root-leaf focus, visible end footer, snapshot stability against a new arrival, Later/Done auto-advance, direct-entry fallback, list triage, and native keyboard bindings. Fixture setup waits for Fileclass to index all initial rows before capturing the session. The desktop native header menu is outside the renderer DOM, so its contents are not certified by this CDP run. Physical devices, popouts, Sync, and the full marking integration remain unverified. Local evidence is under `.sandbox/evidence/native-reading/queue-navigation-*`.
 The simulated host tests are not evidence of a successful native Obsidian run.
 Research state names and properties remain deferred; the reading field does not choose their representation.
