@@ -5,8 +5,10 @@ import { bundleTest } from './support/bundle.mjs';
 import { parse } from 'yaml';
 
 const dom = new JSDOM('', { url: 'https://example.org/' });
+globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 globalThis.DOMParser = dom.window.DOMParser;
+const { PendingArticleExtractor } = await import('../src/capture/pending.ts');
 const { FeedHost, feedUrl, parseFeed, recentEntries, safeFeedText, TFile } = await bundleTest(
   "export {FeedHost} from './src/feeds/host.ts'; export {feedUrl,parseFeed,recentEntries,safeFeedText} from './src/feeds/parser.ts'; export {TFile} from 'obsidian';",
   {
@@ -91,7 +93,7 @@ function fixture(extractImported, xml = rss) {
     undefined,
     extractImported,
   );
-  return { app, host, files, api, calls, controller, network: () => network };
+  return { app, host, files, api, plugin, calls, controller, network: () => network };
 }
 
 test("refresh extracts only this run's successfully saved new imports, never existing pending notes", async () => {
@@ -217,6 +219,81 @@ test('the owned-host seam refreshes only an identity-verified subscription', asy
     /no longer recognised/,
   );
   assert.equal(f.network(), 1);
+});
+
+test('feed refresh through the actual shared extractor saves Defuddle bodies and titles exactly once', async () => {
+  let extractor,
+    requests = 0;
+  const f = fixture((file, initial) => extractor.run(file, initial));
+  extractor = new PendingArticleExtractor({
+    app: f.app,
+    getFileclass: () => f.plugin,
+    articleClass: () => 'article',
+    signal: f.controller.signal,
+    online: () => true,
+    get: async () => {
+      requests++;
+      return {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+        text:
+          '<title>Full publisher title</title><article><h1>Full publisher title</h1><p>' +
+          'Substantial extracted publisher prose about reading and knowledge. '.repeat(12) +
+          '</p></article>',
+      };
+    },
+  });
+  await f.host.add('https://example.org/feed');
+  const report = await f.host.refresh();
+  assert.equal(report.extracted, 2);
+  assert.deepEqual(report.failures, []);
+  const articles = [...f.files.values()].filter(
+    (file) => file instanceof TFile && parse(file.content.split('---\n')[1])?.kind === 'article',
+  );
+  assert.equal(articles.length, 2);
+  for (const article of articles) {
+    const fields = parse(article.content.split('---\n')[1]);
+    assert.equal(fields.title, 'Full publisher title');
+    assert.equal(fields.extraction, 'complete');
+    assert.equal(fields.reading, 'stream');
+    assert.match(fields.feed, /\[\[/);
+    assert.match(article.content, /Substantial extracted publisher prose/);
+  }
+  await f.host.refresh();
+  assert.equal(requests, 2);
+});
+
+test('a challenge response in the full import pipeline leaves literal feed text and title with failed status', async () => {
+  let extractor;
+  const f = fixture((file, initial) => extractor.run(file, initial));
+  extractor = new PendingArticleExtractor({
+    app: f.app,
+    getFileclass: () => f.plugin,
+    articleClass: () => 'article',
+    signal: f.controller.signal,
+    online: () => true,
+    get: async () => ({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      text: "<article><h1>We've detected unusual activity from your computer network</h1><p>To continue, please click the box below to let us know you're not a robot.</p><p>Please make sure your browser supports JavaScript and cookies and that you are not blocking them from loading. Review our Terms of Service and Cookie Policy for more information.</p></article>",
+    }),
+  });
+  await f.host.add('https://example.org/feed');
+  const report = await f.host.refresh();
+  assert.equal(report.imported, 2);
+  assert.equal(report.extracted, 0);
+  assert.equal(report.failures.length, 2);
+  const articles = [...f.files.values()].filter(
+    (file) => file instanceof TFile && parse(file.content.split('---\n')[1])?.kind === 'article',
+  );
+  for (const article of articles) {
+    const fields = parse(article.content.split('---\n')[1]);
+    assert.equal(fields.extraction, 'failed');
+    assert.ok(['First', 'Second'].includes(fields.title));
+    assert.doesNotMatch(article.content, /unusual activity|not a robot/);
+  }
+  assert.match(articles[0].content, /Hello world/);
+  assert.match(articles[1].content, /Second summary/);
 });
 
 test('RSS/Atom parse is bounded, keeps occurrences, selects before dedup and rejects DTD', () => {

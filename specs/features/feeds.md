@@ -49,6 +49,12 @@ After a user-triggered feed refresh saves and verifies new imports, at most two 
 
 The composition root reuses the capture feature's identity-bound per-file extraction jobs. Each import carries its exact create-and-feed-body snapshot; intervening edits stop extraction before retrieval or at the guarded save. Success replaces feed text with Defuddle Markdown and enriches the new note's scalar title from a meaningful page title. Other properties, publication date, feed provenance, comments and filenames remain unchanged. Generic hostname/untitled page titles leave the feed title intact. Offline/transport failures retain pending feed content; restricted/invalid pages retain feed content and receive a verified failed status. Existing populated articles still require confirmed re-extraction; there is no startup/background vault scan or access-control bypass.
 
+### Follow-up verification boundary
+
+The compact-list/new-import/scoped-origin follow-up passes **469 automated tests**, including refresh → shared PendingArticleExtractor → real Defuddle → guarded body/title/status persistence, challenge-page fallback, bounded concurrency, no old-note backfill, and the exact newly-extracted-article deletion error caused by an unrelated broken short origin. Same-name ambiguity and real clipping references remain protected. This reproduces a plausible cause of the reported main-vault error; the user's vault has not been inspected.
+
+Artifacts are installed in the owned sandbox, but native reload and the new visual/end-to-end fixture check are currently blocked: the isolated Obsidian process stalls inside a macOS keychain call before its debugger responds. A bounded retry did not resolve it. No keychain changes or personal-vault access were performed; the newly launched stalled test processes were stopped. Earlier native evidence below applies to the previous runtime, not proof of these follow-up changes.
+
 ## Manual safe deletion
 
 The queue bars, sidebar actions and Delete article & next command use one feed-owned deletion service, composed in `main.ts`. It shares the feed host's operation gate with add/refresh so an in-flight refresh cannot reimport from a stale suppression snapshot. No automatic expiry or raw-trash fallback is added.
