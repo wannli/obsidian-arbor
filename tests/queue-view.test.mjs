@@ -81,7 +81,11 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
   const f = fixture();
   await f.view.onOpen();
   await settle();
-  assert.match(f.contentEl.textContent, /Inbox 1/u);
+  assert.deepEqual(
+    [...f.contentEl.querySelectorAll('.arbor-queue-tabs button')].map((b) => b.textContent),
+    ['Stream', 'Inbox', 'Later 0', 'Done'],
+  );
+  assert.equal(f.contentEl.querySelector('.arbor-queue-refresh'), null);
   assert.match(f.contentEl.textContent, /Example · (?:Dec 1|1 Dec) · Opened · Extraction failed/u);
   assert.equal(f.contentEl.querySelector('.arbor-queue-row').getAttribute('aria-current'), 'true');
   f.contentEl.querySelector('a').dispatchEvent(
@@ -105,6 +109,7 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
     .click();
   await settle();
   assert.equal(f.getState(), 'later');
+  assert.equal(f.button('Later').textContent, 'Later 1');
   assert.match(f.contentEl.textContent, /No articles in Inbox/u);
   assert.equal(f.opened.length, 1);
   await f.view.onClose();

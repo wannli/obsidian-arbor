@@ -18,7 +18,7 @@ Switching views does not change type, state, or file location and does not creat
 Reader can display other note types without requiring a URL or feed membership.
 Expose relevant shared Mark actions, without owning their creation or linking implementations.
 State management is a separate interface and spec; do not rebuild the old combined toolbar by assumption.
-State management supplies the quiet end-of-article footer, a single native header bail-out menu, triage shortcuts, and queue traversal. Reading receives only the boundary callback; it does not import queue state. See the [state-management contract](state-management.md).
+State management supplies the quiet end-of-article actions above native backlinks, a single native header bail-out menu, triage shortcuts, and queue traversal. The actions precede native trailing reading space; mobile toolbar clearance uses scroll margin, not a large spacer before backlinks. Reading receives only the boundary callback; it does not import queue state. See the [state-management contract](state-management.md).
 
 ## Preserve from Reader
 

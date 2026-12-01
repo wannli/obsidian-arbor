@@ -41,7 +41,7 @@ See the [navigation handover](../../docs/research/261201-queue-navigation-option
 Use **Arbor: Open reading queues** to reveal the existing pane or create it in the native left sidedock.
 On phones and narrow mobile windows, this uses Obsidian's native drawer.
 It starts with Inbox and saves the selected queue in the workspace layout.
-Compact Stream, Inbox, Later, and Done buttons show counts.
+The switcher shows Stream, Inbox, Later, and Done. Only Later shows a count; triage queues and Done show no totals.
 
 Fileclass supplies article membership through its public inspection methods.
 The article class defaults to `article` and is configurable in Arbor settings.
@@ -69,7 +69,7 @@ Unconfirmed writes remain unconfirmed; Arbor does not repeat or roll them back a
 The writer preserves unrelated field values and prose, but does not promise byte-identical YAML formatting.
 No cross-device reservation or transactional guarantee is claimed.
 
-Metadata and Fileclass index events refresh the lists.
+Metadata and Fileclass index events refresh the lists automatically. There is no visible Refresh button or separate refresh row; scoped `r` still refreshes manually.
 Missing dependencies appear as errors, not empty queues.
 Missing or unsupported reading values stay unqueued until explicitly changed.
 No bulk actions, feed refresh, extraction triggers, or filters are added.
@@ -83,9 +83,9 @@ New arrivals do not enter that traversal; deleted or reclassified neighbours are
 Leaving the snapshot invalidates it.
 Dog-ear return, direct links and restart use canonical ordering without requiring queue entry.
 
-Native Markdown preview gets an end-of-article footer and one native header action menu.
+Native Markdown preview gets an end-of-article footer and one native header action menu. The article actions sit in the native footer slot before backlinks and before the native trailing reading space, not after the entire preview sizer. Preview rerenders remount the attachment without changing native section layout or padding.
 Stream/Inbox offer Later and Done; Later offers Done; Done offers Move to Later.
-Navigation includes Previous, queue position/reveal, and Next.
+Navigation includes Previous, queue reveal, and Next. Only Later shows numerical progress; Stream, Inbox, and Done show their queue label without totals.
 A fresh Next at the tail reveals the same queue; Previous at the start stays put.
 The article leaf is never silently closed or switched to a different queue.
 

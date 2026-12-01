@@ -53,9 +53,15 @@ export class QueueArticleBar {
       : preview.querySelector('.markdown-preview-view');
     if (!viewport) return;
     const sizer = viewport.querySelector(':scope > .markdown-preview-sizer');
-    // A sibling after the native sizer survives virtualized Markdown section replacement.
-    if (sizer && sizer.nextElementSibling !== this.footer) sizer.after(this.footer);
-    else if (!sizer && this.footer.parentElement !== viewport) viewport.append(this.footer);
+    const nativeFooter = sizer?.querySelector(':scope > .mod-footer');
+    // Reuse the native end-of-document slot, before backlinks and the sizer's trailing
+    // reading space. Never move or restyle Markdown sections or native padding.
+    if (nativeFooter) {
+      if (nativeFooter.firstElementChild !== this.footer) nativeFooter.prepend(this.footer);
+    } else {
+      const parent = sizer ?? viewport;
+      if (parent.lastElementChild !== this.footer) parent.append(this.footer);
+    }
   }
   update(context: QueueContext): void {
     this.context = context;
@@ -90,7 +96,9 @@ export class QueueArticleBar {
     button(navigation, '← Prev', () => this.actions.previous(), context.index <= 0);
     button(
       navigation,
-      `${queueLabels[context.queue]} (${context.index + 1} / ${context.paths.length})`,
+      context.queue === 'later'
+        ? `${queueLabels[context.queue]} (${context.index + 1} / ${context.paths.length})`
+        : queueLabels[context.queue],
       () => this.actions.queue(context.queue),
     );
     button(navigation, 'Next →', () => this.actions.next());

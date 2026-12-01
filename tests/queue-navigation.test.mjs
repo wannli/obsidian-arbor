@@ -269,13 +269,22 @@ test('safe-delete capability is optional; blocked/protected-without-move stay, p
   }
 });
 
-test('footer flows after sizer, survives replacement, excludes bookmark text and supplies a single header menu', async () => {
+test('footer sits before backlinks and native trailing padding, survives replacement and supplies a single header menu', async () => {
   const f = fixture();
+  const sizer = f.contentEl.querySelector('.markdown-preview-sizer');
+  sizer.style.paddingBottom = '517px';
+  const nativeFooter = f.document.createElement('div');
+  nativeFooter.className = 'mod-footer mod-ui';
+  nativeFooter.innerHTML = '<div class="embedded-backlinks"></div>';
+  sizer.append(nativeFooter);
   await f.navigation.refresh();
   const footer = f.contentEl.querySelector('.arbor-queue-footer');
   assert.ok(footer);
   assert.equal(footer.dataset.articlePath, 'a');
-  assert.equal(footer.previousElementSibling.className, 'markdown-preview-sizer');
+  assert.equal(footer.parentElement.className, 'mod-footer mod-ui');
+  assert.equal(footer.nextElementSibling.className, 'embedded-backlinks');
+  assert.equal(sizer.style.paddingBottom, '517px');
+  assert.equal(f.button('Inbox')?.textContent, 'Inbox');
   assert.equal(f.contentEl.querySelectorAll('[aria-label="Article queue actions"]').length, 1);
   assert.equal(f.button('Delete'), undefined);
   assert.equal(visibleText(f.view.previewMode.containerEl).text, 'Article prose only');
@@ -284,11 +293,11 @@ test('footer flows after sizer, survives replacement, excludes bookmark text and
     Menu.latest.items.map((i) => i.title),
     ['Later & next', 'Done & next', 'Next article', 'Previous article', 'Open queue'],
   );
-  const sizer = footer.previousElementSibling;
   footer.remove();
   sizer.replaceWith(sizer.cloneNode(true));
   await settle();
-  assert.equal(footer.previousElementSibling.className, 'markdown-preview-sizer');
+  assert.equal(footer.parentElement.className, 'mod-footer mod-ui');
+  assert.equal(footer.nextElementSibling.className, 'embedded-backlinks');
   f.button('Later →').click();
   await settle();
   assert.equal(f.view.file.path, 'b');
@@ -299,6 +308,45 @@ test('footer flows after sizer, survives replacement, excludes bookmark text and
   assert.equal(f.contentEl.querySelector('.arbor-queue-footer'), null);
   f.close();
   assert.equal(f.contentEl.querySelector('[aria-label="Article queue actions"]'), null);
+});
+
+test('footer shows progress only in Later, never queue totals for triage or Done', async () => {
+  for (const queue of ['stream', 'inbox', 'later', 'done']) {
+    const f = fixture();
+    f.rows.forEach((row) => {
+      row.state = queue;
+    });
+    await f.navigation.refresh();
+    const navigation = f.contentEl.querySelector('.arbor-queue-traversal');
+    const label = navigation.children[1].textContent;
+    assert.equal(
+      label,
+      queue === 'later'
+        ? 'Later (1 / 3)'
+        : { stream: 'Stream', inbox: 'Inbox', done: 'Done' }[queue],
+    );
+    f.close();
+  }
+});
+
+test('without backlinks or a native footer, actions follow article content inside the sizer before native padding', async () => {
+  const f = fixture();
+  const sizer = f.contentEl.querySelector('.markdown-preview-sizer');
+  sizer.style.paddingBottom = '517px';
+  await f.navigation.refresh();
+  const footer = f.contentEl.querySelector('.arbor-queue-footer');
+  assert.equal(footer.parentElement, sizer);
+  assert.equal(footer.previousElementSibling.tagName, 'P');
+  assert.equal(sizer.style.paddingBottom, '517px');
+  // Native preview can add its footer later, without replacing the article view.
+  sizer.insertAdjacentHTML(
+    'beforeend',
+    '<div class="mod-footer mod-ui"><div class="embedded-backlinks"></div></div>',
+  );
+  await settle();
+  assert.equal(footer.parentElement.className, 'mod-footer mod-ui');
+  assert.equal(footer.nextElementSibling.className, 'embedded-backlinks');
+  f.close();
 });
 
 test('preview shortcut guards and both article-hop bindings; command palette actions share navigation', async () => {

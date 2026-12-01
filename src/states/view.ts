@@ -133,13 +133,6 @@ export class QueueView extends ItemView {
       tab.addEventListener('click', () => this.choose(state));
       this.tabs.set(state, tab);
     }
-    const refresh = this.contentEl.createEl('button', {
-      text: 'Refresh',
-      cls: 'arbor-queue-refresh',
-    });
-    refresh.addEventListener('click', () => {
-      void this.refresh();
-    });
     this.status = this.contentEl.createDiv({ attr: { role: 'status', 'aria-live': 'polite' } });
     this.rows = this.contentEl.createDiv({ cls: 'arbor-queue-rows' });
     void this.refresh();
@@ -167,7 +160,10 @@ export class QueueView extends ItemView {
       this.cursor =
         keptIndex >= 0 ? keptIndex : Math.min(this.cursor, Math.max(0, entries.length - 1));
       for (const [queue, tab] of this.tabs) {
-        tab.textContent = `${queueLabels[queue]} ${all.filter((e) => e.state === queue).length}`;
+        tab.textContent =
+          queue === 'later'
+            ? `${queueLabels[queue]} ${all.filter((e) => e.state === queue).length}`
+            : queueLabels[queue];
         tab.setAttribute('aria-pressed', String(queue === state));
       }
       this.rows.empty();
