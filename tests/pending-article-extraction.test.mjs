@@ -267,3 +267,178 @@ test('HTTP failures become failed only on the unchanged pending note', async () 
   assert.equal((await f.extractor.run(f.file)).outcome, 'failed');
   assert.match(f.file.content, /extraction: failed/);
 });
+
+test('explicit confirmed refresh replaces existing completed text in one write, preserving properties', async () => {
+  const f = fixture();
+  f.file.content =
+    initial.replace('pending', 'complete') + '\nExisting article and my inline links.\n';
+  const inspected = f.file.content;
+  assert.equal((await f.extractor.run(f.file)).outcome, 'skipped');
+  let confirmations = 0;
+  const result = await f.extractor.refresh(f.file, async (bytes) => {
+    confirmations++;
+    assert.equal(bytes, inspected);
+    assert.equal(f.state.requests, 0);
+    return true;
+  });
+  assert.equal(result.outcome, 'complete');
+  assert.equal(confirmations, 1);
+  assert.equal(f.state.writes, 1);
+  assert.equal(f.state.requests, 1);
+  assert.match(f.file.content, /reading: later\n/);
+  assert.match(f.file.content, /custom: keep\n/);
+  assert.match(f.file.content, /extraction: complete/);
+  assert.match(f.file.content, /useful passage/);
+  assert.doesNotMatch(f.file.content, /Existing article/);
+});
+
+test('declining refresh never fetches or writes', async () => {
+  const f = fixture();
+  f.file.content = initial.replace('pending', 'complete') + '\nKeep me.\n';
+  const before = f.file.content;
+  assert.equal((await f.extractor.refresh(f.file, async () => false)).outcome, 'skipped');
+  assert.equal(f.state.requests, 0);
+  assert.equal(f.state.writes, 0);
+  assert.equal(f.file.content, before);
+});
+
+test('refresh failure preserves all existing bytes and status', async () => {
+  for (const get of [
+    async () => ({ ...html, status: 403 }),
+    async () => ({ ...html, text: '<html><title>Blocked</title></html>' }),
+    async () => {
+      throw Error('offline transport');
+    },
+  ]) {
+    const f = fixture();
+    f.file.content = initial.replace('pending', 'complete') + '\nMy existing article.\n';
+    const before = f.file.content;
+    f.state.get = get;
+    assert.notEqual((await f.extractor.refresh(f.file, async () => true)).outcome, 'complete');
+    assert.equal(f.state.writes, 0);
+    assert.equal(f.file.content, before);
+  }
+});
+
+test('changes while confirming abort before retrieval; changes while fetching abort before replacement', async () => {
+  for (const stage of ['confirm', 'fetch']) {
+    const f = fixture();
+    f.file.content = initial.replace('pending', 'complete') + '\nExisting text.\n';
+    const edit = () => {
+      f.file.content += '\nNew local or synced edit.\n';
+    };
+    if (stage === 'fetch')
+      f.state.get = async () => {
+        edit();
+        return html;
+      };
+    const result = await f.extractor.refresh(f.file, async () => {
+      if (stage === 'confirm') edit();
+      return true;
+    });
+    assert.equal(result.outcome, 'conflict');
+    assert.equal(f.state.requests, stage === 'confirm' ? 0 : 1);
+    assert.equal(f.state.writes, 0);
+    assert.match(f.file.content, /New local or synced edit/);
+  }
+});
+
+test('refresh rejects active-article changes, deletion, configuration changes and unload during retrieval', async () => {
+  for (const mutate of [
+    (f) => {
+      f.active = false;
+    },
+    (f) => f.files.delete(f.file.path),
+    (f) => {
+      f.token.settings.fileClassAlias = 'changed';
+    },
+    (f) => f.controller.abort(),
+  ]) {
+    const f = fixture();
+    f.active = true;
+    f.file.content = initial.replace('pending', 'complete') + '\nExisting text.\n';
+    const before = f.file.content;
+    f.state.get = async () => {
+      mutate(f);
+      return html;
+    };
+    assert.notEqual(
+      (
+        await f.extractor.refresh(
+          f.file,
+          async () => true,
+          () => f.active,
+        )
+      ).outcome,
+      'complete',
+    );
+    assert.equal(f.file.content, before);
+    assert.equal(f.state.writes, 0);
+  }
+});
+
+test('refresh shares the per-file job lock with automatic extraction and never opens duplicate confirmations', async () => {
+  const f = fixture();
+  f.file.content = initial.replace('pending', 'complete') + '\nExisting text.\n';
+  let accept;
+  const first = f.extractor.refresh(
+    f.file,
+    () =>
+      new Promise((resolve) => {
+        accept = resolve;
+      }),
+  );
+  while (!accept) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(f.extractor.run(f.file), first);
+  assert.equal(
+    (
+      await f.extractor.refresh(f.file, async () => {
+        throw Error('duplicate dialog');
+      })
+    ).outcome,
+    'skipped',
+  );
+  accept(true);
+  assert.equal((await first).outcome, 'complete');
+  assert.equal(f.state.requests, 1);
+  assert.equal(f.state.writes, 1);
+});
+
+test('refresh repairs failed status or inserts missing status without changing unrelated YAML', async () => {
+  for (const header of [
+    initial.replace('pending', 'failed'),
+    initial.replace('extraction: pending\n', ''),
+    initial.replaceAll('\n', '\r\n'),
+  ]) {
+    const f = fixture();
+    f.file.content = header + '\nExisting text.\n';
+    assert.equal((await f.extractor.refresh(f.file, async () => true)).outcome, 'complete');
+    assert.match(f.file.content, /extraction: complete/);
+    assert.match(f.file.content, /custom: keep/);
+    assert.equal(f.state.writes, 1);
+  }
+});
+
+test('refresh refuses unsaved source-editor content before confirmation or retrieval', async () => {
+  const f = fixture();
+  f.file.content = initial.replace('pending', 'complete') + '\nExisting text.\n';
+  const before = f.file.content;
+  f.state.leaves.push({
+    view: {
+      file: f.file,
+      getViewType: () => 'markdown',
+      getMode: () => 'source',
+      editor: { getValue: () => before + 'Unsaved' },
+    },
+  });
+  assert.equal(
+    (
+      await f.extractor.refresh(f.file, async () => {
+        throw Error('must not confirm');
+      })
+    ).outcome,
+    'conflict',
+  );
+  assert.equal(f.state.requests, 0);
+  assert.equal(f.state.writes, 0);
+});

@@ -7,6 +7,7 @@ import { registerClipping } from './marking/host.ts';
 import { TypedNoteUI } from './marking/typed-note-ui.ts';
 import { registerClippingHighlights } from './marking/highlights/host.ts';
 import { registerArticleCapture } from './capture/commands.ts';
+import { confirmReextraction } from './capture/reextract-modal.ts';
 import { PendingArticleExtractor } from './capture/pending.ts';
 import { FeedHost } from './feeds/host.ts';
 import { FeedCommands } from './feeds/commands.ts';
@@ -89,6 +90,8 @@ export default class ArborPlugin extends Plugin {
     this.queues,
     () => flushPositionBeforeNavigation(this.positionView, this.position),
     (queue) => revealQueue(this.app, queue),
+    undefined,
+    (file, current) => this.extractPending(file, false, current),
   );
   private readonly feeds = new FeedHost(
     this.app,
@@ -188,8 +191,22 @@ export default class ArborPlugin extends Plugin {
     this.schemaCommands.dispose();
   }
 
-  private async extractPending(file: TFile, automatic: boolean): Promise<void> {
-    const job = this.pendingExtraction?.run(file);
+  private async extractPending(
+    file: TFile,
+    automatic: boolean,
+    refresh?: () => boolean,
+  ): Promise<void> {
+    if (refresh && this.extractionJobs.has(file)) {
+      notify('Article extraction is already in progress.');
+      return;
+    }
+    const job = refresh
+      ? this.pendingExtraction?.refresh(
+          file,
+          () => confirmReextraction(this.app, file, this.lifetime.signal),
+          refresh,
+        )
+      : this.pendingExtraction?.run(file);
     if (!job) return;
     this.extractionJobs.set(file, job);
     let result;

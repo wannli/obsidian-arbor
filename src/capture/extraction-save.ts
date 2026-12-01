@@ -86,6 +86,76 @@ export function pendingPlaceholder(
 }
 
 /**
+ * Explicitly confirmed replacement of an existing article. Unlike automatic pending
+ * extraction, failure never changes its body or status. Success uses one guarded write.
+ */
+export async function reextractExistingArticle(
+  article: NewArticlePlaceholder,
+  get: ArticleGetter,
+): Promise<NewArticleExtractionResult> {
+  try {
+    const frontmatter = splitFrontmatter(article.initial);
+    const data = frontmatterProperties(article.initial);
+    if (
+      !frontmatter.exists ||
+      data[article.bindingProperty] !== article.articleClass ||
+      data.url !== article.url
+    )
+      throw new Error('The note is not the inspected article for this URL.');
+    normalizeHttpUrl(article.url);
+    let prefix = frontmatter.prefix;
+    if (Object.prototype.hasOwnProperty.call(data, 'extraction')) {
+      const status =
+        /^extraction:[ \t]*(?:pending|complete|failed|"pending"|"complete"|"failed"|'pending'|'complete'|'failed')(?=[ \t]*(?:#[^\r\n]*)?\r?$)/gm;
+      if ([...prefix.matchAll(status)].length !== 1)
+        throw new Error('The extraction status must be a simple root YAML property.');
+      prefix = prefix.replace(status, 'extraction: complete');
+    } else {
+      const closing = prefix.lastIndexOf('\n---') + 1;
+      const newline = prefix.includes('\r\n') ? '\r\n' : '\n';
+      prefix = prefix.slice(0, closing) + 'extraction: complete' + newline + prefix.slice(closing);
+    }
+    if ((await article.store.read()) !== article.initial)
+      return {
+        outcome: 'conflict',
+        reason: 'The article changed since confirmation; nothing was replaced.',
+      };
+    let extracted: Awaited<ReturnType<typeof extractArticle>>;
+    try {
+      extracted = await extractArticle(article.url, get);
+    } catch (error) {
+      return {
+        outcome: error instanceof ArticleRetrievalUnavailable ? 'deferred' : 'failed',
+        reason: `Existing article text was kept: ${errorMessage(error)}`,
+      };
+    }
+    const replacement =
+      prefix + (prefix.endsWith('\n') ? '' : '\n') + '\n' + extracted.markdown.trim() + '\n';
+    try {
+      if (!(await article.store.replaceIfUnchanged(article.initial, replacement)))
+        return {
+          outcome: 'conflict',
+          reason: 'The article changed during retrieval; nothing was replaced.',
+        };
+      if ((await article.store.read()) !== replacement)
+        return {
+          outcome: 'uncertain',
+          reason:
+            'The replacement could not be verified. Inspect the note; do not retry automatically.',
+        };
+    } catch (error) {
+      return {
+        outcome: 'uncertain',
+        reason: `Replacement write is uncertain: ${errorMessage(error)}`,
+      };
+    }
+    return { outcome: 'complete', title: extracted.title };
+  } catch (error) {
+    return { outcome: 'conflict', reason: errorMessage(error) };
+  }
+}
+
+/**
  * Fill an empty pending article or replace the inspected body of a pending feed article.
  * Every write is conditional on exact bytes and followed by a read; never repeat an uncertain write.
  */

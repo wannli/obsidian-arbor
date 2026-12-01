@@ -2,7 +2,6 @@ import { Menu } from 'obsidian';
 import type { MarkdownView, TFile } from 'obsidian';
 import { previewInputAllowed } from '../platform/preview-input.ts';
 import { queueButtonIcon, queueIcons } from './queue-icons.ts';
-import { queueLabels } from './states.ts';
 import type { ReadingState } from './states.ts';
 import type { QueueContext } from './session.ts';
 
@@ -13,6 +12,7 @@ interface ArticleActions {
   queue(queue: ReadingState): Promise<void>;
   active(): boolean;
   canDelete: boolean;
+  refresh?(): Promise<void>;
 }
 
 /** Generated native-preview attachment. It owns no saved article content. */
@@ -84,82 +84,70 @@ export class QueueArticleBar {
   }
   update(context: QueueContext): void {
     this.context = context;
-    this.render(this.footer, context, false);
-    this.render(this.topbar, context, true);
+    this.render(this.footer, context);
+    this.render(this.topbar, context);
     this.mount();
   }
-  private render(bar: HTMLElement, context: QueueContext, top: boolean): void {
+  private render(bar: HTMLElement, context: QueueContext): void {
     bar.dataset.articlePath = this.file.path;
     bar.replaceChildren();
-    const primary = bar.ownerDocument.createElement('div');
-    primary.className = 'arbor-queue-actions';
+    const controls = bar.ownerDocument.createElement('div');
+    controls.className = 'arbor-queue-actions arbor-queue-controls';
     const button = (
-      parent: HTMLElement,
       text: string,
+      icon: string,
       click: () => Promise<void>,
       disabled = false,
-      icon?: string,
       iconOnly = false,
     ) => {
-      const el = parent.ownerDocument.createElement('button');
+      const el = controls.ownerDocument.createElement('button');
       el.textContent = text;
-      if (icon) queueButtonIcon(el, icon, text, iconOnly);
+      queueButtonIcon(el, icon, text, iconOnly);
       el.disabled = disabled;
       el.addEventListener('click', () => {
         if (!el.disabled && this.valid() && this.actions.active()) void click();
       });
-      parent.append(el);
+      controls.append(el);
       return el;
     };
-    if (context.queue === 'stream' || context.queue === 'inbox') {
-      button(
-        primary,
-        'Later',
-        () => this.actions.move('later'),
-        false,
-        queueIcons.later,
-      ).classList.add('mod-cta');
-    }
-    if (context.queue !== 'done')
-      button(primary, 'Done', () => this.actions.move('done'), false, queueIcons.done);
-    else
-      button(primary, 'Move to Later', () => this.actions.move('later'), false, queueIcons.later);
     button(
-      primary,
-      this.actions.canDelete ? 'Trash article' : 'Trash article (safe deletion unavailable)',
-      () => this.actions.move('delete'),
-      !this.actions.canDelete,
-      'trash-2',
-      true,
-    );
-    const navigation = bar.ownerDocument.createElement('div');
-    navigation.className = 'arbor-queue-actions arbor-queue-traversal';
-    button(
-      navigation,
-      top ? 'Previous article' : '← Prev',
+      'Previous article',
+      'chevron-left',
       () => this.actions.previous(),
       context.index <= 0,
-      top ? 'chevron-left' : undefined,
-      top,
+      true,
+    );
+    const later = button(
+      'Later',
+      queueIcons.later,
+      () => this.actions.move('later'),
+      context.queue === 'later',
+      true,
+    );
+    if (context.queue === 'stream' || context.queue === 'inbox') later.classList.add('mod-cta');
+    button(
+      'Done',
+      queueIcons.done,
+      () => this.actions.move('done'),
+      context.queue === 'done',
+      true,
     );
     button(
-      navigation,
-      context.queue === 'later'
-        ? `${queueLabels[context.queue]} (${context.index + 1} / ${context.paths.length})`
-        : queueLabels[context.queue],
-      () => this.actions.queue(context.queue),
-      false,
-      queueIcons[context.queue],
+      this.actions.canDelete ? 'Trash article' : 'Trash article (safe deletion unavailable)',
+      'trash-2',
+      () => this.actions.move('delete'),
+      !this.actions.canDelete,
+      true,
     );
     button(
-      navigation,
-      top ? 'Next article' : 'Next →',
-      () => this.actions.next(),
-      false,
-      top ? 'chevron-right' : undefined,
-      top,
+      'Re-extract article',
+      'refresh-cw',
+      () => this.actions.refresh!(),
+      !this.actions.refresh,
+      true,
     );
-    bar.append(...(top ? [navigation, primary] : [primary, navigation]));
+    button('Next article', 'chevron-right', () => this.actions.next(), false, true);
+    bar.append(controls);
   }
   private menu(event: MouseEvent): void {
     if (!this.valid() || !this.actions.active() || !this.context) return;

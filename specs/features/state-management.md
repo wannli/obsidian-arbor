@@ -72,7 +72,7 @@ No cross-device reservation or transactional guarantee is claimed.
 Metadata and Fileclass index events refresh the lists automatically. There is no visible Refresh button or separate refresh row; scoped `r` still refreshes manually.
 Missing dependencies appear as errors, not empty queues.
 Missing or unsupported reading values stay unqueued until explicitly changed.
-No bulk actions, feed refresh, extraction triggers, or filters are added.
+No bulk actions, feed refresh or filters are added. Article re-extraction is a separate confirmed action in the article bars, not a queue-list refresh.
 Trash is disabled unless an ArticleDeletePort is supplied, with an explanation in its tooltip. The header menu and delete shortcut remain unavailable without that service.
 This capability must preserve feed suppression and clipping/link retention; no raw trash fallback exists.
 
@@ -83,9 +83,8 @@ New arrivals do not enter that traversal; deleted or reclassified neighbours are
 Leaving the snapshot invalidates it.
 Dog-ear return, direct links and restart use canonical ordering without requiring queue entry.
 
-Native Markdown preview gets a top article bar, an end-of-article footer, and one native header action menu. The top bar sits below the inline title and before properties. It places `‹ Queue ›` navigation before the triage buttons; the footer retains triage before navigation. Both use the same guarded navigation and triage operations. Trash is an icon-only button after Done, or after Move to Later when already Done. Footer actions use the same queue icons alongside short text labels. Sidebar quick actions use icon-only buttons beside the article title, retaining existing actions and the overflow move menu. The article actions sit in the native footer slot before backlinks and before the native trailing reading space, not after the entire preview sizer. Preview rerenders remount both attachments without changing native section layout or padding. A single native 16px spacing token separates the last button row from backlinks; footer padding does not add another gap. `npm run test:queue-layout:host` checks the live spacing and Later-only labels in the owned sandbox.
-Stream/Inbox offer Later and Done; Later offers Done; Done offers Move to Later.
-Navigation includes Previous, queue reveal, and Next. Only Later shows numerical progress; Stream, Inbox, and Done show their queue label without totals.
+Native Markdown preview gets a top article bar, an end-of-article footer, and one native header action menu. The top bar sits below the inline title and before properties. Both bars use one identical icon-only row: `‹ Later Done Trash Re-extract ›`. Tooltips and accessible names identify every action. The chevrons navigate to adjacent articles. Neither bar shows a queue indicator or numerical progress. Both use the same guarded navigation and triage operations. Trash is an icon-only button after Done. Both bars use the same native queue icons without visible text labels. Sidebar quick actions use icon-only buttons beside the article title, retaining existing actions and the overflow move menu. The article actions sit in the native footer slot before backlinks and before the native trailing reading space, not after the entire preview sizer. Preview rerenders remount both attachments without changing native section layout or padding. A single native 16px spacing token separates the last button row from backlinks; footer padding does not add another gap. `npm run test:queue-layout:host` checks the live spacing and Later-only labels in the owned sandbox.
+Later and Done remain visible in every queue, but the button for the current state is disabled. Re-extract opens a confirmation before retrieving or replacing existing text; cancellation leaves the note unchanged and does not navigate. Both bars share the same per-article extraction job and guard against changes to the active article. Navigation includes Previous and Next. Queue reveal remains available through the native header menu and `q`/`b`, not a queue indicator button.
 A fresh Next at the tail reveals the same queue; Previous at the start stays put.
 The article leaf is never silently closed or switched to a different queue.
 
@@ -98,7 +97,7 @@ Safe-delete results advance only after deletion or a protected result that confi
 
 ## Verification
 
-The latest native desktop check passed the queue flow with both article bars. A 430px viewport with emulated coarse input showed only row overflow actions and 44×44px targets. First-line icon alignment measured 0px difference for one- and two-line titles, on desktop and at that narrow width. The top bar appeared below the inline title and before properties, with navigation before triage. It detaches when Obsidian virtualizes the native header away and returns with that header. This is not physical-phone certification. Local reports and screenshots use `.sandbox/evidence/native-reading/queue-navigation-responsive.json` and `queue-navigation-phone-*.png`.
+The latest native desktop check passed the queue flow with both article bars. A 430px viewport with emulated coarse input showed only row overflow actions and 44×44px targets. First-line icon alignment measured 0px difference for one- and two-line titles, on desktop and at that narrow width. The top bar appeared below the inline title and before properties, and now uses the same single control row as the footer. It detaches when Obsidian virtualizes the native header away and returns with that header. This is not physical-phone certification. Local reports and screenshots use `.sandbox/evidence/native-reading/queue-navigation-responsive.json` and `queue-navigation-phone-*.png`.
 
 Automated tests exercise the shared operation against serialized note contents, the Fileclass adapter against a test host, and queue interactions against a simulated Obsidian interface:
 

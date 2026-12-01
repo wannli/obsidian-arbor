@@ -61,6 +61,15 @@ Ordinary non-feed extraction still requires an eligible empty placeholder. Exist
 Set `complete` after verifying persistence, not just after Defuddle returns.
 Missing status never authorizes a body replacement.
 
+## Confirmed re-extraction
+
+The refresh icon in either article bar offers explicit re-extraction, including for completed, failed, populated, or status-less articles. It is not a silent retry or queue-list refresh.
+The confirmation names the article and warns that local edits and inline links in its body will be replaced. Cancel, dismissal, and unload decline the replacement. No retrieval or write occurs before confirmation.
+The inspected snapshot is captured before the dialog. Note changes during confirmation abort before retrieval. Changes during retrieval prevent replacement.
+The action uses the configured Fileclass article role, an HTTP(S) URL, stable file identity, matching editor buffers, and membership checks. It shares the pending extractor's per-file job lock. An active-article change or unload cancels its write permission.
+Successful refresh saves the new body and `extraction: complete` in one guarded write and verifies readback. Other frontmatter and separate clipping notes are retained. It does not advance to another article.
+Retrieval or extraction failure keeps the original bytes and status. Conflicting or uncertain writes are reported without retry or rollback. Automatic extraction remains restricted to eligible pending articles.
+
 ## Proposed verification
 
 Test extracted output using fixture HTML, including supported streamed pages, empty/title-only content, unsafe markup, restricted pages, and non-HTML responses.
@@ -70,6 +79,6 @@ Assert saved bytes and status together; a displayed success or valid Markdown st
 ## Open details
 
 See [extraction lifecycle](../../docs/planning/open-seams.md#extraction-lifecycle).
-Define status handling for preexisting full text, feed-provided bodies, retries after a prior complete result, interrupted saves, and verified content with failed status persistence.
+Confirmed manual re-extraction selects status handling for existing text and retries after completion. Automatic retry timing, interrupted saves, and recovery from uncertain writes remain open.
 Failure detail storage, automatic retry timing, and worker lifecycle are not selected.
 No new YAML keys beyond the agreed `extraction` property are chosen here.

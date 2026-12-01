@@ -9,7 +9,7 @@ const { QueueNavigation, revealQueue, registerStateCommands } = await bundleTest
   { obsidian: `export * from '${host}';` },
 );
 const settle = () => new Promise((resolve) => setImmediate(resolve));
-function fixture(deletePort) {
+function fixture(deletePort, reextract) {
   Notice.messages.length = 0;
   const document = documentFixture(
     '<div id="content" tabindex="0"><div class="markdown-preview-view"><div class="markdown-preview-sizer"><div class="mod-header mod-ui"><div class="metadata-container"></div></div><p>Article prose only</p></div></div></div>',
@@ -97,6 +97,7 @@ function fixture(deletePort) {
       log.push(['queue', queue]);
     },
     deletePort,
+    reextract,
   );
   const plugin = {
     app,
@@ -284,14 +285,13 @@ test('footer sits before backlinks and native trailing padding, survives replace
   assert.equal(footer.parentElement.className, 'mod-footer mod-ui');
   assert.equal(footer.nextElementSibling.className, 'embedded-backlinks');
   assert.equal(sizer.style.paddingBottom, '517px');
-  assert.equal(f.button('Inbox')?.textContent, 'Inbox');
+  assert.equal(f.button('Inbox'), undefined);
   for (const [label, icon] of [
     ['Later', 'bookmark'],
     ['Done', 'archive'],
-    ['Inbox', 'inbox'],
   ]) {
     const button = f.button(label);
-    assert.equal(button.textContent, label);
+    assert.equal(button.textContent, '');
     assert.equal(button.querySelector('svg').dataset.icon, icon);
     assert.equal(button.getAttribute('aria-label'), label);
   }
@@ -322,21 +322,35 @@ test('footer sits before backlinks and native trailing padding, survives replace
   assert.equal(f.contentEl.querySelector('[aria-label="Article queue actions"]'), null);
 });
 
-test('footer shows progress only in Later, never queue totals for triage or Done', async () => {
+test('both bars use one identical ordered control row without queue indicators in every queue', async () => {
   for (const queue of ['stream', 'inbox', 'later', 'done']) {
     const f = fixture();
     f.rows.forEach((row) => {
       row.state = queue;
     });
     await f.navigation.refresh();
-    const navigation = f.contentEl.querySelector('.arbor-queue-traversal');
-    const label = navigation.children[1].textContent;
-    assert.equal(
-      label,
-      queue === 'later'
-        ? 'Later (1 / 3)'
-        : { stream: 'Stream', inbox: 'Inbox', done: 'Done' }[queue],
-    );
+    for (const bar of f.contentEl.querySelectorAll('.arbor-queue-bar')) {
+      assert.equal(bar.children.length, 1);
+      assert.ok(bar.firstElementChild.classList.contains('arbor-queue-controls'));
+      const buttons = [...bar.firstElementChild.children];
+      assert.deepEqual(
+        buttons.map((b) => b.getAttribute('aria-label')),
+        [
+          'Previous article',
+          'Later',
+          'Done',
+          'Trash article (safe deletion unavailable)',
+          'Re-extract article',
+          'Next article',
+        ],
+      );
+      assert.equal(buttons[1].disabled, queue === 'later');
+      assert.equal(buttons[2].disabled, queue === 'done');
+      assert.equal(bar.textContent, '');
+      assert.equal(buttons[0].querySelector('svg').dataset.icon, 'chevron-left');
+      assert.equal(buttons[4].querySelector('svg').dataset.icon, 'refresh-cw');
+      assert.equal(buttons[5].querySelector('svg').dataset.icon, 'chevron-right');
+    }
     f.close();
   }
 });
@@ -370,17 +384,20 @@ test('top bar precedes native properties, puts traversal before triage and survi
   assert.equal(top.parentElement.className, 'mod-header mod-ui');
   assert.equal(top.nextElementSibling.className, 'metadata-container');
   assert.equal(top.dataset.articlePath, 'a');
-  assert.ok(top.firstElementChild.classList.contains('arbor-queue-traversal'));
+  assert.ok(top.firstElementChild.classList.contains('arbor-queue-controls'));
   assert.deepEqual(
     [...top.firstElementChild.children].map((b) => b.getAttribute('aria-label')),
-    ['Previous article', 'Inbox', 'Next article'],
-  );
-  assert.deepEqual(
-    [...top.lastElementChild.children].map((b) => b.getAttribute('aria-label')),
-    ['Later', 'Done', 'Trash article (safe deletion unavailable)'],
+    [
+      'Previous article',
+      'Later',
+      'Done',
+      'Trash article (safe deletion unavailable)',
+      'Re-extract article',
+      'Next article',
+    ],
   );
   assert.equal(top.firstElementChild.firstElementChild.disabled, true);
-  assert.equal(top.lastElementChild.lastElementChild.disabled, true);
+  assert.equal(top.firstElementChild.children[3].disabled, true);
   assert.equal(visibleText(f.view.previewMode.containerEl).text, 'Article prose only');
   top.remove();
   sizer
@@ -409,6 +426,33 @@ test('top bar precedes native properties, puts traversal before triage and survi
   assert.equal(f.view.file.path, 'c');
   f.close();
   assert.equal(f.contentEl.querySelector('.arbor-queue-topbar'), null);
+});
+
+test('re-extraction flushes position, shares busy guards and never advances the reading queue', async () => {
+  const calls = [];
+  let release;
+  const f = fixture(undefined, async (file, current) => {
+    calls.push([file.path, current()]);
+    await new Promise((resolve) => {
+      release = resolve;
+    });
+    assert.equal(current(), true);
+  });
+  await f.navigation.refresh();
+  const buttons = [...f.contentEl.querySelectorAll('[aria-label="Re-extract article"]')];
+  assert.equal(buttons.length, 2);
+  assert.ok(buttons.every((button) => !button.disabled));
+  buttons[0].click();
+  await settle();
+  buttons[1].click();
+  await f.navigation.navigate(1);
+  assert.deepEqual(calls, [['a', true]]);
+  assert.deepEqual(f.log, [['flush']]);
+  release();
+  await settle();
+  assert.equal(f.view.file.path, 'a');
+  assert.equal(f.rows[0].state, 'inbox');
+  f.close();
 });
 
 test('both article bars share safe trash handling; absent service stays disabled even on synthetic clicks', async () => {

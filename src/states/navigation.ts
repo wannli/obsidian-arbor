@@ -26,6 +26,7 @@ export class QueueNavigation {
     private readonly flush: () => void | Promise<void>,
     private readonly reveal: (queue?: ReadingState) => Promise<void>,
     readonly deletePort?: ArticleDeletePort,
+    private readonly reextract?: (file: TFile, current: () => boolean) => Promise<void>,
   ) {}
 
   register(plugin: Plugin): void {
@@ -135,6 +136,22 @@ export class QueueNavigation {
       notify(errorMessage(error));
     } finally {
       this.busy = false;
+    }
+  }
+
+  async refreshArticle(leaf?: WorkspaceLeaf): Promise<void> {
+    if (!this.reextract || this.busy || this.stopped) return;
+    const current = this.active(leaf);
+    if (!current || !this.valid(current)) return;
+    this.busy = true;
+    try {
+      await this.flush();
+      if (this.valid(current)) await this.reextract(current.file, () => this.valid(current));
+    } catch (error) {
+      if (!this.stopped) notify(errorMessage(error));
+    } finally {
+      this.busy = false;
+      this.scheduleRefresh();
     }
   }
 
@@ -256,6 +273,7 @@ export class QueueNavigation {
         },
         active: () => this.valid(current),
         canDelete: !!this.deletePort,
+        refresh: this.reextract ? () => this.refreshArticle(current.leaf) : undefined,
       });
       entry.bar.update(context);
     } catch {

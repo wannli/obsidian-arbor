@@ -6,10 +6,12 @@ import {
   extractIntoNewArticle,
   ArticleRetrievalUnavailable,
   pendingPlaceholder,
+  reextractExistingArticle,
 } from './extraction-save.ts';
 import type { NewArticleExtractionResult } from './extraction-save.ts';
 import type { ArticleGetter } from './extraction.ts';
 import { guardedNoteStore } from '../platform/note/guarded-store.ts';
+import { normalizeHttpUrl } from '../platform/urls.ts';
 import { pinFileclass, waitForFileclassMembership } from '../platform/fileclass.ts';
 
 type Result = NewArticleExtractionResult | { outcome: 'skipped'; reason: string };
@@ -44,14 +46,44 @@ export class PendingArticleExtractor {
     return job;
   }
 
-  private async extract(file: TFile): Promise<Result> {
+  refresh(
+    file: TFile,
+    confirm: (initial: string) => Promise<boolean>,
+    current: () => boolean = () => true,
+  ): Promise<Result> {
+    if (this.jobs.has(file))
+      return Promise.resolve({
+        outcome: 'skipped',
+        reason: 'Article extraction is already in progress.',
+      });
+    const job = this.extract(file, { confirm, current }).catch((error: unknown): Result => ({
+      outcome: 'conflict',
+      reason: errorMessage(error),
+    }));
+    this.jobs.set(file, job);
+    void job.finally(() => {
+      if (this.jobs.get(file) === job) this.jobs.delete(file);
+    });
+    return job;
+  }
+
+  private async extract(
+    file: TFile,
+    refresh?: {
+      confirm(initial: string): Promise<boolean>;
+      current(): boolean;
+    },
+  ): Promise<Result> {
     const { app, getFileclass, articleClass, signal, online } = this.dependencies;
-    if (!online()) return { outcome: 'deferred', reason: 'Offline; the article remains pending.' };
+    if (!online())
+      return { outcome: 'deferred', reason: 'Offline; existing article text was kept.' };
     const role = articleClass().trim();
     const configuration = pinFileclass(getFileclass, ['explain'], signal);
     const check = () => {
       if (signal.aborted) throw new Error('Extraction cancelled because Arbor unloaded.');
       configuration.check();
+      if (refresh && !refresh.current())
+        throw new Error('The active article changed; nothing was replaced.');
       if (articleClass().trim() !== role)
         throw new Error('Fileclass or article configuration changed during extraction.');
       if (file.extension !== 'md' || app.vault.getAbstractFileByPath(file.path) !== file)
@@ -64,7 +96,7 @@ export class PendingArticleExtractor {
     if (!frontmatter.exists)
       return { outcome: 'skipped', reason: 'This note is not a pending article.' };
     const data = frontmatterProperties(initial);
-    if (data?.extraction !== 'pending')
+    if (!refresh && data?.extraction !== 'pending')
       return { outcome: 'skipped', reason: 'Only pending articles can be extracted.' };
     // Skip unrelated notes; the shared contract strictly validates eligible placeholders.
     if (data[configuration.bindingProperty] !== role || typeof data.url !== 'string')
@@ -72,7 +104,9 @@ export class PendingArticleExtractor {
         outcome: 'skipped',
         reason: 'The pending note is not bound to the configured article class with a URL.',
       };
-    const placeholder = pendingPlaceholder(initial, configuration.bindingProperty, role);
+    const url = refresh
+      ? normalizeHttpUrl(data.url)
+      : pendingPlaceholder(initial, configuration.bindingProperty, role).url;
     // Creation and our own writes can briefly invalidate Fileclass's metadata index.
     const confirmMembership = async () =>
       (await waitForFileclassMembership(configuration, () => file.path, role, {
@@ -87,6 +121,11 @@ export class PendingArticleExtractor {
         outcome: 'conflict',
         reason: 'Fileclass did not confirm article membership; the note remains pending.',
       };
+    if (refresh) {
+      if (!(await refresh.confirm(initial)))
+        return { outcome: 'skipped', reason: 'Re-extraction cancelled.' };
+      check();
+    }
     const verifiedStore = {
       read: () => store.read(),
       async replaceIfUnchanged(expected: string, replacement: string) {
@@ -96,10 +135,10 @@ export class PendingArticleExtractor {
         return store.replaceIfUnchanged(expected, replacement);
       },
     };
-    return extractIntoNewArticle(
+    return (refresh ? reextractExistingArticle : extractIntoNewArticle)(
       {
         initial,
-        url: placeholder.url,
+        url,
         bindingProperty: configuration.bindingProperty,
         articleClass: role,
         store: verifiedStore,
@@ -113,7 +152,7 @@ export class PendingArticleExtractor {
               return this.dependencies.get(target, accept);
             }),
             30_000,
-            'Article retrieval timed out; the article remains pending.',
+            'Article retrieval timed out; existing text was kept.',
             signal,
           );
         } catch (error) {
