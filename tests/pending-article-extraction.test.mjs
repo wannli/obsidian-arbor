@@ -67,6 +67,75 @@ function fixture() {
   return { file, files, state, controller, token, dependencies, extractor };
 }
 
+test('new-import extraction persists the page title and preserves other YAML bytes and provenance', async () => {
+  const f = fixture();
+  f.file.content =
+    initial.replace(
+      'custom: keep',
+      'custom: keep\nfeed: "[[Feeds/News]]"\ntitle: "Feed teaser" # Keep title comment\npublished: 2026-11-27',
+    ) + 'Original feed summary.\n';
+  const snapshot = f.file.content;
+  assert.equal((await f.extractor.run(f.file, snapshot)).outcome, 'complete');
+  assert.match(f.file.content, /title: "Extracted article" # Keep title comment/);
+  assert.match(
+    f.file.content,
+    /feed: "\[\[Feeds\/News\]\]"\npublished: 2026-11-27|published: 2026-11-27/,
+  );
+  assert.match(f.file.content, /custom: keep\n/);
+  assert.match(f.file.content, /reading: later\n/);
+  assert.doesNotMatch(f.file.content, /Original feed summary/);
+});
+
+test('an imported snapshot changed before processing causes no request or write', async () => {
+  const f = fixture();
+  const snapshot = f.file.content;
+  f.file.content += 'User writing while the import batch was queued.\n';
+  const before = f.file.content;
+  assert.equal((await f.extractor.run(f.file, snapshot)).outcome, 'conflict');
+  assert.equal(f.file.content, before);
+  assert.equal(f.state.requests, 0);
+  assert.equal(f.state.writes, 0);
+});
+
+test('ordinary pending extraction never replaces an existing title with the page title', async () => {
+  const f = fixture();
+  f.file.content = initial.replace('custom: keep', 'custom: keep\ntitle: User title');
+  assert.equal((await f.extractor.run(f.file)).outcome, 'complete');
+  assert.match(f.file.content, /title: User title/);
+});
+
+test('offline and restricted new imports retain the feed title and text', async () => {
+  for (const offline of [true, false]) {
+    const f = fixture();
+    f.file.content =
+      initial.replace('custom: keep', 'custom: keep\nfeed: "[[News]]"\ntitle: Feed title') +
+      'Original feed summary.\n';
+    const snapshot = f.file.content;
+    f.state.online = !offline;
+    f.state.get = async () => ({ ...html, status: 403 });
+    const result = await f.extractor.run(f.file, snapshot);
+    assert.equal(result.outcome, offline ? 'deferred' : 'failed');
+    assert.equal(
+      f.file.content,
+      offline ? snapshot : snapshot.replace('extraction: pending', 'extraction: failed'),
+    );
+  }
+});
+
+test('a generic hostname page title does not replace the imported feed title', async () => {
+  const f = fixture();
+  f.file.content = initial.replace(
+    'custom: keep',
+    'custom: keep\nfeed: "[[News]]"\ntitle: Feed title',
+  );
+  f.state.get = async () => ({
+    ...html,
+    text: html.text.replaceAll('Extracted article', 'example.org'),
+  });
+  assert.equal((await f.extractor.run(f.file, f.file.content)).outcome, 'complete');
+  assert.match(f.file.content, /title: Feed title/);
+});
+
 test('extracts an existing pending placeholder in place, preserving metadata and sharing concurrent triggers', async () => {
   const f = fixture();
   let release;

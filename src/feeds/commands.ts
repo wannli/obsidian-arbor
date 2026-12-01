@@ -33,7 +33,7 @@ export class FeedCommands {
     try {
       const report = await this.feeds.refresh();
       notify(
-        `${report.imported} imported, ${report.existing} existing, ${report.suppressed} suppressed, ${report.conflicts.length} conflicts, ${report.failures.length} failures.`,
+        `${report.imported} imported, ${report.extracted} extracted, ${report.deferred} deferred, ${report.existing} existing, ${report.suppressed} suppressed, ${report.conflicts.length} conflicts, ${report.failures.length} failures.`,
       );
       if (report.conflicts.length || report.failures.length)
         new FeedResults(this.app, report.conflicts, report.failures).open();

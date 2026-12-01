@@ -25,10 +25,22 @@ export type FeedReport = {
   imported: number;
   existing: number;
   suppressed: number;
+  extracted: number;
+  deferred: number;
   conflicts: string[];
   failures: string[];
 };
-type RefreshRun = { current: FeedSession; seen: Set<string>; report: FeedReport };
+type ImportedArticle = { file: TFile; initial: string };
+type ExtractImported = (
+  file: TFile,
+  initial: string,
+) => Promise<{ outcome: string; reason?: string }>;
+type RefreshRun = {
+  current: FeedSession;
+  seen: Set<string>;
+  report: FeedReport;
+  created: ImportedArticle[];
+};
 
 /** All feed writes are explicit; no startup refresh, expiry or deletion hook. */
 export class FeedHost {
@@ -41,6 +53,7 @@ export class FeedHost {
     private readonly get: (url: string) => Promise<Response>,
     private readonly signal: AbortSignal,
     retention?: ArticleDeletionOptions,
+    private readonly extractImported?: ExtractImported,
   ) {
     if (retention)
       this.deletion = new ArticleDeletion(app, getPlugin, articleClass, signal, retention);
@@ -163,7 +176,7 @@ export class FeedHost {
     fields: Record<string, unknown>,
     name: string,
     source: TFile | null,
-  ): Promise<TFile> {
+  ): Promise<ImportedArticle> {
     role = role.trim();
     if (!(await current.read(() => current.api.getSchema(role))))
       throw new Error(`Load the ${role} Fileclass schema first.`);
@@ -187,9 +200,10 @@ export class FeedHost {
     );
     current.check();
     // A racing or uncertain create is never retried, even if it may have persisted.
-    const file = await this.app.vault.create(path, createFrontmatter({ [alias]: role, ...fields }));
+    const initial = createFrontmatter({ [alias]: role, ...fields });
+    const file = await this.app.vault.create(path, initial);
     await this.verify(current, file, role); // Failure leaves a visible note; no silent rollback.
-    return file;
+    return { file, initial };
   }
 
   async add(url: string): Promise<{ file: TFile; created: boolean }> {
@@ -203,7 +217,7 @@ export class FeedHost {
         throw new Error('Multiple subscriptions have this URL; resolve the conflict manually.');
       if (matches.length === 1) return { file: matches[0], created: false };
       const host = new URL(normalized).hostname;
-      const file = await this.create(
+      const { file } = await this.create(
         current,
         'feed',
         { url: normalized, title: host, prefix: host, enabled: true },
@@ -243,18 +257,22 @@ export class FeedHost {
     file: TFile,
     url: string,
     text: string,
-  ): Promise<void> {
-    // Only this newly created empty note is writable. Refuse edits or open source buffers.
-    const initial = await this.data(current, file);
-    if (initial.url !== url)
-      throw new Error(`Created ${file.path}; content save was not verified.`);
+    initial: string,
+  ): Promise<string> {
+    // Bind both feed-content save and subsequent extraction to our exact create bytes.
+    const data = frontmatterProperties(initial);
+    if (data.url !== url) throw new Error(`Created ${file.path}; content save was not verified.`);
     const store = guardedNoteStore(this.app, file, {
       editorPolicy: 'forbid',
       check: current.check,
     });
     const before = await store.read();
-    if (!(await store.replaceIfUnchanged(before, `${before}\n${text}\n`)))
+    if (before !== initial)
       throw new Error(`Created ${file.path}; note changed before content save.`);
+    const replacement = text ? `${before}\n${text}\n` : before;
+    if (replacement !== before && !(await store.replaceIfUnchanged(before, replacement)))
+      throw new Error(`Created ${file.path}; note changed before content save.`);
+    return replacement;
   }
 
   private async importEntry(
@@ -300,7 +318,7 @@ export class FeedHost {
       // Recognition can fail after create persisted but before indexing catches up.
       // A repeated feed occurrence must not retry that uncertain create.
       seen.add(entry.url);
-      const file = await this.create(
+      const created = await this.create(
         current,
         this.articleClass(),
         {
@@ -314,7 +332,8 @@ export class FeedHost {
         entry.title,
         subscription,
       );
-      if (text) await this.writeBody(current, file, entry.url, text);
+      const initial = await this.writeBody(current, created.file, entry.url, text, created.initial);
+      run.created.push({ file: created.file, initial });
       report.imported++;
     } catch (error) {
       report.failures.push(`${entry.url}: ${errorMessage(error)}`);
@@ -354,24 +373,51 @@ export class FeedHost {
     }
   }
 
-  async refresh(): Promise<FeedReport> {
+  private async extractNew(run: RefreshRun): Promise<void> {
+    const extract = this.extractImported;
+    if (!extract) return;
+    let next = 0;
+    const worker = async () => {
+      while (!this.signal.aborted && next < run.created.length) {
+        const { file, initial } = run.created[next++];
+        try {
+          run.current.check();
+          const result = await extract(file, initial);
+          if (result.outcome === 'complete') run.report.extracted++;
+          else if (result.outcome === 'deferred') run.report.deferred++;
+          else run.report.failures.push(`${file.path}: ${result.reason ?? result.outcome}`);
+        } catch (error) {
+          run.report.failures.push(`${file.path}: ${errorMessage(error)}`);
+        }
+      }
+    };
+    // Await the bounded batch so the refresh result reflects saved extraction outcomes.
+    await Promise.all([worker(), worker()]);
+  }
+
+  async refresh(only?: TFile): Promise<FeedReport> {
     if (this.running) throw new Error('A feed operation is already running.');
     this.running = true;
     const report: FeedReport = {
       imported: 0,
       existing: 0,
       suppressed: 0,
+      extracted: 0,
+      deferred: 0,
       conflicts: [],
       failures: [],
     };
     try {
       const current = this.session();
       const { files, counts } = await this.subscriptions(current);
-      const run: RefreshRun = { current, seen: new Set<string>(), report };
-      for (const subscription of files) {
+      if (only && !files.includes(only))
+        throw new Error('The selected subscription is no longer recognised.');
+      const run: RefreshRun = { current, seen: new Set<string>(), report, created: [] };
+      for (const subscription of only ? [only] : files) {
         if (this.signal.aborted) break;
         await this.refreshSubscription(run, subscription, counts);
       }
+      await this.extractNew(run);
       return report;
     } finally {
       this.running = false;

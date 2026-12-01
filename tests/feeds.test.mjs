@@ -30,7 +30,7 @@ const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>News</title
   <item><title>Repeated</title><link>https://example.org/one</link><pubDate>Wed, 25 Nov 2026 12:00:00 GMT</pubDate></item>
   <item><title>Second</title><link>https://example.org/two</link><description>Second summary</description></item>
 </channel></rss>`;
-function fixture() {
+function fixture(extractImported, xml = rss) {
   const rootFolder = { path: '' };
   const files = new Map([['', rootFolder]]);
   const calls = [];
@@ -78,18 +78,146 @@ function fixture() {
     },
   };
   let network = 0;
+  const controller = new AbortController();
   const host = new FeedHost(
     app,
     () => plugin,
     () => 'article',
     async () => {
       network++;
-      return { status: 200, text: rss };
+      return { status: 200, text: xml };
     },
-    new AbortController().signal,
+    controller.signal,
+    undefined,
+    extractImported,
   );
-  return { app, host, files, api, calls, network: () => network };
+  return { app, host, files, api, calls, controller, network: () => network };
 }
+
+test("refresh extracts only this run's successfully saved new imports, never existing pending notes", async () => {
+  const extracted = [];
+  const f = fixture(async (file, initial) => {
+    assert.equal(file.content, initial);
+    assert.match(initial, /extraction: pending/);
+    extracted.push(file);
+    return { outcome: 'complete' };
+  });
+  await f.host.add('https://example.org/feed');
+  const existing = new TFile(
+    'Existing.md',
+    '---\nkind: article\nurl: https://example.org/one\nextraction: pending\ntitle: User title\n---\nUser writing.',
+  );
+  f.files.set(existing.path, existing);
+  const before = existing.content;
+  const report = await f.host.refresh();
+  assert.equal(report.imported, 1);
+  assert.equal(report.extracted, 1);
+  assert.equal(extracted.length, 1);
+  assert.equal(existing.content, before);
+  await f.host.refresh();
+  assert.equal(extracted.length, 1);
+});
+
+test('new-import extraction uses at most two workers, waits for them, and keeps refresh serialized', async () => {
+  const xml =
+    '<rss><channel>' +
+    Array.from(
+      { length: 5 },
+      (_, n) =>
+        `<item><title>Article ${n}</title><link>https://example.org/${n}</link><description>Feed summary.</description></item>`,
+    ).join('') +
+    '</channel></rss>';
+  let active = 0,
+    maximum = 0,
+    count = 0;
+  const releases = [];
+  const f = fixture(async () => {
+    active++;
+    count++;
+    maximum = Math.max(maximum, active);
+    await new Promise((resolve) => releases.push(resolve));
+    active--;
+    return { outcome: 'complete' };
+  }, xml);
+  await f.host.add('https://example.org/feed');
+  let finished = false;
+  const refresh = f.host.refresh().then((report) => {
+    finished = true;
+    return report;
+  });
+  while (count < 2) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(finished, false);
+  assert.equal(active, 2);
+  await assert.rejects(f.host.refresh(), /already running/);
+  while (!finished) {
+    releases.splice(0).forEach((resolve) => resolve());
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const report = await refresh;
+  assert.equal(maximum, 2);
+  assert.equal(report.extracted, 5);
+});
+
+test('deferred and failed extraction are distinct reported outcomes and never trigger retries', async () => {
+  let attempts = 0;
+  const f = fixture(async () =>
+    ++attempts === 1
+      ? { outcome: 'deferred', reason: 'offline' }
+      : { outcome: 'failed', reason: 'Restricted page; feed text kept' },
+  );
+  await f.host.add('https://example.org/feed');
+  const report = await f.host.refresh();
+  assert.equal(report.imported, 2);
+  assert.equal(report.extracted, 0);
+  assert.equal(report.deferred, 1);
+  assert.equal(report.failures.length, 1);
+  assert.match(report.failures[0], /Restricted page/);
+  await f.host.refresh();
+  assert.equal(attempts, 2);
+});
+
+test('uncertain import content saves never enter the automatic extraction batch', async () => {
+  let attempts = 0;
+  const f = fixture(async () => {
+    attempts++;
+    return { outcome: 'complete' };
+  });
+  await f.host.add('https://example.org/feed');
+  const process = f.app.vault.process;
+  f.app.vault.process = async (...args) => {
+    await process(...args);
+    throw Error('Saved then rejected');
+  };
+  const report = await f.host.refresh();
+  assert.equal(report.imported, 0);
+  assert.equal(attempts, 0);
+  assert.ok(report.failures.length);
+});
+
+test('unload prevents queued new-import extraction from starting', async () => {
+  let attempts = 0;
+  const f = fixture(async () => {
+    attempts++;
+    f.controller.abort();
+    return { outcome: 'deferred' };
+  });
+  await f.host.add('https://example.org/feed');
+  await f.host.refresh();
+  assert.equal(attempts, 1);
+});
+
+test('the owned-host seam refreshes only an identity-verified subscription', async () => {
+  const f = fixture();
+  const first = await f.host.add('https://example.org/feed');
+  await f.host.add('https://other.example/feed');
+  await f.host.refresh(first.file);
+  assert.equal(f.network(), 1);
+  await assert.rejects(
+    f.host.refresh(new TFile(first.file.path, first.file.content)),
+    /no longer recognised/,
+  );
+  assert.equal(f.network(), 1);
+});
 
 test('RSS/Atom parse is bounded, keeps occurrences, selects before dedup and rejects DTD', () => {
   assert.equal(feedUrl(' HTTPS://example.org:443/one#top '), 'https://example.org/one');

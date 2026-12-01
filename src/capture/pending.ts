@@ -32,10 +32,10 @@ export class PendingArticleExtractor {
     this.dependencies = dependencies;
   }
 
-  run(file: TFile): Promise<Result> {
+  run(file: TFile, importedInitial?: string): Promise<Result> {
     const existing = this.jobs.get(file);
     if (existing) return existing;
-    const job = this.extract(file).catch((error: unknown): Result => ({
+    const job = this.extract(file, undefined, importedInitial).catch((error: unknown): Result => ({
       outcome: 'conflict',
       reason: errorMessage(error),
     }));
@@ -73,6 +73,7 @@ export class PendingArticleExtractor {
       confirm(initial: string): Promise<boolean>;
       current(): boolean;
     },
+    importedInitial?: string,
   ): Promise<Result> {
     const { app, getFileclass, articleClass, signal, online } = this.dependencies;
     if (!online())
@@ -92,6 +93,11 @@ export class PendingArticleExtractor {
     check();
     const store = guardedNoteStore(app, file, { editorPolicy: 'matching', check });
     const initial = await store.read();
+    if (importedInitial !== undefined && initial !== importedInitial)
+      return {
+        outcome: 'conflict',
+        reason: 'The newly imported article changed; automatic extraction was skipped.',
+      };
     const frontmatter = splitFrontmatter(initial);
     if (!frontmatter.exists)
       return { outcome: 'skipped', reason: 'This note is not a pending article.' };
@@ -142,6 +148,7 @@ export class PendingArticleExtractor {
         bindingProperty: configuration.bindingProperty,
         articleClass: role,
         store: verifiedStore,
+        updateImportedTitle: importedInitial !== undefined,
       },
       async (target, accept) => {
         check();

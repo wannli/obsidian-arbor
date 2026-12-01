@@ -1,3 +1,4 @@
+import { isScalar, parseDocument } from 'yaml';
 import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontmatter.ts';
 import { normalizeHttpUrl } from '../platform/urls.ts';
 import { errorMessage } from '../platform/async.ts';
@@ -20,6 +21,8 @@ export interface NewArticlePlaceholder {
   articleClass: string;
   url: string;
   store: CreatedArticleStore;
+  /** Only the exact new-import snapshot may opt into page-title enrichment. */
+  updateImportedTitle?: boolean;
 }
 
 /** A transport failure leaves an offline-capable placeholder pending. */
@@ -155,6 +158,31 @@ export async function reextractExistingArticle(
   }
 }
 
+/** Patch only a scalar title's byte range, leaving other properties/comments untouched. */
+function importedTitle(markdown: string, extracted: string, url: string): string {
+  const title = extracted.replace(/\s+/gu, ' ').trim().slice(0, 500);
+  const host = new URL(url).hostname.replace(/^www\./iu, '');
+  if (
+    !title ||
+    /^(?:untitled(?: document)?|https?:\/\/)/iu.test(title) ||
+    title.toLowerCase().replace(/^www\./iu, '') === host
+  )
+    return markdown;
+  const frontmatter = splitFrontmatter(markdown);
+  const node = parseDocument(frontmatter.yaml, { uniqueKeys: true }).get('title', true);
+  const value = JSON.stringify(title);
+  if (node === undefined) {
+    const closing = frontmatter.prefix.lastIndexOf('\n---') + 1;
+    const newline = frontmatter.prefix.includes('\r\n') ? '\r\n' : '\n';
+    return markdown.slice(0, closing) + `title: ${value}${newline}` + markdown.slice(closing);
+  }
+  if (!isScalar(node) || !node.range) return markdown;
+  const opening = /^\uFEFF?---\r?\n/u.exec(markdown)![0].length;
+  const [from, to] = node.range;
+  const trailing = /\r?\n$/u.exec(frontmatter.yaml.slice(from, to))?.[0] ?? '';
+  return markdown.slice(0, opening + from) + value + trailing + markdown.slice(opening + to);
+}
+
 /**
  * Fill an empty pending article or replace the inspected body of a pending feed article.
  * Every write is conditional on exact bytes and followed by a read; never repeat an uncertain write.
@@ -240,7 +268,10 @@ export async function extractIntoNewArticle(
   }
 
   // Only advance after confirmed body persistence, and only if the saved body is still unchanged.
-  const complete = contract.status('complete', splitFrontmatter(savedBody).body);
+  const completed = contract.status('complete', splitFrontmatter(savedBody).body);
+  const complete = created.updateImportedTitle
+    ? importedTitle(completed, extracted.title, created.url)
+    : completed;
   try {
     if (!(await created.store.replaceIfUnchanged(savedBody, complete)))
       return {

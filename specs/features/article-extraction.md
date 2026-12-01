@@ -52,6 +52,10 @@ The vault adapter follows file identity across renames and uses `Vault.process` 
 
 Synthetic tests cover these guards and recovery paths. `npm run test:extraction:host` checks automatic save/open extraction, offline capture, and the manual command against a short-lived loopback HTML fixture server. It verifies saved content/status and exactly one retrieval per article in the canonical sandbox. Physical-device, cross-device, and real-site reliability remain unverified. A returned Markdown string alone does not imply persistence. Opening now waits for reading-position entry (including the dog-ear write) before starting automatic extraction, so Arbor's own opening metadata does not invalidate the extraction snapshot.
 
+## Newly imported feed articles
+
+Explicit feed refresh now queues only its newly created, verified articles for the shared extractor, with at most two workers. Exact import snapshots protect writing made before a queued job starts as well as edits during retrieval. This path alone may save a meaningful extracted title along with the verified completion status, patching only the scalar title range. Existing article titles and filenames are not refreshed automatically; old pending articles are not swept. Source/publication metadata and unrelated frontmatter stay intact. Failed/offline extraction keeps the imported feed body and title, with failed/pending status respectively.
+
 ## Save and recovery behavior
 
 Opening a pending feed article authorizes background extraction and replacement of its inspected body. Feed imports retain their initial text until extraction succeeds and use a wikilink in `feed` as provenance.

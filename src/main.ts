@@ -103,6 +103,16 @@ export default class ArborPlugin extends Plugin {
       isBusy: (file) => this.extractionJobs.has(file),
       moveToDone: async (file) => (await this.queues.move(file.path, 'done')).outcome === 'saved',
     },
+    async (file, initial) => {
+      const job = this.pendingExtraction?.run(file, initial);
+      if (!job) return { outcome: 'deferred', reason: 'Article extraction is not ready.' };
+      this.extractionJobs.set(file, job);
+      try {
+        return await job;
+      } finally {
+        if (this.extractionJobs.get(file) === job) this.extractionJobs.delete(file);
+      }
+    },
   );
   private readonly feedCommands = new FeedCommands(this.app, this.feeds);
   private readonly schemaCommands = new SchemaCommands(
@@ -113,6 +123,7 @@ export default class ArborPlugin extends Plugin {
 
   /** Narrow host-check seam: no mutable feature internals are exposed. */
   readonly testing = {
+    refreshFeed: (file: TFile) => this.feeds.refresh(file),
     hasRouted: (leaf: WorkspaceLeaf, file: TFile): boolean => this.router.hasSeen(leaf, file),
     isExtractionPending: (file: TFile): boolean => this.extractionJobs.has(file),
     highlightsReady: (): boolean => !!this.clippingHighlights,
