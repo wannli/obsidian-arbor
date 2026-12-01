@@ -33,6 +33,7 @@ export class QueueView extends ItemView {
   private cursor = 0;
   private previousG = 0;
   private followedArticle?: string;
+  private revealPending = false;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -119,6 +120,18 @@ export class QueueView extends ItemView {
     this.generation++;
     clearTimeout(this.timer);
   }
+  onResize(): void {
+    this.revealCurrent();
+  }
+  private revealCurrent(): void {
+    if (this.closed || !this.revealPending) return;
+    const row = this.rows?.querySelector<HTMLElement>('[aria-current="true"]');
+    // A collapsed native sidebar has no layout yet. Reveal when it is shown,
+    // rather than marking a hidden scrollIntoView call as a successful reveal.
+    if (!row?.getClientRects().length) return;
+    row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    this.revealPending = false;
+  }
   private choose(state: ReadingState): void {
     this.queue = state;
     this.cursor = 0;
@@ -170,6 +183,7 @@ export class QueueView extends ItemView {
       const identity = current ? `${current.path}\0${current.state}` : undefined;
       const follow = identity !== this.followedArticle;
       this.followedArticle = identity;
+      if (follow) this.revealPending = Boolean(current);
       // Follow actual article/state changes, not every background redraw: readers
       // can still browse another queue without a metadata event snapping it back.
       if (follow && current && this.queue !== current.state) {
@@ -302,11 +316,7 @@ export class QueueView extends ItemView {
       }
       this.contentEl.scrollTop = scrollTop;
       if (focused) this.select(this.cursor);
-      if (follow && current)
-        this.rows.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView({
-          block: 'nearest',
-          inline: 'nearest',
-        });
+      this.revealCurrent();
     } catch (error) {
       if (!this.closed && generation === this.generation) {
         this.entries = [];

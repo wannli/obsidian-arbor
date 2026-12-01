@@ -16,6 +16,9 @@ function fixture() {
     scrolled = [];
   const document = documentFixture();
   const contentEl = document.querySelector('#content');
+  document.defaultView.HTMLElement.prototype.getClientRects = function () {
+    return this.closest('[hidden]') ? [] : [this.getBoundingClientRect()];
+  };
   document.defaultView.HTMLElement.prototype.scrollIntoView = function (options) {
     scrolled.push({ path: this.dataset.articlePath, options });
   };
@@ -203,6 +206,21 @@ test('metadata redraw preserves sidebar scroll and a deliberately browsed keyboa
     f.contentEl.querySelector('[aria-current="true"]').dataset.articlePath,
     'Article.md',
   );
+  await f.view.onClose();
+});
+
+test('a collapsed sidebar defers revealing the current article until native layout becomes visible', async () => {
+  const f = fixture();
+  f.contentEl.hidden = true;
+  await f.view.onOpen();
+  await settle();
+  assert.deepEqual(f.scrolled, []);
+  f.contentEl.hidden = false;
+  f.view.onResize();
+  assert.equal(f.scrolled.at(-1).path, 'Article.md');
+  f.view.onResize();
+  assert.equal(f.scrolled.length, 1, 'Ordinary pane resize must not reset user scroll');
+  assert.deepEqual(f.opened, []);
   await f.view.onClose();
 });
 
