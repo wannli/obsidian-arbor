@@ -302,6 +302,34 @@ test('code, comments and source metadata are not annotations; literal publisher 
   );
 });
 
+test('an unrelated broken short origin must not prevent deleting a newly extracted article', async () => {
+  for (const dirty of [false, true]) {
+    const f = fixture(
+      { extraction: 'complete' },
+      'Extracted article prose with an [external reference](https://example.org/source).',
+    );
+    const orphan = f.add('Notes/Orphan.md', {
+      kind: 'clipping',
+      origin: '[[Missing unrelated source#^paragraph]]',
+    });
+    if (dirty) f.emitVault('modify', orphan);
+    const original = orphan.bytes;
+    const result = await f.host.delete(f.article.path);
+    assert.equal(orphan.bytes, original);
+    assert.equal(result.outcome, 'deleted', result.message);
+  }
+});
+
+test('a same-name ambiguous source origin remains protected from destructive guessing', async () => {
+  const f = fixture();
+  f.add('Other/Article.md', { kind: 'article' });
+  f.add('Notes/Owner.md', { origin: '[[Article#^paragraph]]' });
+  const result = await f.host.delete(f.article.path);
+  assert.equal(result.outcome, 'blocked');
+  assert.match(result.message, /Notes\/Owner.md: origin could refer/);
+  assert.deepEqual(wrote(f), []);
+});
+
 test('unrelated cached notes and fully qualified broken origins do not trigger a vault-wide raw scan or block deletion', async () => {
   const f = fixture();
   const large = f.add('Other/Large.md', { kind: 'note' }, 'x'.repeat(210_000));
@@ -323,12 +351,14 @@ test('unrelated cached notes and fully qualified broken origins do not trigger a
 test('dirty and uncached candidate origins are inspected; unresolved short origins block without any write', async () => {
   for (const dirty of [false, true]) {
     const f = fixture();
-    const note = f.add('Notes/Unknown.md', { origin: '[[Missing#^paragraph]]' });
+    const note = f.add('Notes/Unknown.md', { origin: '[[Article#^paragraph]]' });
+    f.app.metadataCache.getFirstLinkpathDest = () => null;
     if (dirty) f.emitVault('modify', note);
     else f.cache.delete(note);
     const result = await f.host.delete(f.article.path);
     assert.equal(result.outcome, 'blocked');
     assert.match(result.message, /verify retained origins/);
+    assert.match(result.message, /Notes\/Unknown.md: origin could refer to this article/);
     assert.deepEqual(wrote(f), []);
   }
 });

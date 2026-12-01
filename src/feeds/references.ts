@@ -6,6 +6,7 @@ import { resolveUniqueNoteLink, retentionLinkPath } from '../platform/note/links
 export interface ReferenceProof {
   referenced: boolean;
   complete: boolean;
+  problems: string[];
   check(): void;
   /** Call immediately after exact readback of the sole permitted subscription write. */
   afterSuppression(subscription: TFile): () => void;
@@ -51,28 +52,37 @@ export class RetentionReferences {
     this.changes.push({ revision: ++this.revision, file, metadata });
     if (this.changes.length > 1000) this.changes.shift();
   }
+  private target(origin: unknown, from: string, source: TFile): 'source' | 'other' | 'uncertain' {
+    const path = retentionLinkPath(origin);
+    if (!path) return 'other';
+    const first = this.app.metadataCache.getFirstLinkpathDest(path, from);
+    const normalized = (value: string) =>
+      value.replace(/\.md$/iu, '').normalize('NFC').toLowerCase();
+    const basename = (value: string) => normalized(value.split('/').pop() ?? '');
+    // Negative filename compatibility is not name-based recovery: a positive match
+    // still requires unique native resolution. A broken link to another basename
+    // cannot become a reference to this file without a guarded rename/change.
+    if (first !== source && basename(path) !== basename(source.path)) return 'other';
+    const unique = resolveUniqueNoteLink(this.app, origin, from);
+    if (unique) return unique === source ? 'source' : 'other';
+    const name = normalized(path),
+      sourcePath = normalized(source.path);
+    if (
+      !first &&
+      path.includes('/') &&
+      !/^\.\.?\//u.test(path) &&
+      name !== sourcePath &&
+      !sourcePath.endsWith(`/${name}`)
+    )
+      return 'other';
+    return 'uncertain';
+  }
   private candidate(file: TFile, source: TFile): boolean {
     if (file === source || /(?:^|\/)\.trash(?:\/|$)/u.test(file.path)) return false;
     const cache = this.app.metadataCache.getFileCache(file);
     const properties = this.observed.get(file) ?? (cache ? (cache.frontmatter ?? {}) : undefined);
     if (this.dirty.has(file) || !properties) return true;
-    const origin = retentionLinkPath(properties.origin);
-    if (!origin) return false;
-    const first = this.app.metadataCache.getFirstLinkpathDest(origin, file.path);
-    if (
-      first &&
-      first !== source &&
-      first.path.split('/').pop()?.normalize('NFC').toLowerCase() !==
-        source.path.split('/').pop()?.normalize('NFC').toLowerCase()
-    )
-      return false;
-    const target = resolveUniqueNoteLink(this.app, properties.origin, file.path);
-    if (target) return target === source;
-    // An unresolved short origin is uncertain. An explicit path to a different
-    // source does not make unrelated broken origins block every article's Trash.
-    const name = origin.replace(/\.md$/iu, '');
-    const path = source.path.replace(/\.md$/iu, '');
-    return !origin.includes('/') || path === name || path.endsWith(`/${name}`);
+    return this.target(properties.origin, file.path, source) !== 'other';
   }
   async inspect(source: TFile): Promise<ReferenceProof> {
     const revision = this.revision;
@@ -80,13 +90,21 @@ export class RetentionReferences {
       referenced = false,
       reads = 0,
       bytes = 0;
+    const problems: string[] = [];
+    const incomplete = (file: TFile, reason: string) => {
+      complete = false;
+      if (problems.length < 3) problems.push(`${file.path}: ${reason}`);
+    };
     const candidates = this.app.vault
       .getMarkdownFiles()
       .filter((file) => this.candidate(file, source));
     for (const file of candidates) {
       if (this.signal.aborted) throw new Error('Reference inspection cancelled.');
       if (++reads > 200 || file.stat.size > 200_000 || (bytes += file.stat.size) > 1_000_000) {
-        complete = false;
+        incomplete(
+          file,
+          'candidate inspection budget exceeded; metadata indexing may still be pending',
+        );
         continue;
       }
       const path = file.path,
@@ -98,12 +116,12 @@ export class RetentionReferences {
           this.app.vault.getAbstractFileByPath(path) !== file ||
           raw.length > 200_000
         ) {
-          complete = false;
+          incomplete(file, 'note identity changed or its uncached content is too large');
           continue;
         }
         bytes += Math.max(0, raw.length - file.stat.size);
         if (bytes > 1_000_000) {
-          complete = false;
+          incomplete(file, 'total candidate inspection budget exceeded');
           continue;
         }
         const properties = frontmatterProperties(raw);
@@ -111,13 +129,12 @@ export class RetentionReferences {
           this.observed.set(file, properties);
           this.dirty.delete(file);
         }
-        const origin = retentionLinkPath(properties.origin);
-        if (!origin) continue;
-        const target = resolveUniqueNoteLink(this.app, properties.origin, path);
-        if (target === source) referenced = true;
-        else if (!target) complete = false;
+        const target = this.target(properties.origin, path, source);
+        if (target === 'source') referenced = true;
+        else if (target === 'uncertain')
+          incomplete(file, 'origin could refer to this article but is unresolved or ambiguous');
       } catch {
-        complete = false;
+        incomplete(file, 'could not read or parse its frontmatter');
       }
     }
     const unchanged = (subscription?: TFile, allowedThrough = revision) => {
@@ -140,6 +157,7 @@ export class RetentionReferences {
     return {
       referenced,
       complete,
+      problems,
       check: () => unchanged(),
       afterSuppression: (subscription) => {
         const allowedThrough = this.revision;

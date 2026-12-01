@@ -121,7 +121,7 @@ export class ArticleDeletion {
         return await retain('Retained notes link to this article as their origin.');
       if (!proof.complete)
         throw new Error(
-          'Could not completely verify retained origins. The article was kept. Let indexing settle or resolve uncertain origins before retrying.',
+          `Could not completely verify retained origins. The article was kept. ${proof.problems.join('; ')}. Let indexing settle or inspect these notes before retrying.`,
         );
       await unchanged();
       proof.check();
