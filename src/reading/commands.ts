@@ -20,11 +20,12 @@ export class ReadingCommands {
   ) {}
 
   register(plugin: Plugin): void {
-    plugin.addCommand({
-      id: 'return-to-dog-ear',
-      name: 'Return to dog-ear',
-      callback: () => this.returnToDogEar(),
-    });
+    // Keep the existing command ID for assigned hotkeys; match Reader's direct-entry ID too.
+    for (const [id, name] of [
+      ['return-to-dog-ear', 'Return to dog-ear'],
+      ['open-dog-ear', 'Open dog-eared article'],
+    ])
+      plugin.addCommand({ id, name, callback: () => this.returnToDogEar() });
     plugin.registerObsidianProtocolHandler('arbor', (params) => {
       if (params.vault && params.vault !== this.app.vault.getName()) return;
       if (params.view === 'dog-ear') void this.returnToDogEar();

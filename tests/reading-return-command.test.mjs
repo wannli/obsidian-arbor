@@ -149,8 +149,9 @@ test('registered return command opens the dog-ear without changing article bytes
     { reading: 'inbox' },
   ]);
   const before = f.files.map((row) => row.bytes);
+  await f.plugin.commands.get('open-dog-ear').callback();
   await f.plugin.commands.get('return-to-dog-ear').callback();
-  assert.deepEqual(f.opened, ['0.md']);
+  assert.deepEqual(f.opened, ['0.md', '0.md']);
   assert.deepEqual(
     f.files.map((row) => row.bytes),
     before,
