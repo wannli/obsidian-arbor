@@ -24,6 +24,7 @@ import { createReadingQueues } from './states/host.ts';
 import { QueueView, queueViewType } from './states/view.ts';
 import { QueueNavigation } from './states/navigation.ts';
 import { revealQueue, registerStateCommands } from './states/commands.ts';
+import { readingStates } from './states/states.ts';
 import { retainClippedArticle } from './states/retention.ts';
 import { SchemaCommands } from './schemas/commands.ts';
 import { getFileclassPlugin, readFileclassConfiguration } from './platform/fileclass.ts';
@@ -69,6 +70,11 @@ export default class ArborPlugin extends Plugin {
     this.position,
     this.positionView,
     this.router,
+    (queue) =>
+      revealQueue(
+        this.app,
+        readingStates.find((state) => state === queue),
+      ),
   );
   private pendingExtraction?: PendingArticleExtractor;
   private readonly extractionJobs = new Map<TFile, Promise<unknown>>();

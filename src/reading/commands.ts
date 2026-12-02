@@ -16,6 +16,7 @@ export class ReadingCommands {
     private readonly position: ReadingPosition<TFile>,
     private readonly positionView: Pick<ReadingPositionView, 'flush'>,
     private readonly router: ReadingRouter,
+    private readonly openList: (queue?: string) => Promise<void>,
   ) {}
 
   register(plugin: Plugin): void {
@@ -25,8 +26,10 @@ export class ReadingCommands {
       callback: () => this.returnToDogEar(),
     });
     plugin.registerObsidianProtocolHandler('arbor', (params) => {
-      if (params.view === 'dog-ear' && (!params.vault || params.vault === this.app.vault.getName()))
-        void this.returnToDogEar();
+      if (params.vault && params.vault !== this.app.vault.getName()) return;
+      if (params.view === 'dog-ear') void this.returnToDogEar();
+      else if (params.view === 'list')
+        void this.openList(params.queue).catch((error) => notify(errorMessage(error)));
     });
     plugin.addCommand({
       id: 'open-as-markdown',
