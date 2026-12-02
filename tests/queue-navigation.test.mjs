@@ -488,6 +488,12 @@ test('desktop, phone and tablet use direct native top actions, without a documen
     assert.equal(f.view.file.path, 'b');
     await f.navigation.refresh();
     assert.equal(native.querySelectorAll('.arbor-queue-native-action').length, 6);
+    assert.deepEqual(
+      [...native.querySelectorAll('.arbor-queue-native-traversal')].map((button) =>
+        button.getAttribute('aria-label'),
+      ),
+      ['Previous article', 'Next article'],
+    );
     assert.ok(
       [...native.querySelectorAll('.arbor-queue-native-action')].every(
         (b) => b.dataset.articlePath === 'b',
@@ -530,6 +536,10 @@ test('native action refresh preserves focus and identity, while removed actions 
 
 test('native mobile right-alignment cannot strand leading overflowing controls and host buttons retain their width', async () => {
   const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(
+    css,
+    /\.is-mobile \.view-actions \.arbor-queue-native-traversal\s*\{\s*display: none;/u,
+  );
   const strip = css.match(
     /\.view-header \.view-actions\.arbor-queue-native-actions\s*\{[^}]+\}/u,
   )?.[0];
