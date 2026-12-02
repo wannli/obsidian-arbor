@@ -5,8 +5,8 @@ import { bundleTest } from './support/bundle.mjs';
 import { documentFixture, TFile, MarkdownView, Notice, setIcon } from './support/queue-host.mjs';
 import { visibleText } from '../src/reading/visible-text.ts';
 const host = new URL('./support/queue-host.mjs', import.meta.url).href;
-const { QueueNavigation, revealQueue, registerStateCommands } = await bundleTest(
-  "export {QueueNavigation} from './src/states/navigation.ts'; export {revealQueue, registerStateCommands} from './src/states/commands.ts';",
+const { QueueNavigation, revealQueue, registerStateCommands, QueueView } = await bundleTest(
+  "export {QueueNavigation} from './src/states/navigation.ts'; export {revealQueue, registerStateCommands} from './src/states/commands.ts'; export {QueueView} from './src/states/view.ts';",
   { obsidian: `export * from '${host}';` },
 );
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -488,6 +488,12 @@ test('desktop, phone and tablet use direct native top actions, without a documen
     assert.equal(f.view.file.path, 'b');
     await f.navigation.refresh();
     assert.equal(native.querySelectorAll('.arbor-queue-native-action').length, 6);
+    assert.deepEqual(
+      [...native.querySelectorAll('.arbor-queue-native-traversal')].map((button) =>
+        button.getAttribute('aria-label'),
+      ),
+      ['Previous article', 'Next article'],
+    );
     assert.ok(
       [...native.querySelectorAll('.arbor-queue-native-action')].every(
         (b) => b.dataset.articlePath === 'b',
@@ -530,6 +536,10 @@ test('native action refresh preserves focus and identity, while removed actions 
 
 test('native mobile right-alignment cannot strand leading overflowing controls and host buttons retain their width', async () => {
   const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(
+    css,
+    /\.is-mobile \.view-actions \.arbor-queue-native-traversal\s*\{\s*display: none;/u,
+  );
   const strip = css.match(
     /\.view-header \.view-actions\.arbor-queue-native-actions\s*\{[^}]+\}/u,
   )?.[0];
@@ -680,6 +690,25 @@ test('preview shortcut guards and both article-hop bindings; command palette act
   );
   await f.commands.find((c) => c.id === 'triage-done-next').callback();
   assert.equal(f.view.file.path, 'b');
+  f.close();
+});
+
+test('reading-list commands reveal the requested queue instead of opening an article', async () => {
+  const f = fixture();
+  const view = Object.create(QueueView.prototype);
+  view.setState = async ({ queue }) => f.log.push(['list', queue]);
+  const leaf = { view };
+  f.app.workspace.getLeavesOfType = () => [leaf];
+  f.app.workspace.revealLeaf = async () => f.log.push(['reveal']);
+  registerStateCommands(f.plugin, f.queues, f.navigation);
+  for (const queue of ['inbox', 'stream', 'later', 'done']) {
+    await f.commands.find((command) => command.id === `open-${queue}-list`).callback();
+    assert.deepEqual(f.log.slice(-2), [['list', queue], ['reveal']]);
+    assert.equal(
+      f.log.some(([action]) => action === 'open'),
+      false,
+    );
+  }
   f.close();
 });
 

@@ -435,6 +435,41 @@ test('whole multi-paragraph preview selection excludes native IDs and untouched 
   }
 });
 
+test('source selections with incomplete formatting or non-prose blocks save plain quotations without changing source', async () => {
+  for (const content of ['# Heading\n', '- List item\n', 'Before **rich words** after.\n']) {
+    const f = fixture();
+    f.source.content = content;
+    f.view.editor.getValue = () => content;
+    f.view.editor.getCursor = (side) => ({
+      ch:
+        side === 'from'
+          ? 0
+          : content.indexOf('rich') >= 0
+            ? content.indexOf('rich') + 4
+            : content.length,
+    });
+    f.commands[0].callback();
+    await settle();
+    assert.equal(f.files.size, 2, Notice.messages.join('\n'));
+    assert.equal(f.source.content, content);
+    assert.match([...f.files.values()].find((file) => file !== f.source).content, /origin:/);
+  }
+});
+
+test('preview heading selection keeps visible text with an article-level origin', async () => {
+  const f = fixture({ mode: 'preview' });
+  f.source.content = '# A heading\n';
+  f.preview.innerHTML = '<h1>A heading</h1>';
+  const range = f.doc.createRange();
+  range.selectNodeContents(f.preview.querySelector('h1'));
+  f.doc.getSelection().addRange(range);
+  f.commands[0].callback();
+  await settle();
+  assert.equal(f.files.size, 2, Notice.messages.join('\n'));
+  assert.equal(f.source.content, '# A heading\n');
+  assert.match([...f.files.values()].find((file) => file !== f.source).content, /> A heading/);
+});
+
 test('multi-paragraph previews reject stale and foreign later paragraphs before writing', async () => {
   for (const fault of ['stale', 'foreign', 'document']) {
     const f = fixture({ mode: 'preview' });

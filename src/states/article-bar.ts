@@ -132,6 +132,8 @@ export class QueueArticleBar {
       });
       this.header[index] = button;
       button.classList.add('arbor-queue-native-action');
+      if (index === 0 || index === specs.length - 1)
+        button.classList.add('arbor-queue-native-traversal');
       this.headerParent = button.parentElement ?? undefined;
       this.headerParent?.classList.add('arbor-queue-native-actions');
     }

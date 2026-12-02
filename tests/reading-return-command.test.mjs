@@ -54,6 +54,7 @@ async function fixture(values) {
     bytes: `---\n${stringify({ kind: 'article', ...value })}---\nArticle body.\n`,
   }));
   const opened = [];
+  const revealed = [];
   const fileclass = {
     settings: { classFilesPath: 'Classes', fileClassAlias: 'kind' },
     api: {
@@ -76,6 +77,13 @@ async function fixture(values) {
     plugins: { getPlugin: () => fileclass },
     workspace: {
       getLeavesOfType: () => [],
+      async ensureSideLeaf(type, side) {
+        revealed.push([type, side]);
+        return { view: {} };
+      },
+      async revealLeaf() {
+        revealed.push(['reveal']);
+      },
       getActiveFile: () => null,
       on: () => ({}),
       onLayoutReady() {},
@@ -96,7 +104,7 @@ async function fixture(values) {
   };
   const plugin = new Arbor(app);
   await plugin.onload();
-  return { plugin, opened, files, notices: Notice.messages };
+  return { plugin, opened, revealed, files, notices: Notice.messages };
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -141,8 +149,9 @@ test('registered return command opens the dog-ear without changing article bytes
     { reading: 'inbox' },
   ]);
   const before = f.files.map((row) => row.bytes);
+  await f.plugin.commands.get('open-dog-ear').callback();
   await f.plugin.commands.get('return-to-dog-ear').callback();
-  assert.deepEqual(f.opened, ['0.md']);
+  assert.deepEqual(f.opened, ['0.md', '0.md']);
   assert.deepEqual(
     f.files.map((row) => row.bytes),
     before,
@@ -162,6 +171,19 @@ test('registered vault-aware URI ignores other vaults and opens the same return 
   handler({ vault: 'Synthetic Vault', view: 'dog-ear' });
   await settle();
   assert.deepEqual(f.opened, ['1.md']);
+  f.plugin.onunload();
+});
+
+test('vault-aware reading-list URI reveals a reading list without opening an article', async () => {
+  const f = await fixture([{ reading: 'inbox' }]);
+  const handler = f.plugin.protocols.get('arbor');
+  handler({ vault: 'Other', view: 'list', queue: 'later' });
+  await settle();
+  assert.deepEqual(f.revealed, []);
+  handler({ vault: 'Synthetic Vault', view: 'list', queue: 'later' });
+  await settle();
+  assert.deepEqual(f.revealed, [['arbor-reading-queues', 'left'], ['reveal']]);
+  assert.deepEqual(f.opened, []);
   f.plugin.onunload();
 });
 

@@ -131,6 +131,9 @@
 .view-actions.arbor-queue-native-actions > .view-action {
   flex: 0 0 auto;
 }
+.is-mobile .view-actions .arbor-queue-native-traversal {
+  display: none;
+}
 .arbor-queue-native-action:focus-visible {
   outline-offset: -2px;
 }

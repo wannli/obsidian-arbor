@@ -9,6 +9,7 @@ const {
   previewClippingPassage,
   clippingParagraphs,
   clippingName,
+  plainClipping,
 } = await bundleTest(
   `export * from './src/marking/clipping.ts'; export * from './src/marking/selection.ts';`,
   {
@@ -93,6 +94,26 @@ test('editor clipping preserves complete rich Markdown, YAML exclusion and unrel
     'complete',
     'verify',
   ]);
+});
+
+test('plain selections from unsupported blocks create a clipping with an article origin without editing the source', async () => {
+  for (const source of ['# A heading\n', '- A list item\n', '| Col |\n| --- |\n| Cell |\n']) {
+    const selection = plainClipping(source, 'Selected **text**');
+    const f = fixture({
+      origin: (id) => {
+        assert.equal(id, '');
+        return '[[Sources/Article]]';
+      },
+    });
+    f.source.content = source;
+    const result = await f.save(selection);
+    assert.equal(result.outcome, 'complete');
+    assert.equal(result.sourceAnchored, false);
+    assert.equal(f.source.content, source);
+    assert.match(result.file.content, /origin:.*Sources\/Article/);
+    assert.match(result.file.content, /> Selected \\\*\\\*text\\\*\\\*/);
+    assert.ok(!f.calls.includes('anchor'));
+  }
 });
 
 test('preview offsets distinguish identical words and preserve partial emphasis and links', () => {

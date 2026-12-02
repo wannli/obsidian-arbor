@@ -36,6 +36,18 @@ export function registerStateCommands(
       }
     },
   });
+  for (const state of readingStates)
+    plugin.addCommand({
+      id: `open-${state}-list`,
+      name: `Open ${queueLabels[state]} reading list`,
+      callback: async () => {
+        try {
+          await revealQueue(app, state);
+        } catch (error) {
+          notify(errorMessage(error));
+        }
+      },
+    });
   for (const state of ['inbox', 'stream', 'later'] as const)
     plugin.addCommand({
       id: `start-${state}`,

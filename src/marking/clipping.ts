@@ -56,32 +56,41 @@ export async function keepClipping<F extends ClippingFile>(
       !binding.className.trim()
     )
       throw new Error('Invalid clipping Fileclass binding.');
-    const paragraph = clippingParagraphs(selection.snapshot).find(
-      (p) => p.from === selection.paragraphFrom && p.to === selection.paragraphTo,
-    );
-    if (!paragraph || !selection.text.trim() || !selection.markdown.trim())
-      throw new Error('The selection is not a supported source paragraph.');
-    const id = paragraph.id ?? newBlockId();
-    if (!/^[a-zA-Z0-9-]+$/u.test(id)) throw new Error('Invalid source block ID.');
+    const paragraph = selection.articleOnly
+      ? undefined
+      : clippingParagraphs(selection.snapshot).find(
+          (p) => p.from === selection.paragraphFrom && p.to === selection.paragraphTo,
+        );
     if (
+      (!paragraph && !selection.articleOnly) ||
+      !selection.text.trim() ||
+      !selection.markdown.trim()
+    )
+      throw new Error('The selection is not a supported source paragraph.');
+    const id = paragraph ? (paragraph.id ?? newBlockId()) : '';
+    if (id && !/^[a-zA-Z0-9-]+$/u.test(id)) throw new Error('Invalid source block ID.');
+    if (
+      id &&
       Array.from(selection.snapshot.matchAll(new RegExp(`\\^${id}(?=\\s|$)`, 'gu'))).length !==
-      (paragraph.id ? 1 : 0)
+        (paragraph?.id ? 1 : 0)
     )
       throw new Error('The source paragraph ID is duplicated. Nothing was saved.');
-    const anchored = paragraph.id
-      ? selection.snapshot
-      : selection.snapshot.slice(0, paragraph.to) +
-        ` ^${id}` +
-        selection.snapshot.slice(paragraph.to);
+    const anchored =
+      !paragraph || paragraph.id
+        ? selection.snapshot
+        : selection.snapshot.slice(0, paragraph.to) +
+          ` ^${id}` +
+          selection.snapshot.slice(paragraph.to);
     store.check();
     writeStarted = true;
-    await store.processSource((current) => {
-      store.check();
-      if (current !== selection.snapshot)
-        throw new Error('The source changed. Select the passage again.');
-      return anchored;
-    });
-    sourceAnchored = true;
+    if (!selection.articleOnly)
+      await store.processSource((current) => {
+        store.check();
+        if (current !== selection.snapshot)
+          throw new Error('The source changed. Select the passage again.');
+        return anchored;
+      });
+    sourceAnchored = !selection.articleOnly;
     if ((await store.read(store.source)) !== anchored)
       throw new Error('Source anchor readback differs.');
     store.check();

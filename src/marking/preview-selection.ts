@@ -1,4 +1,4 @@
-import { previewClippingPassage } from './selection.ts';
+import { plainClipping, previewClippingPassage } from './selection.ts';
 import type { ClippingSelection } from './selection.ts';
 
 /** The native section provenance needed to prove DOM offsets against saved Markdown. */
@@ -14,7 +14,7 @@ export interface PreviewSection {
 }
 
 /** Collect selected prose only; never recover stale/foreign sections with a text search. */
-export function collectPreviewClipping(
+function collectMappedPreviewClipping(
   root: HTMLElement,
   snapshot: string,
   sourcePath: string,
@@ -154,4 +154,61 @@ export function collectPreviewClipping(
       };
     }),
   );
+}
+
+/** Fall back to a source-verified article link when formatting cannot be projected. */
+export function collectPreviewClipping(
+  root: HTMLElement,
+  snapshot: string,
+  sourcePath: string,
+  sections: Iterable<PreviewSection>,
+): ClippingSelection {
+  const available = [...sections];
+  try {
+    return collectMappedPreviewClipping(root, snapshot, sourcePath, available);
+  } catch (error) {
+    if (error instanceof Error && /stale|provenance|uniquely|continuous/u.test(error.message))
+      throw error;
+    const selection = root.ownerDocument.getSelection();
+    if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) throw error;
+    const range = selection.getRangeAt(0);
+    if (!root.contains(range.commonAncestorContainer)) throw error;
+    const excluded =
+      '.arbor-note-pills, .arbor-queue-footer, .arbor-queue-topbar, .internal-embed, button, input';
+    const fragment = range.cloneContents();
+    if (fragment.querySelector(excluded)) throw error;
+    const parent = (node: Node) => (node.nodeType === 1 ? (node as Element) : node.parentElement);
+    if (
+      parent(range.startContainer)?.closest(excluded) ||
+      parent(range.endContainer)?.closest(excluded)
+    )
+      throw error;
+    const owners = available.filter(
+      ({ element, context }) =>
+        element.isConnected &&
+        root.contains(element) &&
+        range.intersectsNode(element) &&
+        context.sourcePath === sourcePath &&
+        context.getSectionInfo(element)?.text === snapshot,
+    );
+    if (
+      !owners.length ||
+      new Set(owners.map(({ context }) => context.docId)).size !== 1 ||
+      available.some(
+        ({ element, context }) =>
+          element.isConnected &&
+          root.contains(element) &&
+          range.intersectsNode(element) &&
+          (context.sourcePath !== sourcePath || context.getSectionInfo(element)?.text !== snapshot),
+      )
+    )
+      throw error;
+    // Rendered prose without a matching source projection may be generated content.
+    if (
+      fragment.querySelector('p') ||
+      (parent(range.startContainer)?.closest('p') && parent(range.endContainer)?.closest('p'))
+    )
+      throw error;
+    return plainClipping(snapshot, selection.toString());
+  }
 }
