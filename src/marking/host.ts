@@ -1,7 +1,7 @@
 import { notify } from '../platform/notice.ts';
 import { MarkdownRenderChild, MarkdownView } from 'obsidian';
 import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
-import { clippingParagraphs, editorClipping } from './selection.ts';
+import { clippingParagraphs, editorClipping, plainClipping } from './selection.ts';
 import type { ClippingSelection } from './selection.ts';
 import { keepClipping } from './clipping.ts';
 import { clippingFileclass } from './fileclass.ts';
@@ -32,11 +32,15 @@ export function registerClipping(
     if (view.getMode() === 'source') {
       const editor = view.editor;
       if (editor.listSelections().length !== 1) throw new Error('Use a single selection.');
-      return editorClipping(
-        editor.getValue(),
-        editor.posToOffset(editor.getCursor('from')),
-        editor.posToOffset(editor.getCursor('to')),
-      );
+      const snapshot = editor.getValue();
+      const from = editor.posToOffset(editor.getCursor('from'));
+      const to = editor.posToOffset(editor.getCursor('to'));
+      try {
+        return editorClipping(snapshot, from, to);
+      } catch (error) {
+        if (from < 0 || to > snapshot.length || to <= from) throw error;
+        return plainClipping(snapshot, snapshot.slice(from, to));
+      }
     }
     return collectPreviewClipping(
       view.previewMode.containerEl,
@@ -49,7 +53,7 @@ export function registerClipping(
     if (busy || signal.aborted || !view.file) return;
     busy = true;
     const source = view.file;
-    const key = `${clippingParagraphs(selection.snapshot).findIndex((p) => p.from === selection.paragraphFrom)}:${selection.markdown}`;
+    const key = `${selection.articleOnly ? 'article' : clippingParagraphs(selection.snapshot).findIndex((p) => p.from === selection.paragraphFrom)}:${selection.markdown}`;
     const seen = attempted.get(source) ?? new Set<string>();
     if (seen.has(key)) {
       notify(

@@ -10,6 +10,22 @@ export interface ClippingSelection {
   paragraphTo: number;
   markdown: string;
   text: string;
+  /** A plain-text capture with an article-level origin when a paragraph cannot be mapped. */
+  articleOnly?: boolean;
+}
+
+/** Do not require Markdown block or inline syntax to capture selected source text. */
+export function plainClipping(snapshot: string, text: string): ClippingSelection {
+  const selected = text.trim();
+  if (!selected) throw new Error('Select a passage first.');
+  return {
+    snapshot,
+    paragraphFrom: 0,
+    paragraphTo: 0,
+    markdown: selected.replace(/([\\`*_{}\[\]<>#+.!|~-])/gu, '\\$1'),
+    text: selected,
+    articleOnly: true,
+  };
 }
 
 export const normalizeSelectionText = (text: string): string => text.replace(/\s+/gu, ' ').trim();

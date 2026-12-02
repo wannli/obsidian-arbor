@@ -4,6 +4,7 @@ import { configuredNewNotePath, guardedNoteStore } from '../platform/note/guarde
 import type { ClippingStore } from './clipping.ts';
 import type { clippingFileclass } from './fileclass.ts';
 import { clippingOriginLink } from './highlights/index.ts';
+import { nativeNoteLink } from './native-note-links.ts';
 
 /** Native vault adapter. Keep capture's editor and relocation policies beside its writes. */
 export function createClippingStore(
@@ -32,7 +33,11 @@ export function createClippingStore(
     },
     origin: (id, destinationPath) => {
       originId = id;
-      return plugin.app.fileManager.generateMarkdownLink(source, destinationPath, `#^${id}`);
+      return plugin.app.fileManager.generateMarkdownLink(
+        source,
+        destinationPath,
+        id ? `#^${id}` : '',
+      );
     },
     destinationPath: (name) => configuredNewNotePath(plugin.app, source.path, name),
     occupied: (path) => !!plugin.app.vault.getAbstractFileByPath(path),
@@ -51,10 +56,11 @@ export function createClippingStore(
       const content = await plugin.app.vault.read(file);
       const savedOrigin: unknown = frontmatterProperties(content).origin;
       if (typeof savedOrigin !== 'string') throw new Error('The saved origin is unavailable.');
-      const parsed = clippingOriginLink(savedOrigin);
+      const parsed = originId ? clippingOriginLink(savedOrigin) : nativeNoteLink(savedOrigin);
       if (
         !parsed ||
-        parsed.blockId !== originId ||
+        (originId && ('blockId' in parsed ? parsed.blockId : undefined) !== originId) ||
+        (!originId && 'subpath' in parsed && parsed.subpath !== '') ||
         plugin.app.metadataCache.getFirstLinkpathDest(parsed.path, file.path) !== source
       )
         throw new Error(
