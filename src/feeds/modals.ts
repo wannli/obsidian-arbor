@@ -60,13 +60,16 @@ export class FeedResults extends Modal {
   onOpen(): void {
     this.setTitle('Feed refresh issues');
     for (const [title, items] of [
-      ['Duplicate article URLs', this.conflicts],
+      ['Items not imported due to URL conflicts', this.conflicts],
       ['Failures', this.failures],
     ] as const) {
       if (!items.length) continue;
       this.contentEl.createEl('h3', { text: title });
       const list = this.contentEl.createEl('ul');
-      for (const item of items) list.createEl('li', { text: item });
+      for (const item of items) {
+        const row = list.createEl('li', { text: item });
+        row.style.whiteSpace = 'pre-wrap';
+      }
     }
   }
   onClose(): void {

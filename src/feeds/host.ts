@@ -317,7 +317,9 @@ export class FeedHost {
       const matches = await this.matches(current, this.articleClass(), entry.url);
       if (matches.length > 1) {
         seen.add(entry.url);
-        report.conflicts.push(entry.url);
+        report.conflicts.push(
+          `This article wasn’t imported because notes with its URL already exist: ${entry.url}\n${matches.map((file) => file.path).join('\n')}`,
+        );
         return;
       }
       if (matches.length) {
@@ -368,7 +370,8 @@ export class FeedHost {
       return;
     }
     if ((counts.get(url) ?? 0) > 1) {
-      if (!report.conflicts.includes(url)) report.conflicts.push(url);
+      const conflict = `Multiple feed subscriptions have this URL: ${url}`;
+      if (!report.conflicts.includes(conflict)) report.conflicts.push(conflict);
       return;
     }
     try {

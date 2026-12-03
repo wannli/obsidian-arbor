@@ -374,7 +374,9 @@ test('post-Sync duplicate inspection reports both paths without modifying either
     { url: 'https://example.org/one', paths: ['First.md', 'article/First.md'] },
   ]);
   const report = await f.host.refresh();
-  assert.deepEqual(report.conflicts, ['https://example.org/one']);
+  assert.deepEqual(report.conflicts, [
+    'This article wasn’t imported because notes with its URL already exist: https://example.org/one\nFirst.md\narticle/First.md',
+  ]);
   assert.equal(report.imported, 0);
   assert.equal(f.calls.length, before);
   assert.deepEqual([original.content, duplicate.content], bytes);
@@ -479,7 +481,9 @@ test('duplicate subscriptions block refresh instead of importing from arbitrary 
   const report = await f.host.refresh();
   assert.equal(f.network(), 0);
   assert.equal(report.imported, 0);
-  assert.deepEqual(report.conflicts, ['https://example.org/feed']);
+  assert.deepEqual(report.conflicts, [
+    'Multiple feed subscriptions have this URL: https://example.org/feed',
+  ]);
 });
 
 test('failed content save keeps created note and reports uncertainty, without duplicate in the same refresh', async () => {
@@ -511,7 +515,9 @@ test('ambiguous existing URLs are reported, never overwritten or picked arbitrar
       new TFile(path, '---\nkind: article\nurl: https://example.org/one\n---\nAuthored content'),
     );
   const result = await f.host.refresh();
-  assert.deepEqual(result.conflicts, ['https://example.org/one']);
+  assert.deepEqual(result.conflicts, [
+    'This article wasn’t imported because notes with its URL already exist: https://example.org/one\nA.md\nB.md',
+  ]);
   assert.equal(result.imported, 1);
   assert.equal(
     f.files.get('A.md').content,
