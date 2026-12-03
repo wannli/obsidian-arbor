@@ -27,6 +27,9 @@ interface Section {
   context: MarkdownPostProcessorContext;
   clean: (() => void)[];
   turn: number;
+  pendingSelection: boolean;
+  pillCount: number;
+  stopWatching?: () => void;
 }
 
 /** Only reading-position metadata may change without invalidating source passages or link resolution. */
@@ -138,7 +141,12 @@ export function registerClippingHighlights(
       section.element.closest('.internal-embed, .markdown-embed')
     )
       return;
-    if (hasClippingSelection(section.element)) return;
+    if (hasClippingSelection(section.element)) {
+      section.pendingSelection = true;
+      return;
+    }
+    section.pendingSelection = false;
+    section.pillCount = 0;
     for (const clean of section.clean) clean();
     section.clean = [];
     const references = index.forSource(section.context.sourcePath);
@@ -153,7 +161,10 @@ export function registerClippingHighlights(
         !section.element.isConnected
       )
         return;
-      if (hasClippingSelection(section.element)) return;
+      if (hasClippingSelection(section.element)) {
+        section.pendingSelection = true;
+        return;
+      }
       const info = section.context.getSectionInfo(section.element);
       if (!info || info.text !== content) return;
       const from = lineOffset(content, info.lineStart);
@@ -179,6 +190,7 @@ export function registerClippingHighlights(
         if (new Set(matches.map((range) => range.paragraphFrom)).size !== 1) continue;
         section.clean.push(decorateClippingParagraph(paragraph, matches, open, pills));
       }
+      section.pillCount = section.element.querySelectorAll('.arbor-note-pills').length;
     } catch {
       /* Stale/missing source contexts have no indicators; never recover by global text search. */
     }
@@ -285,9 +297,10 @@ export function registerClippingHighlights(
     let wasSelecting = !!doc.getSelection() && !doc.getSelection()!.isCollapsed;
     const selected = () => {
       const selecting = !!doc.getSelection() && !doc.getSelection()!.isCollapsed;
-      if (wasSelecting && !selecting)
+      if (!selecting)
         for (const section of sections)
-          if (section.element.ownerDocument === doc) void paint(section);
+          if (section.element.ownerDocument === doc && (wasSelecting || section.pendingSelection))
+            void paint(section);
       wasSelecting = selecting;
     };
     const clean = () => {
@@ -316,15 +329,39 @@ export function registerClippingHighlights(
   plugin.registerMarkdownPostProcessor((element, context) => {
     if (!valid()) return;
     installDocument(element.ownerDocument);
-    const section: Section = { element, context, clean: [], turn: 0 };
+    const section: Section = {
+      element,
+      context,
+      clean: [],
+      turn: 0,
+      pendingSelection: false,
+      pillCount: 0,
+    };
     sections.add(section);
     const child = new MarkdownRenderChild(element);
     child.register(() => {
       sections.delete(section);
       section.turn++;
+      section.stopWatching?.();
       for (const clean of section.clean) clean();
     });
     context.addChild(child);
+    // Native preview can replace inline controls without rebuilding its section or the index.
+    // Watch only sections that actually had pills; our own repaint updates the expected count.
+    const Observer = element.ownerDocument.defaultView?.MutationObserver;
+    const observer =
+      pills && Observer
+        ? new Observer(() => {
+            if (
+              valid() &&
+              sections.has(section) &&
+              section.pillCount > element.querySelectorAll('.arbor-note-pills').length
+            )
+              void paint(section);
+          })
+        : undefined;
+    observer?.observe(element, { childList: true, subtree: true });
+    section.stopWatching = () => observer?.disconnect();
     if (element.isConnected) void paint(section);
     else {
       // Native reading mode post-processes detached sections before attaching them.
@@ -402,6 +439,7 @@ export function registerClippingHighlights(
     editorSubscribers.clear();
     for (const section of sections) {
       section.turn++;
+      section.stopWatching?.();
       for (const clean of section.clean) clean();
     }
     sections.clear();

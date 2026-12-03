@@ -308,7 +308,7 @@ test('real CM6 decorations recompute on edits and index changes without writing 
   assert.equal(updates.size, 0);
 });
 
-function hostFixture(trailing = '') {
+function hostFixture(trailing = '', withPills = false) {
   const f = fixture();
   const root = document.createElement('div');
   root.className = 'markdown-preview-view';
@@ -319,7 +319,13 @@ function hostFixture(trailing = '') {
     getSectionInfo: () => ({ text: f.source.content, lineStart: 0, lineEnd: 0 }),
     addChild: (child) => f.children.push(child),
   };
-  const host = registerClippingHighlights(f.plugin, f.get, () => 'clipping', f.controller.signal);
+  const host = registerClippingHighlights(
+    f.plugin,
+    f.get,
+    () => 'clipping',
+    f.controller.signal,
+    withPills ? () => {} : undefined,
+  );
   f.postprocessors[0](root, context);
   return {
     ...f,
@@ -517,6 +523,57 @@ test('active native selection survives index invalidation; decorations refresh a
     assert.equal(f.root.querySelector('.arbor-clipped'), null);
   } finally {
     document.getSelection().removeAllRanges();
+    f.dispose();
+  }
+});
+
+test('native redraw that drops pills but retains clipped text recovers without manual refresh', async () => {
+  const f = hostFixture('', true);
+  try {
+    await wait();
+    assert.ok(f.root.querySelector('.arbor-note-pills'));
+    f.root.querySelector('.arbor-note-pills').remove();
+    assert.ok(f.root.querySelector('.arbor-clipped'));
+    await wait();
+    assert.ok(f.root.querySelector('.arbor-note-pills'), 'pill recovers after the host redraw');
+    assert.equal(f.root.querySelectorAll('.arbor-note-pills').length, 1);
+    assert.ok(f.root.querySelector('.arbor-clipped'));
+  } finally {
+    f.dispose();
+  }
+});
+
+test('new clipping paints after selection collapses even if selection-start event was missed', async () => {
+  const f = hostFixture('', true);
+  const selection = document.getSelection();
+  const suppressStart = (event) => {
+    if (!selection.isCollapsed) event.stopImmediatePropagation();
+  };
+  try {
+    f.files.delete(f.one.path);
+    await wait();
+    assert.equal(f.root.querySelector('.arbor-note-pills'), null);
+    const range = document.createRange();
+    range.selectNodeContents(f.root.querySelector('strong'));
+    // Model a host that drops selection-start notifications while capture owns the selection.
+    document.addEventListener('selectionchange', suppressStart, true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    f.files.set(f.one.path, f.one);
+    f.notify('vault', 'create', f.one);
+    await wait();
+    assert.equal(f.root.querySelector('.arbor-note-pills'), null);
+    document.removeEventListener('selectionchange', suppressStart, true);
+    selection.removeAllRanges();
+    document.dispatchEvent(new dom.window.Event('selectionchange'));
+    await settle();
+    assert.ok(
+      f.root.querySelector('.arbor-note-pills'),
+      'the saved clipping gains its pill on the first tap',
+    );
+  } finally {
+    document.removeEventListener('selectionchange', suppressStart, true);
+    selection.removeAllRanges();
     f.dispose();
   }
 });
