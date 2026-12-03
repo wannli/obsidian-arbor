@@ -448,7 +448,12 @@ class CapturedNoteModal extends Modal {
         const target = [...this.contentEl.querySelectorAll<HTMLElement>('[data-arbor-focus]')].find(
           (el) => el.dataset.arborFocus === focus,
         );
-        target?.focus();
+        // Mobile autofocus opens the soft keyboard and anchored type suggestions over the form.
+        // Let the reader choose a field first; preserve keyboard-first focus on desktop.
+        if (!(
+          focus === 'type' && this.contentEl.ownerDocument.body.classList.contains('is-mobile')
+        ))
+          target?.focus();
       }
     } catch (error) {
       if (!this.closed) status.setText(errorText(error));

@@ -136,6 +136,23 @@ test('searchable type control focuses on open, filters on typing and commits onl
   assert.equal(f.props(f.clipping).origin, '[[Article#^passage]]');
 });
 
+test('mobile editor opens without focusing the type field or summoning the keyboard', async (t) => {
+  const f = setup(t);
+  f.app.doc.body.classList.add('is-mobile');
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  const input = latest().contentEl.querySelector('[data-arbor-type]');
+  assert.ok(input);
+  assert.notEqual(
+    f.app.doc.activeElement,
+    input,
+    'opening the modal must not open a mobile keyboard',
+  );
+  assert.equal(input.value, 'clipping');
+  input.focus();
+  assert.equal(f.app.doc.activeElement, input, 'type search remains available on deliberate tap');
+});
+
 test('tabbing past the type dropdown and closing the owner never commits a draft; popovers close on unload', async (t) => {
   const f = setup(t);
   await f.ui.edit(f.clipping.path);
