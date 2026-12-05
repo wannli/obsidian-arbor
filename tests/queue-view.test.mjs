@@ -306,6 +306,27 @@ test('Watch auto-follow, pressed state, keyboard open and browsing cursor are st
   await f.view.onClose();
 });
 
+test('restored Watch selection and scroll apply after rows load in the reopened view', async () => {
+  const f = fixture();
+  f.queues.entries = async () => [];
+  f.queues.watchEntries = async () => [
+    { path: 'first.md', title: 'First', url: 'https://youtube.com/watch?v=abcdefghijk' },
+    { path: 'remembered.md', title: 'Remembered', url: 'https://youtube.com/watch?v=abcdefghijl' },
+  ];
+  await f.view.setState({ queue: 'watch', watchPath: 'remembered.md', watchScroll: 800 }, {});
+  await f.view.onOpen();
+  await settle();
+  assert.equal(f.view.getState().queue, 'watch');
+  assert.equal(f.view.getState().watchPath, 'remembered.md');
+  assert.equal(f.button('Watch').getAttribute('aria-pressed'), 'true');
+  assert.equal(f.contentEl.scrollTop, 800);
+  assert.equal(
+    f.contentEl.querySelector('[aria-current="true"]').dataset.articlePath,
+    'remembered.md',
+  );
+  await f.view.onClose();
+});
+
 test('host View.open lifecycle mounts and loads the queue without invoking article navigation', async () => {
   const f = fixture();
   await f.view.open(f.document.body);

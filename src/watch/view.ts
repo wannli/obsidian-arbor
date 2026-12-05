@@ -71,6 +71,9 @@ export class WatchView extends ItemView {
   private playerBox?: HTMLElement;
   private selection?: { parts: { index: number; from: number; to: number }[]; text: string };
   private bookmarkTimer?: ReturnType<typeof setTimeout>;
+  private pendingBookmark?: string;
+  private inspectionVersion = 0;
+  private playerGeneration = 0;
   private manualScroll = false;
   private listeners: Array<() => void> = [];
   constructor(leaf: WorkspaceLeaf, services: WatchServices) {
@@ -129,6 +132,7 @@ export class WatchView extends ItemView {
     this.contentEl.empty();
   }
   async onClose(): Promise<void> {
+    this.playerGeneration++;
     clearTimeout(this.progressTimer);
     clearTimeout(this.bookmarkTimer);
     await this.flush();
@@ -139,12 +143,15 @@ export class WatchView extends ItemView {
     this.listeners.splice(0).forEach((remove) => remove());
   }
   private resetFile(): void {
+    this.playerGeneration++;
     this.player?.destroy();
     this.player = undefined;
     this.loaded = false;
     this.doc = undefined;
     this.inspecting = undefined;
     this.conflict = false;
+    this.manualScroll = false;
+    this.pendingBookmark = undefined;
     clearTimeout(this.progressTimer);
   }
   private statusText(text: string, alert = false): void {
@@ -218,7 +225,10 @@ export class WatchView extends ItemView {
         : this.doc.destination.kind === 'video'
           ? 'Load video'
           : 'Playback unavailable',
-      () => (this.loaded ? this.hidePlayer() : void this.loadPlayer()),
+      () => {
+        if (this.loaded) void this.hidePlayer();
+        else void this.loadPlayer();
+      },
       this.doc.destination.kind !== 'video' && !this.loaded,
     );
     this.followButton = this.button(controls, this.follow ? 'Follow: on' : 'Follow: off', () => {
@@ -246,27 +256,7 @@ export class WatchView extends ItemView {
       });
     const actions = this.contentEl.createDiv({ cls: 'arbor-watch-inspection' });
     this.inspectionActions = actions;
-    if (this.inspecting !== undefined) {
-      this.button(
-        actions,
-        'Continue from here',
-        () => void this.savePatch({ playback_seconds: bounded(this.inspecting ?? this.seconds) }),
-      );
-      this.button(actions, 'Return to saved position', () => {
-        this.inspecting = undefined;
-        this.player?.seek(this.savedSeconds);
-        this.seconds = this.savedSeconds;
-        this.updateTimeLinks();
-        this.renderInspectionControls();
-      });
-    }
-    const clipButton = this.button(
-      actions,
-      'Keep clipping',
-      () => void this.clipSelection(),
-      !this.selection,
-    );
-    clipButton.addEventListener('mousedown', (event) => event.preventDefault());
+    this.renderInspectionControls();
     this.transcript = this.contentEl.createDiv({
       cls: 'arbor-watch-transcript',
       attr: { 'aria-label': 'Transcript' },
@@ -282,6 +272,13 @@ export class WatchView extends ItemView {
     this.listen(ownerDocument, 'selectionchange', selectionChange);
     this.listen(this.contentEl, 'scroll', () => {
       if (this.manualScroll) this.captureBookmark();
+    });
+    this.listen(this.contentEl, 'keydown', (event) => {
+      const key = (event as KeyboardEvent).key;
+      if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', ' '].includes(key)) {
+        this.manualScroll = true;
+        this.disengage();
+      }
     });
     this.listen(this.contentEl, 'wheel', () => {
       this.manualScroll = true;
@@ -326,9 +323,13 @@ export class WatchView extends ItemView {
         this.inspecting ?? this.player?.currentTime() ?? this.seconds,
       );
   }
-  private hidePlayer(): void {
-    this.player?.pause();
-    this.player?.destroy();
+  private async hidePlayer(): Promise<void> {
+    const player = this.player;
+    this.playerGeneration++;
+    player?.pause();
+    await this.flush();
+    player?.destroy();
+    if (this.player !== player || this.closed) return;
     this.player = undefined;
     this.loaded = false;
     this.render();
@@ -359,16 +360,19 @@ export class WatchView extends ItemView {
       error: (e) => this.statusText(e, true),
     };
     const generation = this.generation;
+    const playerGeneration = ++this.playerGeneration;
+    const active = () =>
+      !this.closed && generation === this.generation && playerGeneration === this.playerGeneration;
     const guarded: WatchPlayerCallbacks = {
       time: (t) => {
-        if (!this.closed && generation === this.generation) this.onTime(t);
+        if (active()) this.onTime(t);
       },
       state: (s) => {
-        if (this.closed || generation !== this.generation) return;
+        if (!active()) return;
         callbacks.state(s);
       },
       error: (e) => {
-        if (!this.closed && generation === this.generation) callbacks.error(e);
+        if (active()) callbacks.error(e);
       },
     };
     this.player = this.services.player
@@ -378,8 +382,7 @@ export class WatchView extends ItemView {
     try {
       await this.player.load(this.savedSeconds);
     } catch (e) {
-      if (!this.closed && generation === this.generation)
-        this.statusText(e instanceof Error ? e.message : String(e), true);
+      if (active()) this.statusText(e instanceof Error ? e.message : String(e), true);
     }
   }
   private onTime(value: number): void {
@@ -392,12 +395,16 @@ export class WatchView extends ItemView {
       if (!this.progressTimer)
         this.progressTimer = setTimeout(() => {
           this.progressTimer = undefined;
-          if (this.played) void this.savePatch({ playback_seconds: this.seconds }).catch(() => {});
+          if (this.played && this.inspecting === undefined)
+            void this.savePatch({ playback_seconds: this.seconds }).catch(() => {});
         }, 5000);
-    }
+    } else this.inspecting = t;
     this.updateTimeLinks();
   }
   private inspect(seconds: number): void {
+    this.inspectionVersion++;
+    clearTimeout(this.progressTimer);
+    this.progressTimer = undefined;
     this.inspecting = bounded(seconds);
     this.renderInspectionControls();
     this.player?.seek(this.inspecting);
@@ -414,7 +421,10 @@ export class WatchView extends ItemView {
       const seg = this.doc?.segments[Number(p.dataset.index)];
       if (seg?.seconds !== undefined && seg.seconds <= t) best = p;
     }
-    best?.scrollIntoView({ block: 'nearest' });
+    if (best) {
+      this.manualScroll = false;
+      best.scrollIntoView({ block: 'nearest' });
+    }
   }
   private disengage(): void {
     this.follow = false;
@@ -433,9 +443,11 @@ export class WatchView extends ItemView {
       this.button(
         actions,
         'Continue from here',
-        () => void this.savePatch({ playback_seconds: bounded(this.inspecting ?? this.seconds) }),
+        () =>
+          void this.savePatch({ playback_seconds: bounded(this.inspecting ?? this.seconds) }, true),
       );
       this.button(actions, 'Return to saved position', () => {
+        this.inspectionVersion++;
         this.inspecting = undefined;
         this.player?.seek(this.savedSeconds);
         this.seconds = this.savedSeconds;
@@ -495,18 +507,23 @@ export class WatchView extends ItemView {
     const seconds = this.inspecting ?? this.player?.currentTime() ?? this.seconds;
     this.busy = true;
     try {
-      const result = await this.enqueue(() =>
-        this.services.clip(file, this.snapshot, selected.parts, seconds),
-      );
+      const scrollTop = this.contentEl.scrollTop;
+      const result = await this.enqueue(async () => {
+        const saved = await this.services.clip(file, this.snapshot, selected.parts, seconds);
+        if (this.file !== file || this.closed) return saved;
+        this.snapshot = saved.snapshot;
+        const doc = await this.services.read(file);
+        if (doc.snapshot !== saved.snapshot)
+          throw new Error(
+            'The clipping was saved, but its source changed again; reload source before continuing.',
+          );
+        this.doc = doc;
+        return saved;
+      });
       if (this.file !== file || this.closed) return;
-      const scrollTop = this.transcript?.scrollTop ?? 0;
-      const doc = await this.services.read(file);
-      if (this.file !== file || this.closed) return;
-      this.doc = doc;
-      this.snapshot = doc.snapshot;
       this.selection = undefined;
       this.render();
-      if (this.transcript) this.transcript.scrollTop = scrollTop;
+      this.contentEl.scrollTop = scrollTop;
       this.statusText(result.message);
     } catch (e) {
       this.statusText(e instanceof Error ? e.message : String(e), true);
@@ -514,21 +531,31 @@ export class WatchView extends ItemView {
       this.busy = false;
     }
   }
-  private savePatch(patch: { playback_seconds?: number; bookmark?: string }): Promise<void> {
+  private savePatch(
+    patch: { playback_seconds?: number; bookmark?: string },
+    adopt = false,
+  ): Promise<void> {
     const file = this.file,
-      generation = this.generation;
+      generation = this.generation,
+      inspectionVersion = this.inspectionVersion;
     if (!file || this.conflict) return Promise.resolve();
     return this.enqueue(async () => {
       const snapshot = this.snapshot;
       const next = await this.services.save(file, snapshot, patch);
       if (this.file !== file || generation !== this.generation) return;
       this.snapshot = next;
+      if (patch.bookmark !== undefined && this.pendingBookmark === patch.bookmark)
+        this.pendingBookmark = undefined;
       if (patch.playback_seconds !== undefined) {
-        this.seconds = bounded(patch.playback_seconds);
-        this.savedSeconds = this.seconds;
-        this.played = false;
-        this.inspecting = undefined;
-        this.renderInspectionControls();
+        this.savedSeconds = bounded(patch.playback_seconds);
+        if (this.seconds === this.savedSeconds) this.played = false;
+        if (adopt && inspectionVersion === this.inspectionVersion) {
+          this.inspectionVersion++;
+          this.seconds = this.savedSeconds;
+          this.played = false;
+          this.inspecting = undefined;
+          this.renderInspectionControls();
+        }
         this.statusText('Saved playback position.');
       }
     });
@@ -553,10 +580,16 @@ export class WatchView extends ItemView {
   private async flush(): Promise<void> {
     clearTimeout(this.progressTimer);
     this.progressTimer = undefined;
+    clearTimeout(this.bookmarkTimer);
+    this.bookmarkTimer = undefined;
+    const patch: { playback_seconds?: number; bookmark?: string } = {};
+    if (this.pendingBookmark !== undefined) patch.bookmark = this.pendingBookmark;
     if (this.inspecting === undefined && this.player && this.played && !this.conflict) {
       this.seconds = bounded(this.player.currentTime() ?? this.seconds);
-      await this.savePatch({ playback_seconds: this.seconds }).catch(() => {});
-    } else await this.chain;
+      patch.playback_seconds = this.seconds;
+    }
+    if (Object.keys(patch).length && !this.conflict) await this.savePatch(patch).catch(() => {});
+    else await this.chain;
   }
   private async back(): Promise<void> {
     await this.flush();
@@ -590,10 +623,21 @@ export class WatchView extends ItemView {
     const file = this.file;
     if (!file) return;
     const generation = this.generation;
-    this.conflict = false;
+    this.playerGeneration++;
+    this.player?.destroy();
+    this.player = undefined;
+    this.loaded = false;
+    this.played = false;
+    clearTimeout(this.progressTimer);
+    this.progressTimer = undefined;
+    this.playerBox?.empty();
+    this.renderPlayerControl();
     try {
+      await this.chain;
       const doc = await this.services.read(file);
       if (this.file !== file || generation !== this.generation || this.closed) return;
+      this.conflict = false;
+      this.pendingBookmark = undefined;
       this.doc = doc;
       this.snapshot = doc.snapshot;
       this.savedSeconds = this.seconds = bounded(doc.seconds ?? 0);
@@ -601,6 +645,7 @@ export class WatchView extends ItemView {
       this.selection = undefined;
       this.render();
     } catch (e) {
+      if (this.file !== file || generation !== this.generation || this.closed) return;
       this.conflict = true;
       this.statusText(e instanceof Error ? e.message : String(e), true);
     }
@@ -614,22 +659,23 @@ export class WatchView extends ItemView {
     if (!this.transcript || !this.file) return;
     clearTimeout(this.bookmarkTimer);
     const generation = this.generation;
+    const height =
+      this.contentEl.ownerDocument.defaultView?.innerHeight ?? this.contentEl.clientHeight;
+    const text = [...(this.transcript?.querySelectorAll<HTMLElement>('.arbor-watch-text') ?? [])]
+      .find((e) => {
+        const r = e.getBoundingClientRect();
+        const viewport = this.contentEl.getBoundingClientRect();
+        return r.bottom > viewport.top && r.top < Math.min(viewport.bottom, viewport.top + height);
+      })
+      ?.textContent?.replace(/\s+/gu, ' ')
+      .trim()
+      .slice(0, 256);
+    if (!text) return;
+    this.pendingBookmark = text;
     this.bookmarkTimer = setTimeout(() => {
       if (this.closed || generation !== this.generation) return;
-      const height =
-        this.contentEl.ownerDocument.defaultView?.innerHeight ?? this.contentEl.clientHeight;
-      const text = [...(this.transcript?.querySelectorAll<HTMLElement>('.arbor-watch-text') ?? [])]
-        .find((e) => {
-          const r = e.getBoundingClientRect();
-          const viewport = this.contentEl.getBoundingClientRect();
-          return (
-            r.bottom > viewport.top && r.top < Math.min(viewport.bottom, viewport.top + height)
-          );
-        })
-        ?.textContent?.replace(/\s+/gu, ' ')
-        .trim()
-        .slice(0, 256);
-      if (text) void this.savePatch({ bookmark: text }).catch(() => {});
+      if (this.pendingBookmark !== undefined)
+        void this.savePatch({ bookmark: this.pendingBookmark }).catch(() => {});
     }, 400);
   }
   private restoreBookmark(bookmark: string): void {
@@ -637,6 +683,9 @@ export class WatchView extends ItemView {
     const matches = [
       ...(this.transcript?.querySelectorAll<HTMLElement>('.arbor-watch-text') ?? []),
     ].filter((e) => (e.textContent ?? '').replace(/\s+/gu, ' ').includes(normalized));
-    if (matches.length === 1) matches[0]!.scrollIntoView({ block: 'nearest' });
+    if (matches.length === 1) {
+      this.manualScroll = false;
+      matches[0]!.scrollIntoView({ block: 'nearest' });
+    }
   }
 }

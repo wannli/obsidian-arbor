@@ -117,6 +117,10 @@ test('Watch URL destinations are separate while ordinary YouTube mentions remain
       values: { title: 'Mention', reading: 'inbox', source: 'YouTube discussion' },
     },
     { path: 'no-state.md', values: { url: 'https://youtube.com/watch?v=dQw4w9WgXcQ' } },
+    {
+      path: 'channel.md',
+      values: { url: 'https://www.youtube.com/@creator', title: 'Creator channel' },
+    },
   ];
   assert.deepEqual(
     (await f.queues.entries()).map((entry) => entry.path),
@@ -125,14 +129,14 @@ test('Watch URL destinations are separate while ordinary YouTube mentions remain
   assert.deepEqual(
     (await f.queues.watchEntries()).map((entry) => [entry.path, entry.state]),
     [
+      ['channel.md', undefined],
       ['no-state.md', undefined],
       ['video.md', 'done'],
     ],
   );
-  assert.equal(
-    (await f.queues.watchEntries())[1].url,
-    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-  );
+  const watchEntries = await f.queues.watchEntries();
+  assert.equal(watchEntries[1].url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(watchEntries[0].url, 'https://www.youtube.com/@creator');
 });
 
 test('unknown or absent state stays unqueued until explicitly changed', async () => {

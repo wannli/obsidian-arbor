@@ -21,12 +21,13 @@ function setup() {
   const app = { vault: { getAbstractFileByPath: (path) => files.get(path) ?? null } };
   const leaf = { app, contentEl };
   const calls = [];
+  const snapshots = new Map();
   let callbacks;
   const services = {
     async read(f) {
       calls.push(['read', f.path]);
       return {
-        snapshot: `source-${f.path}`,
+        snapshot: snapshots.get(f.path) ?? `source-${f.path}`,
         title: 'A video',
         destination: {
           kind: 'video',
@@ -40,10 +41,12 @@ function setup() {
     },
     async save(f, snapshot, patch) {
       calls.push(['save', f.path, snapshot, patch]);
+      snapshots.set(f.path, 'saved');
       return 'saved';
     },
     async clip(f, snapshot, parts, seconds) {
       calls.push(['clip', f.path, snapshot, parts, seconds]);
+      snapshots.set(f.path, 'clipped');
       return { snapshot: 'clipped', message: 'Clipped.' };
     },
     async back() {
@@ -375,6 +378,170 @@ test('save conflict exposes Reload source and successful reload clears it', asyn
   await tick();
   assert.equal(f.contentEl.querySelector('[role="alert"]'), null);
   assert.equal(f.calls.filter((c) => c[0] === 'read').length, 2);
+  await f.view.onClose();
+});
+test('pending and in-flight autosaves cannot end timestamp inspection', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup();
+  const button = (label) =>
+    [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === label);
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  button('Load video').click();
+  await tick();
+  f.callbacks.time(120);
+  f.contentEl.querySelector('.arbor-watch-seek').click();
+  t.mock.timers.tick(5001);
+  await tick();
+  assert.equal(
+    f.calls.some((c) => c[0] === 'save'),
+    false,
+  );
+  button('Return to saved position').click();
+  let release;
+  const save = f.services.save;
+  f.services.save = async (...args) => {
+    await new Promise((resolve) => (release = resolve));
+    return save(...args);
+  };
+  f.callbacks.time(125);
+  t.mock.timers.tick(5001);
+  await tick();
+  f.contentEl.querySelector('.arbor-watch-seek').click();
+  release();
+  await tick();
+  await tick();
+  assert.ok(button('Continue from here'));
+  f.callbacks.time(6);
+  f.callbacks.state('paused');
+  await tick();
+  assert.equal(f.calls.filter((c) => c[0] === 'save').length, 1);
+  f.services.save = save;
+  button('Continue from here').click();
+  await tick();
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'save').at(-1)[3], { playback_seconds: 6 });
+  await f.view.onClose();
+});
+test('Reload source destroys the previous video and ignores its late callbacks', async () => {
+  const f = setup();
+  const button = (label) =>
+    [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === label);
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  button('Load video').click();
+  await tick();
+  const old = f.callbacks;
+  f.services.save = async () => {
+    throw new Error('Source changed');
+  };
+  f.contentEl.querySelector('.arbor-watch-seek').click();
+  button('Continue from here').click();
+  await tick();
+  await tick();
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    snapshot: 'new video',
+    destination: {
+      kind: 'video',
+      videoId: 'M7lc1UVf-VE',
+      url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+      seconds: 0,
+    },
+  });
+  button('Reload source').click();
+  await tick();
+  await tick();
+  assert.ok(f.calls.some((c) => c[0] === 'destroy'));
+  assert.ok(button('Load video'));
+  let writes = 0;
+  f.services.save = async () => {
+    writes++;
+    return 'new';
+  };
+  old.time(900);
+  old.state('paused');
+  await tick();
+  assert.equal(writes, 0);
+  button('Load video').click();
+  await tick();
+  assert.equal(f.calls.filter((c) => c[0] === 'player').at(-1)[1], 'M7lc1UVf-VE');
+  await f.view.onClose();
+});
+test('queued bookmark writes use the confirmed clipping snapshot', async () => {
+  const f = setup();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  const node = f.contentEl.querySelector('.arbor-watch-text').firstChild;
+  const range = f.document.createRange();
+  range.setStart(node, 0);
+  range.setEnd(node, 10);
+  f.document.getSelection().addRange(range);
+  f.contentEl
+    .querySelector('.arbor-watch-transcript')
+    .dispatchEvent(new f.document.defaultView.Event('mouseup'));
+  let release;
+  const clip = f.services.clip;
+  f.services.clip = async (...args) => {
+    await new Promise((resolve) => (release = resolve));
+    return clip(...args);
+  };
+  [...f.contentEl.querySelectorAll('button')]
+    .find((b) => b.textContent === 'Keep clipping')
+    .click();
+  await tick();
+  f.contentEl.querySelector('.arbor-watch-text').getBoundingClientRect = () => ({
+    top: 10,
+    bottom: 20,
+  });
+  f.contentEl.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
+  f.contentEl.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.contentEl.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  const closing = f.view.onClose();
+  release();
+  await closing;
+  assert.equal(f.calls.find((c) => c[0] === 'save')[2], 'clipped');
+});
+test('closing immediately after a keyboard scroll flushes the pending transcript bookmark', async () => {
+  const f = setup();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  f.contentEl.querySelector('.arbor-watch-text').getBoundingClientRect = () => ({
+    top: 10,
+    bottom: 20,
+  });
+  f.contentEl.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
+  f.contentEl.dispatchEvent(
+    new f.document.defaultView.KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }),
+  );
+  f.contentEl.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  await f.view.onClose();
+  assert.deepEqual(
+    f.calls.filter((c) => c[0] === 'save').map((c) => c[3]),
+    [{ bookmark: 'Transcript words here.' }],
+  );
+});
+test('following playback never captures a transcript bookmark after earlier pointer interaction', async () => {
+  const f = setup();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  f.contentEl.querySelector('.arbor-watch-text').getBoundingClientRect = () => ({
+    top: 10,
+    bottom: 20,
+  });
+  f.contentEl.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
+  f.contentEl.dispatchEvent(new f.document.defaultView.Event('pointerdown'));
+  f.contentEl.querySelector('.arbor-watch-paragraph').scrollIntoView = () =>
+    f.contentEl.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Follow: off').click();
+  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Load video').click();
+  await tick();
+  f.callbacks.state('playing');
+  await new Promise((resolve) => setTimeout(resolve, 430));
+  assert.equal(
+    f.calls.some((c) => c[0] === 'save' && 'bookmark' in c[3]),
+    false,
+  );
   await f.view.onClose();
 });
 test('Open Markdown and Back flush before navigation; close destroys player', async () => {

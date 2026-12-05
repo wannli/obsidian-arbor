@@ -85,7 +85,7 @@ export class ReadingQueues<File> {
     return notes
       .flatMap(({ path, values }) => {
         const destination = youtubeFromProperties(values);
-        if (!destination || destination.kind === 'other') return [];
+        if (!destination) return [];
         return [
           {
             path,

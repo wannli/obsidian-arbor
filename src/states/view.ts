@@ -42,6 +42,7 @@ export class QueueView extends ItemView {
   private followedArticle?: string;
   private watchPath?: string;
   private watchScroll = 0;
+  private pendingWatchScroll?: number;
   private watchAnchor?: { path: string; offset: number };
   private watchTitles = new Map<string, string>();
   private revealPending = false;
@@ -121,7 +122,10 @@ export class QueueView extends ItemView {
   ): Promise<void> {
     if (isReadingState(state.queue) || state.queue === 'watch') this.queue = state.queue;
     if (typeof state.watchPath === 'string') this.watchPath = state.watchPath;
-    if (typeof state.watchScroll === 'number') this.watchScroll = state.watchScroll;
+    if (typeof state.watchScroll === 'number') {
+      this.watchScroll = state.watchScroll;
+      if (this.queue === 'watch') this.pendingWatchScroll = state.watchScroll;
+    }
     await super.setState(state, result);
     if (!this.closed) this.draw();
   }
@@ -419,8 +423,15 @@ export class QueueView extends ItemView {
         }).classList.add('arbor-queue-overflow');
       }
       if (watching) {
-        this.restoreWatchAnchor(anchor, scrollTop);
-        this.watchScroll = this.contentEl.scrollTop;
+        if (this.pendingWatchScroll !== undefined) {
+          this.contentEl.scrollTop = this.pendingWatchScroll;
+          this.watchScroll = this.pendingWatchScroll;
+          this.pendingWatchScroll = undefined;
+          this.captureWatchAnchor();
+        } else {
+          this.restoreWatchAnchor(anchor, scrollTop);
+          this.watchScroll = this.contentEl.scrollTop;
+        }
         this.enrichWatchTitles(watchEntries.slice(0, 20), generation);
       } else this.contentEl.scrollTop = scrollTop;
       if (focused) this.select(this.cursor);
