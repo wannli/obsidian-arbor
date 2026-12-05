@@ -70,8 +70,12 @@ function fixture(
       },
     },
     workspace: { iterateAllLeaves() {} },
+    metadataCache: {
+      getFirstLinkpathDest: (path) => files.get(path) ?? files.get(`${path}.md`) ?? null,
+    },
     vault: {
       getAbstractFileByPath: (path) => files.get(path) ?? null,
+      getMarkdownFiles: () => [...files.values()].filter((file) => file instanceof TFile),
       async create(path, content) {
         if (files.has(path)) throw new Error('occupied');
         const file = new TFile(path, content);
@@ -81,6 +85,9 @@ function fixture(
       },
       async read(file) {
         return file.content;
+      },
+      async trash(file) {
+        files.delete(file.path);
       },
       async process(file, update) {
         file.content = update(file.content);
@@ -98,11 +105,23 @@ function fixture(
       return { status: 200, text: xml };
     },
     controller.signal,
-    undefined,
+    { isBusy: () => false, moveToDone: async () => true },
     extractImported,
     safety,
   );
-  return { app, host, files, api, plugin, calls, controller, network: () => network };
+  return {
+    app,
+    host,
+    files,
+    api,
+    plugin,
+    calls,
+    controller,
+    network: () => network,
+    setXml: (value) => {
+      xml = value;
+    },
+  };
 }
 
 test("refresh extracts only this run's successfully saved new imports, never existing pending notes", async () => {
@@ -122,14 +141,14 @@ test("refresh extracts only this run's successfully saved new imports, never exi
   const before = existing.content;
   const report = await f.host.refresh();
   assert.equal(report.imported, 1);
-  assert.equal(report.extracted, 1);
+  assert.equal((await report.extraction).extracted, 1);
   assert.equal(extracted.length, 1);
   assert.equal(existing.content, before);
   await f.host.refresh();
   assert.equal(extracted.length, 1);
 });
 
-test('new-import extraction uses at most two workers, waits for them, and keeps refresh serialized', async () => {
+test('imports finish before full text; overlapping refreshes share a bounded extraction batch', async () => {
   const xml =
     '<rss><channel>' +
     Array.from(
@@ -151,22 +170,81 @@ test('new-import extraction uses at most two workers, waits for them, and keeps 
     return { outcome: 'complete' };
   }, xml);
   await f.host.add('https://example.org/feed');
-  let finished = false;
-  const refresh = f.host.refresh().then((report) => {
-    finished = true;
-    return report;
+  let report;
+  const refresh = f.host.refresh().then((value) => {
+    report = value;
   });
   while (count < 2) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(finished, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(report, 'refresh must finish while publisher requests are still pending');
+  await refresh;
+  assert.equal(report.imported, 5);
   assert.equal(active, 2);
-  await assert.rejects(f.host.refresh(), /already running/);
+  // Another subscription can import while the first batch is extracting.
+  await f.host.add('https://other.org/feed');
+  f.setXml(
+    '<rss><channel><item><title>Next</title><link>https://other.org/next</link></item></channel></rss>',
+  );
+  const second = await f.host.refresh();
+  assert.equal(second.imported, 1);
+  assert.equal(active, 2);
+  let finished = false;
+  const extraction = Promise.all([report.extraction, second.extraction]).then((value) => {
+    finished = true;
+    return value;
+  });
   while (!finished) {
     releases.splice(0).forEach((resolve) => resolve());
     await new Promise((resolve) => setImmediate(resolve));
   }
-  const report = await refresh;
   assert.equal(maximum, 2);
-  assert.equal(report.extracted, 5);
+  assert.equal((await extraction)[0].extracted, 5);
+  assert.equal((await extraction)[1].extracted, 1);
+});
+
+test('deleting active and queued imports remains available and extraction cannot recreate them', async (t) => {
+  let extractor;
+  const releases = [];
+  const f = fixture(
+    (file, initial) => extractor.run(file, initial),
+    '<rss><channel>' +
+      [0, 1, 2]
+        .map((n) => `<item><title>Article ${n}</title><link>https://example.org/${n}</link></item>`)
+        .join('') +
+      '</channel></rss>',
+  );
+  t.after(() => f.controller.abort());
+  extractor = new PendingArticleExtractor({
+    app: f.app,
+    getFileclass: () => f.plugin,
+    articleClass: () => 'article',
+    signal: f.controller.signal,
+    online: () => true,
+    get: () => new Promise((resolve) => releases.push(resolve)),
+  });
+  await f.host.add('https://example.org/feed');
+  const report = await f.host.refresh();
+  while (releases.length < 2) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal((await f.host.delete('Article 0.md')).outcome, 'deleted');
+  assert.equal((await f.host.delete('Article 2.md')).outcome, 'deleted');
+  for (const release of releases)
+    release({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      text:
+        '<article><p>' +
+        'Useful publisher prose about reading safely. '.repeat(12) +
+        '</p></article>',
+    });
+  const extraction = await report.extraction;
+  assert.equal(extraction.extracted, 1);
+  assert.ok(extraction.skipped.some((message) => message.includes('Article 2.md')));
+  assert.equal(releases.length, 2, 'the removed queued article must never be requested');
+  assert.equal(f.files.has('Article 0.md'), false);
+  assert.equal(f.files.has('Article 2.md'), false);
+  const again = await f.host.refresh();
+  assert.equal(again.imported, 0);
+  assert.equal(again.suppressed, 2);
 });
 
 test('deferred and failed extraction are distinct reported outcomes and never trigger retries', async () => {
@@ -179,30 +257,62 @@ test('deferred and failed extraction are distinct reported outcomes and never tr
   await f.host.add('https://example.org/feed');
   const report = await f.host.refresh();
   assert.equal(report.imported, 2);
-  assert.equal(report.extracted, 0);
-  assert.equal(report.deferred, 1);
-  assert.equal(report.failures.length, 1);
-  assert.match(report.failures[0], /Restricted page/);
+  const extraction = await report.extraction;
+  assert.equal(extraction.extracted, 0);
+  assert.equal(extraction.deferred, 1);
+  assert.equal(extraction.failures.length, 1);
+  assert.match(extraction.failures[0], /Restricted page/);
+  assert.deepEqual(report.failures, []);
   await f.host.refresh();
   assert.equal(attempts, 2);
 });
 
-test('uncertain import content saves never enter the automatic extraction batch', async () => {
+test('uncertain creates never enter the automatic extraction batch', async () => {
   let attempts = 0;
   const f = fixture(async () => {
     attempts++;
     return { outcome: 'complete' };
   });
   await f.host.add('https://example.org/feed');
-  const process = f.app.vault.process;
-  f.app.vault.process = async (...args) => {
-    await process(...args);
+  const create = f.app.vault.create;
+  f.app.vault.create = async (...args) => {
+    await create(...args);
     throw Error('Saved then rejected');
   };
   const report = await f.host.refresh();
   assert.equal(report.imported, 0);
   assert.equal(attempts, 0);
   assert.ok(report.failures.length);
+});
+
+test('interruption after create leaves readable pending text; a fresh host does not duplicate it', async () => {
+  const f = fixture();
+  await f.host.add('https://example.org/feed');
+  const create = f.app.vault.create;
+  f.app.vault.create = async (...args) => {
+    const file = await create(...args);
+    f.controller.abort();
+    return file;
+  };
+  await f.host.refresh();
+  const saved = f.files.get('First.md');
+  assert.match(saved.content, /Hello world/);
+  assert.match(saved.content, /extraction: pending/);
+  f.app.vault.create = create;
+  const restarted = new FeedHost(
+    f.app,
+    () => f.plugin,
+    () => 'article',
+    async () => ({ status: 200, text: rss }),
+    new AbortController().signal,
+    undefined,
+    undefined,
+    { prepare: async () => () => {} },
+  );
+  const report = await restarted.refresh();
+  assert.equal(report.imported, 1);
+  assert.equal(report.existing, 2);
+  assert.equal(f.files.get('First.md'), saved);
 });
 
 test('unload prevents queued new-import extraction from starting', async () => {
@@ -213,7 +323,8 @@ test('unload prevents queued new-import extraction from starting', async () => {
     return { outcome: 'deferred' };
   });
   await f.host.add('https://example.org/feed');
-  await f.host.refresh();
+  const report = await f.host.refresh();
+  assert.equal((await report.extraction).deferred, 2);
   assert.equal(attempts, 1);
 });
 
@@ -254,7 +365,9 @@ test('feed refresh through the actual shared extractor saves Defuddle bodies and
   });
   await f.host.add('https://example.org/feed');
   const report = await f.host.refresh();
-  assert.equal(report.extracted, 2);
+  const extraction = await report.extraction;
+  assert.equal(extraction.extracted, 2);
+  assert.deepEqual(extraction.failures, []);
   assert.deepEqual(report.failures, []);
   const articles = [...f.files.values()].filter(
     (file) => file instanceof TFile && parse(file.content.split('---\n')[1])?.kind === 'article',
@@ -290,8 +403,10 @@ test('a challenge response in the full import pipeline leaves literal feed text 
   await f.host.add('https://example.org/feed');
   const report = await f.host.refresh();
   assert.equal(report.imported, 2);
-  assert.equal(report.extracted, 0);
-  assert.equal(report.failures.length, 2);
+  const extraction = await report.extraction;
+  assert.equal(extraction.extracted, 0);
+  assert.equal(extraction.failures.length, 2);
+  assert.deepEqual(report.failures, []);
   const articles = [...f.files.values()].filter(
     (file) => file instanceof TFile && parse(file.content.split('---\n')[1])?.kind === 'article',
   );
@@ -318,6 +433,24 @@ test('an unready import guard blocks refresh before any feed request or article 
   assert.equal(f.calls.length, before);
 });
 
+test('a shared import blockage stops the run once instead of retrying every entry and feed', async () => {
+  let preparations = 0;
+  const f = fixture(undefined, rss, {
+    async prepare() {
+      if (++preparations > 2) throw new Error('Sync is busy');
+      return () => {};
+    },
+  });
+  await f.host.add('https://example.org/feed');
+  await f.host.add('https://other.org/feed');
+  const report = await f.host.refresh();
+  assert.equal(report.imported, 1);
+  assert.equal(report.interrupted, 'Sync is busy');
+  assert.deepEqual(report.failures, []);
+  assert.equal(preparations, 3);
+  assert.equal(f.network(), 1);
+});
+
 test('the negative-lookup permit is checked at the final article create boundary', async () => {
   let checks = 0;
   const f = fixture(undefined, rss, {
@@ -332,9 +465,10 @@ test('the negative-lookup permit is checked at the final article create boundary
   const before = f.calls.length;
   const report = await f.host.refresh();
   assert.equal(report.imported, 0);
-  assert.equal(checks, 2);
+  assert.equal(checks, 1);
   assert.equal(f.calls.length, before);
-  assert.ok(report.failures.every((f) => f.includes('revoked')));
+  assert.match(report.interrupted, /revoked/);
+  assert.deepEqual(report.failures, []);
 });
 
 test('moved articles are matched by URL across folders; a stale indexed path is uncertain, not absent', async () => {
@@ -486,13 +620,14 @@ test('duplicate subscriptions block refresh instead of importing from arbitrary 
   ]);
 });
 
-test('failed content save keeps created note and reports uncertainty, without duplicate in the same refresh', async () => {
+test('unconfirmed create keeps the readable note without duplicating it in the same refresh', async () => {
   const f = fixture();
   await f.host.add('https://example.org/feed');
-  const original = f.app.vault.process;
-  f.app.vault.process = async (file, update) => {
-    if (file.content.includes('url: https://example.org/one')) throw new Error('disk unavailable');
-    return original(file, update);
+  const original = f.app.vault.create;
+  f.app.vault.create = async (path, content) => {
+    const file = await original(path, content);
+    if (content.includes('url: https://example.org/one')) throw new Error('disk unavailable');
+    return file;
   };
   const report = await f.host.refresh();
   assert.equal(report.imported, 1);

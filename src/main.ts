@@ -120,7 +120,7 @@ export default class ArborPlugin extends Plugin {
       }
     },
   );
-  private readonly feedCommands = new FeedCommands(this.app, this.feeds);
+  private readonly feedCommands = new FeedCommands(this.app, this.feeds, this.lifetime.signal);
   private readonly schemaCommands = new SchemaCommands(
     this.app,
     () => this.getFileclass(),

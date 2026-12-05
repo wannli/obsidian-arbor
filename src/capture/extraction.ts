@@ -219,7 +219,7 @@ function toSafeMarkdown(extracted: DocumentFragment, url: string): string {
     markdown.includes('[[') ||
     markdown.includes('==') ||
     /(?:^|\n)[ \t]*\^[a-z\d-]+[ \t]*(?:\n|$)/i.test(markdown) ||
-    /```\s*[^\s`~]/.test(markdown) ||
+    /```[ \t]*[^\s`~]/.test(markdown) ||
     /<\/?[a-z][^>]*>/i.test(markdown)
   )
     throw new Error('Cannot safely extract publisher content as Markdown.');

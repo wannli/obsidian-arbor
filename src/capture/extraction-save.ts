@@ -248,35 +248,18 @@ export async function extractIntoNewArticle(
     return { outcome: 'failed', reason: errorMessage(error) };
   }
 
+  // One guarded write saves content and status together. App closure cannot land
+  // between a body save and a separate completion write.
   const savedBody = contract.body + extracted.markdown.trim() + '\n';
-  try {
-    if (!(await created.store.replaceIfUnchanged(created.initial, savedBody)))
-      return {
-        outcome: 'conflict',
-        reason: 'The article changed during extraction; nothing was replaced.',
-      };
-    if ((await created.store.read()) !== savedBody)
-      return {
-        outcome: 'uncertain',
-        reason: 'The article body could not be verified after saving; status remains pending.',
-      };
-  } catch (error) {
-    return {
-      outcome: 'uncertain',
-      reason: `Article body write is uncertain; status was not advanced: ${errorMessage(error)}`,
-    };
-  }
-
-  // Only advance after confirmed body persistence, and only if the saved body is still unchanged.
   const completed = contract.status('complete', splitFrontmatter(savedBody).body);
   const complete = created.updateImportedTitle
     ? importedTitle(completed, extracted.title, created.url)
     : completed;
   try {
-    if (!(await created.store.replaceIfUnchanged(savedBody, complete)))
+    if (!(await created.store.replaceIfUnchanged(created.initial, complete)))
       return {
         outcome: 'conflict',
-        reason: 'The saved article changed; completion status was not written.',
+        reason: 'The article changed during extraction; nothing was replaced.',
       };
     if ((await created.store.read()) !== complete)
       return {
@@ -286,7 +269,7 @@ export async function extractIntoNewArticle(
   } catch (error) {
     return {
       outcome: 'uncertain',
-      reason: `Completion status write is uncertain: ${errorMessage(error)}`,
+      reason: `Article save is uncertain; inspect the note before retrying: ${errorMessage(error)}`,
     };
   }
   return { outcome: 'complete', title: extracted.title };

@@ -11,6 +11,7 @@ export interface ImportSafety {
 /** Conservative local guard, not a cross-device reservation or automatic deduplicator. */
 export class FeedImportSafety implements ImportSafety {
   private revision = 0;
+  private settledRevision?: number;
   private registered = false;
   private readonly dirty = new Set<TFile>();
   constructor(
@@ -78,17 +79,27 @@ export class FeedImportSafety implements ImportSafety {
           revision = this.revision;
           stableSince = Date.now();
         }
-        if (Date.now() - stableSince >= this.timing.settle) {
+        if (
+          this.settledRevision === this.revision ||
+          Date.now() - stableSince >= this.timing.settle
+        ) {
           const permittedRevision = this.revision;
+          this.settledRevision = permittedRevision;
           return () => {
-            this.check();
-            if (this.revision !== permittedRevision)
-              throw new Error(
-                'Feed import deferred: vault or article index changed during duplicate lookup. Refresh again after Sync settles.',
-              );
+            try {
+              this.check();
+              if (this.revision !== permittedRevision)
+                throw new Error(
+                  'Feed import deferred: vault or article index changed during duplicate lookup. Refresh again after Sync settles.',
+                );
+            } catch (error) {
+              this.settledRevision = undefined;
+              throw error;
+            }
           };
         }
       } catch (error) {
+        this.settledRevision = undefined;
         if (this.signal.aborted || Date.now() >= deadline) throw error;
         stableSince = Date.now();
         revision = this.revision;

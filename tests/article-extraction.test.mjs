@@ -40,6 +40,21 @@ test('extracts a real article with Defuddle and absolute safe links', async () =
   assert.equal(result.title, 'A useful article');
 });
 
+test('ordinary code blocks survive extraction without becoming active plugin blocks', async () => {
+  const result = await extractArticle(url, async () =>
+    response(
+      article.replace(
+        '</article>',
+        '<pre><code class="language-javascript">const count = 3;\nconsole.log(count);</code></pre></article>',
+      ),
+    ),
+  );
+  assert.match(result.markdown, /const count = 3;/);
+  assert.match(result.markdown, /console.log\(count\);/);
+  assert.match(result.markdown, /```\n/);
+  assert.doesNotMatch(result.markdown, /```[ \t]*[a-z]/i);
+});
+
 test('rejects bad input, status, content type, title-only and restricted pages', async () => {
   const get = async () => response(article);
   for (const invalid of [

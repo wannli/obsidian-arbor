@@ -86,6 +86,18 @@ test('new-import extraction persists the page title and preserves other YAML byt
   assert.doesNotMatch(f.file.content, /Original feed summary/);
 });
 
+test('opening can finish extraction before the import batch reaches the article without a false conflict', async () => {
+  const f = fixture();
+  const snapshot = f.file.content;
+  assert.equal((await f.extractor.run(f.file)).outcome, 'complete');
+  const saved = f.file.content;
+  const writes = f.state.writes;
+  assert.equal((await f.extractor.run(f.file, snapshot)).outcome, 'skipped');
+  assert.equal(f.state.requests, 1);
+  assert.equal(f.state.writes, writes);
+  assert.equal(f.file.content, saved);
+});
+
 test('an imported snapshot changed before processing causes no request or write', async () => {
   const f = fixture();
   const snapshot = f.file.content;
@@ -320,14 +332,51 @@ test('editor changes inside the atomic callback are protected', async () => {
   assert.match(editor.value, /Typed during extraction/);
 });
 
-test('temporary Fileclass index invalidation after the body write is rechecked before completion', async () => {
+test('temporary Fileclass index invalidation is rechecked before the combined body/status save', async () => {
   const f = fixture();
-  let missing = 2;
-  f.token.api.explain = async () =>
-    f.state.writes === 1 && missing-- > 0 ? null : { fileClasses: ['article'] };
+  let missing = 0;
+  f.state.get = async () => {
+    missing = 2;
+    return html;
+  };
+  f.token.api.explain = async () => (missing-- > 0 ? null : { fileClasses: ['article'] });
   assert.equal((await f.extractor.run(f.file)).outcome, 'complete');
   assert.equal(f.state.requests, 1);
   assert.match(f.file.content, /extraction: complete/);
+});
+
+test('a fresh extractor resumes pending text but does not re-fetch a result persisted before shutdown', async () => {
+  for (const afterSave of [false, true]) {
+    const f = fixture();
+    const app = f.dependencies.app;
+    const process = app.vault.process;
+    if (afterSave) {
+      app.vault.process = async (...args) => {
+        await process(...args);
+        f.controller.abort();
+      };
+    } else {
+      f.state.get = async () => {
+        f.controller.abort();
+        return html;
+      };
+    }
+    assert.notEqual((await f.extractor.run(f.file)).outcome, 'complete');
+    if (afterSave) {
+      assert.match(f.file.content, /extraction: complete/);
+      assert.match(f.file.content, /useful passage/);
+    } else assert.equal(f.file.content, initial);
+    app.vault.process = process;
+    f.state.get = async () => html;
+    const reopened = new PendingArticleExtractor({
+      ...f.dependencies,
+      signal: new AbortController().signal,
+    });
+    assert.equal((await reopened.run(f.file)).outcome, afterSave ? 'skipped' : 'complete');
+    assert.equal(f.state.requests, afterSave ? 1 : 2);
+    assert.match(f.file.content, /extraction: complete/);
+    assert.match(f.file.content, /useful passage/);
+  }
 });
 
 test('HTTP failures become failed only on the unchanged pending note', async () => {

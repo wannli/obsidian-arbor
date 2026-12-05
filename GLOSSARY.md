@@ -24,6 +24,14 @@ A quotation of visible article text that identifies a place to resume reading. I
 **Dog-ear**:
 A return pointer to an article. It identifies which article to return to; its bookmark identifies the place within it.
 
+## Feeds
+
+**Feed refresh**:
+Checking subscriptions for new articles and bringing them into Stream. Completion does not mean every article's full text is available.
+
+**Full-text extraction**:
+Obtaining readable article content from its source page, distinct from the text supplied by a feed.
+
 ## Marking
 
 **Mark**:

@@ -93,17 +93,17 @@ export class PendingArticleExtractor {
     check();
     const store = guardedNoteStore(app, file, { editorPolicy: 'matching', check });
     const initial = await store.read();
-    if (importedInitial !== undefined && initial !== importedInitial)
-      return {
-        outcome: 'conflict',
-        reason: 'The newly imported article changed; automatic extraction was skipped.',
-      };
     const frontmatter = splitFrontmatter(initial);
     if (!frontmatter.exists)
       return { outcome: 'skipped', reason: 'This note is not a pending article.' };
     const data = frontmatterProperties(initial);
     if (!refresh && data?.extraction !== 'pending')
       return { outcome: 'skipped', reason: 'Only pending articles can be extracted.' };
+    if (importedInitial !== undefined && initial !== importedInitial)
+      return {
+        outcome: 'conflict',
+        reason: 'The newly imported article changed; automatic extraction was skipped.',
+      };
     // Skip unrelated notes; the shared contract strictly validates eligible placeholders.
     if (data[configuration.bindingProperty] !== role || typeof data.url !== 'string')
       return {

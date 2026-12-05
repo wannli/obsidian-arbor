@@ -38,20 +38,19 @@ function fixture(content = initial) {
   };
 }
 
-test('writes only the new empty article body, verifies it, then marks complete', async () => {
+test('saves body and completion together so interruption cannot leave a half-finished article', async () => {
   const { state, created } = fixture();
   const result = await extractIntoNewArticle(created, getter);
   assert.deepEqual(result, { outcome: 'complete', title: 'A useful article' });
-  assert.equal(state.writes.length, 2);
+  assert.equal(state.writes.length, 1);
   assert.equal(state.writes[0].expected, initial);
-  assert.match(state.writes[0].replacement, /extraction: pending/);
+  assert.match(state.writes[0].replacement, /extraction: complete/);
   assert.match(state.writes[0].replacement, /International law helps people/);
-  assert.equal(state.writes[1].expected, state.writes[0].replacement);
-  assert.equal(state.writes[1].replacement, state.content);
+  assert.equal(state.writes[0].replacement, state.content);
   assert.match(state.content, /extraction: complete/);
   assert.match(state.content, /reading: inbox\n/);
   assert.match(state.content, /custom: keep-me\n/);
-  assert.ok(state.reads >= 3);
+  assert.ok(state.reads >= 2);
 });
 
 test('never adopts existing writing, different Fileclass binding, source, or status', async () => {
@@ -111,31 +110,27 @@ test('an extraction failure writes failed only to an unchanged empty placeholder
   assert.equal(state.writes.length, 1);
 });
 
-test('does not mark complete when body verification fails', async () => {
+test('does not report success or retry when saved-result verification fails', async () => {
   const { state, created } = fixture();
   state.onRead = (s) => (s.reads === 2 ? initial : s.content);
   const result = await extractIntoNewArticle(created, getter);
   assert.equal(result.outcome, 'uncertain');
-  assert.match(state.content, /extraction: pending/);
+  assert.match(state.content, /extraction: complete/);
   assert.match(state.content, /International law/);
   assert.equal(state.writes.length, 1);
 });
 
-test('does not overwrite edits made after body verification', async () => {
+test('does not overwrite edits made after the single save', async () => {
   const { state, created } = fixture();
-  state.onWrite = (s, expected, replacement) => {
-    if (s.writes.length === 2) {
-      s.content += '\nNew edit';
-      return false;
-    }
-    assert.equal(s.content, expected);
-    s.content = replacement;
-    return true;
+  state.onRead = (s) => {
+    if (s.reads === 2) s.content += '\nNew edit';
+    return s.content;
   };
   const result = await extractIntoNewArticle(created, getter);
-  assert.equal(result.outcome, 'conflict');
-  assert.match(state.content, /extraction: pending/);
+  assert.equal(result.outcome, 'uncertain');
+  assert.match(state.content, /extraction: complete/);
   assert.match(state.content, /New edit/);
+  assert.equal(state.writes.length, 1);
 });
 
 test('does not retry an ambiguous write that may have succeeded', async () => {
@@ -146,20 +141,18 @@ test('does not retry an ambiguous write that may have succeeded', async () => {
   };
   const result = await extractIntoNewArticle(created, getter);
   assert.equal(result.outcome, 'uncertain');
-  assert.match(state.content, /extraction: pending/);
+  assert.match(state.content, /extraction: complete/);
+  assert.match(state.content, /International law/);
   assert.equal(state.writes.length, 1);
 });
 
-test('a failed status write keeps the verified body and reports uncertainty', async () => {
+test('a save interrupted before persistence leaves the original pending note intact', async () => {
   const { state, created } = fixture();
-  state.onWrite = (s, expected, replacement) => {
-    if (s.writes.length === 2) throw new Error('status unavailable');
-    s.content = replacement;
-    return true;
+  state.onWrite = () => {
+    throw new Error('app closed before persistence');
   };
   const result = await extractIntoNewArticle(created, getter);
   assert.equal(result.outcome, 'uncertain');
-  assert.match(state.content, /extraction: pending/);
-  assert.match(state.content, /International law/);
-  assert.equal(state.writes.length, 2);
+  assert.equal(state.content, initial);
+  assert.equal(state.writes.length, 1);
 });

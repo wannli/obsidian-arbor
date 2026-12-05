@@ -45,6 +45,38 @@ function healthy() {
     },
   };
 }
+test('unchanged lookups reuse a settled window; index changes require a new one', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const f = fixture({ settle: 300, timeout: 3000, poll: 100 });
+  const advanceWindow = async () => {
+    for (let i = 0; i < 3; i++) {
+      t.mock.timers.tick(100);
+      await Promise.resolve();
+    }
+  };
+  const first = f.guard.prepare();
+  await advanceWindow();
+  (await first)();
+  let ready = false;
+  const second = f.guard.prepare().then((permit) => {
+    ready = true;
+    return permit;
+  });
+  await Promise.resolve();
+  assert.equal(ready, true, 'a stable vault must not pay another 300ms per URL');
+  (await second)();
+  f.emit('workspace', 'fileclass:indexed');
+  ready = false;
+  const third = f.guard.prepare().then((permit) => {
+    ready = true;
+    return permit;
+  });
+  await Promise.resolve();
+  assert.equal(ready, false);
+  await advanceWindow();
+  (await third)();
+});
+
 test('local-only vaults and a verified settled Sync provider permit imports', async () => {
   const f = fixture();
   (await f.guard.prepare())();
