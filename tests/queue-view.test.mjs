@@ -331,6 +331,34 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
   await f.view.onClose();
 });
 
+test('sidebar row padding and metadata open the article without hijacking links or actions', async () => {
+  const f = fixture();
+  await f.view.onOpen();
+  await settle();
+  const row = f.contentEl.querySelector('.arbor-queue-row');
+  const click = (target, options = {}) =>
+    target.dispatchEvent(
+      new f.document.defaultView.MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      }),
+    );
+  click(row);
+  click(row.querySelector('.arbor-queue-meta'), { metaKey: true });
+  click(row.querySelector('a'));
+  assert.deepEqual(
+    f.opened.map((args) => args.at(-1)),
+    [false, true, false],
+  );
+  assert.equal(f.opened.length, 3, 'Link clicks must not open the row twice');
+  click(row.querySelector('.arbor-queue-overflow svg'));
+  assert.equal(f.opened.length, 3, 'Action icons must not open the row');
+  const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.arbor-queue-row \{[^}]*cursor: pointer;/);
+  await f.view.onClose();
+});
+
 test('native move menu and unconfirmed write feedback never claim success or navigate', async () => {
   const f = fixture();
   f.queues.move = async () => ({ outcome: 'unconfirmed', message: 'Check the note.' });

@@ -218,6 +218,11 @@ export class QueueView extends ItemView {
       for (const [index, entry] of entries.entries()) {
         const row = this.rows.createDiv({ cls: 'arbor-queue-row' });
         row.dataset.articlePath = entry.path;
+        row.addEventListener('click', (event) => {
+          if ((event.target as Element).closest('a, button')) return;
+          this.cursor = index;
+          void this.openArticle(entry, event.ctrlKey || event.metaKey);
+        });
         if (filePath === entry.path) row.setAttribute('aria-current', 'true');
         const heading = row.createDiv({ cls: 'arbor-queue-row-heading' });
         const title = heading.createDiv({ cls: 'arbor-queue-title' });

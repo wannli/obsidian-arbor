@@ -22,6 +22,7 @@
 .arbor-queue-row {
   padding: 8px 4px;
   border-radius: var(--radius-s);
+  cursor: pointer;
 }
 .arbor-queue-row:hover,
 .arbor-queue-row:focus-within {
