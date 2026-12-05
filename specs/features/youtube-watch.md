@@ -1,6 +1,6 @@
 ---
 created: 2026-12-05
-status: approved-for-implementation
+status: implemented-desktop-validated
 ---
 
 # YouTube Watch workspace
@@ -19,6 +19,7 @@ This is an Arbor feature. No separate application, backend, transcription provid
 - Keep unsupported YouTube destinations and playlists visible with a truthful external handoff. Never pretend a playlist is one seekable video or expand it automatically.
 - Route eligible note opening to a dedicated Watch detail view. Preserve deliberate Open Markdown and dirty/focused source-editor choices.
 - Playback is embedded on explicit Load video; no autoplay. Provide a timestamped Open in YouTube fallback when embedding, connectivity, or video availability prevents playback.
+- Enrich hostname-generated YouTube titles through official oEmbed. Preserve human titles, filenames, body text, and unrelated properties.
 - Display existing saved transcript paragraphs as selectable text. Recognize common timestamps and provide explicit seeking. No transcript network request or source rewrite is required to view a video.
 - Follow video is optional. Manual reading disengages follow; an explicit action restores it. E-ink and offline use remain useful for saved text without loading video.
 - Back to list restores selected item and surrounding context. Background arrivals must not reset the selected item to the first row.
@@ -44,3 +45,19 @@ This is an Arbor feature. No separate application, backend, transcription provid
 3. Real progress/clipping services against vault/Fileclass boundary doubles, plus native synthetic-vault checks after feature integration into `dev`.
 
 The sandbox may only be generated from `dev` in the repository's main worktree. Feature work remains on `feat/youtube-watch` until integration is safe. No personal vault is a runtime test target.
+
+## Validation recorded on 2026-12-05
+
+The feature was integrated locally into main-worktree `dev`, then built and installed only in the owned synthetic vault. No push or release was performed.
+
+- `npm run check` passes formatting, strict types, all **549 automated tests**, and the browser build. Independent Standards and Spec rechecks report no outstanding actionable findings.
+- `npm run test:watch:host` passes automatic file-open routing, Watch placement, real DOM-range clipping, native origin and timestamp links, selected-row return, close/reopen, offline/missing-transcript feedback, and desktop/390px screenshots. Its report contains no captured app exceptions.
+- A native missing-field probe kept the transcript readable and source bytes unchanged. Saving explained the required Number field. Only the owned synthetic article schema was then explicitly extended, with a backup; production schema loading still preserves existing definitions.
+- The live desktop probe fetched the official title for `M7lc1UVf-VE`, preserving the filename and transcript. Explicit Load remained paused at 12 seconds for 12 seconds. An actual play click then produced persisted progress at 17 seconds.
+- Native testing caught and corrected a same-video refocus reset, unavailable brand icon, unbound browser timers, and an initial YouTube seek that unexpectedly started playback. Regression tests cover these distinctions.
+
+Reports and screenshots remain under `.sandbox/evidence/native-reading/watch-*` in the main worktree. The live probes and failed-run fixtures were identity/content-verified before cleanup.
+
+**Not verified:** physical iPhone/iPad/BOOX input, e-ink behavior, and real Sync transport. The 390px desktop viewport is not a phone test. Plugin-created iOS embeds can still fail with YouTube Error 153; omitting a fabricated API origin does not establish a fix. Saved transcripts/clippings and Open in YouTube remain the fallback. See [the source-backed mobile review](../../docs/research/261205-youtube-mobile-plugin-references.md).
+
+The additional legacy queue-footer host check lacked its required open prose article/backlinks context and was not a pass. Watch acceptance and automated prose regression tests passed independently.
