@@ -1,7 +1,7 @@
 {
   "name": "obsidian-arbor",
   "private": true,
-  "version": "0.5.4",
+  "version": "0.5.5",
   "type": "module",
   "description": "A file-first Obsidian reading and marking plugin",
   "engines": {
