@@ -87,7 +87,7 @@ export class WatchView extends ItemView {
     return this.doc?.title ?? 'Watch';
   }
   getIcon(): string {
-    return 'youtube';
+    return 'play';
   }
   getState(): Record<string, unknown> {
     return { file: this.file?.path ?? null };

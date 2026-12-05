@@ -16,6 +16,8 @@
 .arbor-watch-header h1 {
   flex: 1 1 100%;
   margin: 0.25rem 0;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
 }
 .arbor-watch button,
 .arbor-watch a {

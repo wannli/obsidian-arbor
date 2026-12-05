@@ -353,7 +353,7 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
   const tabs = [...f.contentEl.querySelectorAll('.arbor-queue-tabs button')];
   assert.deepEqual(
     tabs.map((tab) => tab.querySelector('svg').dataset.icon),
-    ['inbox', 'youtube', 'waves', 'bookmark', 'archive'],
+    ['inbox', 'play', 'waves', 'bookmark', 'archive'],
   );
   assert.deepEqual(
     tabs.map((tab) => tab.textContent),
