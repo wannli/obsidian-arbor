@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const root = fileURLToPath(new URL('../src/', import.meta.url));
-const features = new Set(['capture', 'feeds', 'reading', 'states', 'marking', 'schemas']);
+const features = new Set(['capture', 'feeds', 'reading', 'states', 'marking', 'schemas', 'watch']);
 
 async function sources(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -58,6 +58,10 @@ test('pure cores have no Obsidian runtime dependency', async () => {
     'platform/note/filenames.ts',
     'platform/urls.ts',
     'platform/async.ts',
+    'platform/youtube.ts',
+    'watch/transcript.ts',
+    'watch/metadata.ts',
+    'marking/transcript-selection.ts',
   ];
   for (const name of pure) {
     const source = await readFile(resolve(root, name), 'utf8');

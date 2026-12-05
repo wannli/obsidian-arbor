@@ -109,6 +109,22 @@ test('an imported snapshot changed before processing causes no request or write'
   assert.equal(f.state.writes, 0);
 });
 
+test('YouTube saves and explicit re-extraction never invoke prose extraction or mark the video failed', async () => {
+  for (const url of [
+    'https://m.youtube.com/watch?v=dQw4w9WgXc',
+    'https://youtu.be/dQw4w9WgXc',
+    'https://www.youtube.com/playlist?list=PL-example',
+  ]) {
+    const f = fixture();
+    f.file.content = initial.replace('https://example.org/article', url);
+    const saved = f.file.content;
+    assert.equal((await f.extractor.run(f.file)).outcome, 'skipped');
+    assert.equal((await f.extractor.refresh(f.file, async () => true)).outcome, 'skipped');
+    assert.equal(f.state.requests, 0);
+    assert.equal(f.file.content, saved);
+  }
+});
+
 test('ordinary pending extraction never replaces an existing title with the page title', async () => {
   const f = fixture();
   f.file.content = initial.replace('custom: keep', 'custom: keep\ntitle: User title');

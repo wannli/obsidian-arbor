@@ -18,6 +18,11 @@ export class ReadingRouter {
     private readonly signal: AbortSignal,
     private readonly reading: Pick<NativeReadingView, 'show' | 'remove' | 'dispose'>,
     private readonly positionView: Pick<ReadingPositionView, 'reconcile' | 'show'>,
+    private readonly watchRoute?: (
+      leaf: WorkspaceLeaf,
+      file: TFile,
+      current: () => boolean,
+    ) => Promise<boolean>,
   ) {}
 
   register(plugin: Plugin, opened: (file: TFile) => void): void {
@@ -84,6 +89,22 @@ export class ReadingRouter {
     this.pendingOpen = undefined;
   }
 
+  /** Explicit Watch escape; mark this leaf before native file-open events can reroute it. */
+  async openMarkdownFile(file: TFile, leaf: WorkspaceLeaf): Promise<void> {
+    if (this.signal.aborted) return;
+    this.seen.set(leaf, file);
+    try {
+      await leaf.setViewState({
+        type: 'markdown',
+        state: { file: file.path, mode: 'source' },
+        active: true,
+      });
+    } catch (error) {
+      this.seen.delete(leaf);
+      throw error;
+    }
+  }
+
   async openAsMarkdown(view: MarkdownView): Promise<void> {
     if (!view.file || this.seen.get(view.leaf) !== view.file) return;
     const state = view.leaf.getViewState();
@@ -143,6 +164,23 @@ export class ReadingRouter {
     if (!article) {
       retry();
       return;
+    }
+    const current = () =>
+      !this.signal.aborted &&
+      turn === this.readingTurn &&
+      this.app.workspace.activeLeaf === leaf &&
+      leaf.view === view &&
+      view.file === file;
+    // Only confirmed articles route; deliberate focused editing stays native. The callback
+    // rechecks its source snapshot before replacing this leaf with the Watch view.
+    if (!(view.getMode() === 'source' && view.editor.hasFocus()) && this.watchRoute) {
+      try {
+        if (await this.watchRoute(leaf, file, current)) return;
+      } catch {
+        // Keep native Markdown accessible when the host declines the handoff.
+        return;
+      }
+      if (!current()) return;
     }
     // Confirmed articles get controls even when the host keeps a focused editor open.
     this.reading.show(leaf, view, file);

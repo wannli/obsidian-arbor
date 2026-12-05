@@ -20,7 +20,19 @@ export function createReadingQueues(
         throw new Error(`Fileclass schema “${name}” is not available. Check Arbor settings.`);
       const notes = await current.read(() =>
         current.api.listNotes(name, {
-          columns: ['title', 'reading', 'published', 'feed', 'bookmark', 'extraction', 'error'],
+          columns: [
+            'title',
+            'reading',
+            'published',
+            'feed',
+            'bookmark',
+            'extraction',
+            'error',
+            'url',
+            'source',
+            'author',
+            'playback_seconds',
+          ],
         }),
       );
       if (articleClass().trim() !== name) throw new Error('Article class changed during lookup.');

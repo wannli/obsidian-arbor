@@ -5,9 +5,10 @@ import { QueueView, queueViewType } from './view.ts';
 import { queueLabels, readingStates } from './states.ts';
 import type { QueueNavigation } from './navigation.ts';
 import type { ReadingState } from './states.ts';
+import type { WatchPort } from './view.ts';
 import type { ReadingQueues } from './states.ts';
 
-export async function revealQueue(app: App, queue?: ReadingState): Promise<void> {
+export async function revealQueue(app: App, queue?: ReadingState | 'watch'): Promise<void> {
   const existing = app.workspace.getLeavesOfType(queueViewType)[0];
   const leaf =
     existing ??
@@ -22,15 +23,27 @@ export function registerStateCommands(
   plugin: Plugin,
   queues: ReadingQueues<TFile>,
   navigation: QueueNavigation,
+  watchPort?: WatchPort,
 ): void {
   const app = plugin.app;
-  plugin.registerView(queueViewType, (leaf) => new QueueView(leaf, queues, navigation));
+  plugin.registerView(queueViewType, (leaf) => new QueueView(leaf, queues, navigation, watchPort));
   plugin.addCommand({
     id: 'open-reading-queues',
     name: 'Open reading queues',
     callback: async () => {
       try {
         await revealQueue(app);
+      } catch (error) {
+        notify(errorMessage(error));
+      }
+    },
+  });
+  plugin.addCommand({
+    id: 'open-watch-list',
+    name: 'Open Watch list',
+    callback: async () => {
+      try {
+        await revealQueue(app, 'watch');
       } catch (error) {
         notify(errorMessage(error));
       }

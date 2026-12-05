@@ -29,6 +29,12 @@ import { retainClippedArticle } from './states/retention.ts';
 import { SchemaCommands } from './schemas/commands.ts';
 import { getFileclassPlugin, readFileclassConfiguration } from './platform/fileclass.ts';
 import { ArborConfiguration, ArborSettings } from './settings.ts';
+import { WatchHost } from './watch/host.ts';
+import { transcriptTime, formatTime } from './watch/transcript.ts';
+import { createTranscriptCapture } from './marking/transcript-capture.ts';
+import { transcriptParagraphs } from './marking/transcript-selection.ts';
+import { frontmatterProperties } from './platform/note/frontmatter.ts';
+import { youtubeFromProperties, youtubeTimeUrl } from './platform/youtube.ts';
 
 export default class ArborPlugin extends Plugin {
   private readonly lifetime = new AbortController();
@@ -54,13 +60,64 @@ export default class ArborPlugin extends Plugin {
     if (!this.lifetime.signal.aborted)
       notify(errorMessage(error), undefined, 'Arbor reading position');
   });
-  private readonly router = new ReadingRouter(
+  private readonly transcriptCapture = createTranscriptCapture(
+    this,
+    () => this.getFileclass(),
+    () => this.clippingClass,
+    () => this.articleClass,
+    (file) => retainClippedArticle(this.app, this.queues, file),
+    this.lifetime.signal,
+  );
+  private readonly watch: WatchHost = new WatchHost(
+    this.app,
+    () => this.getFileclass(),
+    () => this.articleClass,
+    this.lifetime.signal,
+    {
+      flush: () => flushPositionBeforeNavigation(this.positionView, this.position),
+      back: () => revealQueue(this.app, 'watch'),
+      markdown: (file, leaf) => this.router.openMarkdownFile(file, leaf),
+      done: async (file) => {
+        const result = await this.queues.move(file.path, 'done');
+        if (result.outcome !== 'saved') throw new Error(result.message);
+        return 'Marked done.';
+      },
+      segments: (snapshot) =>
+        transcriptParagraphs(snapshot).map((segment) => ({
+          ...segment,
+          seconds: transcriptTime(segment.text),
+        })),
+      clip: (file, snapshot, parts) => {
+        const paragraphs = transcriptParagraphs(snapshot);
+        const first = parts[0]?.index;
+        const seconds =
+          first === undefined
+            ? undefined
+            : paragraphs
+                .slice(0, first + 1)
+                .map((paragraph) => transcriptTime(paragraph.text))
+                .filter((time) => time !== undefined)
+                .pop();
+        const destination = youtubeFromProperties(frontmatterProperties(snapshot));
+        return this.transcriptCapture(
+          file,
+          snapshot,
+          parts,
+          destination?.videoId && seconds !== undefined
+            ? { label: formatTime(seconds), url: youtubeTimeUrl(destination, seconds) }
+            : undefined,
+        );
+      },
+    },
+  );
+  private readonly router: ReadingRouter = new ReadingRouter(
     this.app,
     () => this.getFileclass(),
     () => this.articleClass,
     this.lifetime.signal,
     new NativeReadingView((leaf, direction) => this.queueNavigation.navigate(direction, leaf)),
     this.positionView,
+    (leaf, file, current) => this.watch.route(leaf, file, current),
   );
   private readonly readingCommands = new ReadingCommands(
     this.app,
@@ -142,7 +199,8 @@ export default class ArborPlugin extends Plugin {
     await this.configurationState.load();
     if (this.lifetime.signal.aborted) return;
     this.feeds.register(this);
-    registerStateCommands(this, this.queues, this.queueNavigation);
+    this.watch.register(this);
+    registerStateCommands(this, this.queues, this.queueNavigation, this.watch);
     this.queueNavigation.register(this);
     this.pendingExtraction = new PendingArticleExtractor({
       app: this.app,

@@ -1,5 +1,6 @@
 import { articleTitle, compareArticles } from '../platform/article-order.ts';
 import { errorMessage } from '../platform/async.ts';
+import { youtubeFromProperties } from '../platform/youtube.ts';
 export const readingStates = ['stream', 'inbox', 'later', 'done'] as const;
 export type ReadingState = (typeof readingStates)[number];
 export const queueLabels: Record<ReadingState, string> = {
@@ -11,6 +12,17 @@ export const queueLabels: Record<ReadingState, string> = {
 
 export function isReadingState(value: unknown): value is ReadingState {
   return typeof value === 'string' && readingStates.some((state) => state === value);
+}
+
+export interface WatchEntry {
+  path: string;
+  title: string;
+  url: string;
+  state?: ReadingState;
+  author?: unknown;
+  playbackSeconds?: unknown;
+  bookmark?: unknown;
+  published?: unknown;
 }
 
 export interface QueueEntry {
@@ -54,7 +66,7 @@ export class ReadingQueues<File> {
   async entries(): Promise<QueueEntry[]> {
     const notes = await this.environment.articles();
     return notes
-      .filter(({ values }) => isReadingState(values.reading))
+      .filter(({ values }) => !youtubeFromProperties(values) && isReadingState(values.reading))
       .map(({ path, values }) => ({
         path,
         title: articleTitle(path, values.title),
@@ -65,6 +77,28 @@ export class ReadingQueues<File> {
         extraction: values.extraction,
         error: values.error,
       }))
+      .sort(compareArticles);
+  }
+
+  async watchEntries(): Promise<WatchEntry[]> {
+    const notes = await this.environment.articles();
+    return notes
+      .flatMap(({ path, values }) => {
+        const destination = youtubeFromProperties(values);
+        if (!destination) return [];
+        return [
+          {
+            path,
+            title: articleTitle(path, values.title),
+            url: destination.url,
+            ...(isReadingState(values.reading) ? { state: values.reading } : {}),
+            author: values.author,
+            playbackSeconds: values.playback_seconds,
+            bookmark: values.bookmark,
+            published: values.published,
+          },
+        ];
+      })
       .sort(compareArticles);
   }
 

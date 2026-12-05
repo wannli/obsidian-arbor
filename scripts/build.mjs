@@ -8,8 +8,8 @@ if (process.argv.includes('--sandbox')) assertDevBranch(fileURLToPath(root));
 await mkdir(new URL('dist/', root), { recursive: true });
 await build({
   absWorkingDir: fileURLToPath(root),
-  entryPoints: ['src/main.ts'],
-  outfile: 'dist/main.js',
+  entryPoints: { main: 'src/main.ts', styles: 'styles.css' },
+  outdir: 'dist',
   bundle: true,
   platform: 'browser',
   format: 'cjs',
@@ -18,6 +18,6 @@ await build({
   loader: { '.md': 'text' },
   logLevel: 'info',
 });
-for (const name of ['manifest.json', 'styles.css']) {
+for (const name of ['manifest.json']) {
   await copyFile(new URL(name, root), new URL(`dist/${name}`, root));
 }

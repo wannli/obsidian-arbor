@@ -12,6 +12,7 @@ import type { NewArticleExtractionResult } from './extraction-save.ts';
 import type { ArticleGetter } from './extraction.ts';
 import { guardedNoteStore } from '../platform/note/guarded-store.ts';
 import { normalizeHttpUrl } from '../platform/urls.ts';
+import { youtubeFromProperties } from '../platform/youtube.ts';
 import { pinFileclass, waitForFileclassMembership } from '../platform/fileclass.ts';
 
 type Result = NewArticleExtractionResult | { outcome: 'skipped'; reason: string };
@@ -97,6 +98,11 @@ export class PendingArticleExtractor {
     if (!frontmatter.exists)
       return { outcome: 'skipped', reason: 'This note is not a pending article.' };
     const data = frontmatterProperties(initial);
+    if (youtubeFromProperties(data))
+      return {
+        outcome: 'skipped',
+        reason: 'YouTube destinations use Watch, not article extraction.',
+      };
     if (!refresh && data?.extraction !== 'pending')
       return { outcome: 'skipped', reason: 'Only pending articles can be extracted.' };
     if (importedInitial !== undefined && initial !== importedInitial)
