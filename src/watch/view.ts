@@ -126,6 +126,19 @@ export class WatchView extends ItemView {
         this.renderMessage(error instanceof Error ? error.message : String(error));
     }
   }
+  async refreshIfChanged(): Promise<void> {
+    await this.flush();
+    const file = this.file,
+      generation = this.generation,
+      snapshot = this.snapshot;
+    if (!file || this.closed) return;
+    const latest = await this.services.read(file);
+    if (this.closed || this.file !== file || generation !== this.generation) return;
+    // Own queued writes can finish during this read. Neither an old observation of
+    // our starting snapshot nor the newly adopted snapshot justifies a live reset.
+    if (latest.snapshot !== snapshot && latest.snapshot !== this.snapshot)
+      await this.reloadSource();
+  }
   async onOpen(): Promise<void> {
     this.closed = false;
     this.contentEl.classList.add('arbor-watch');
