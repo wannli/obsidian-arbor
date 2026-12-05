@@ -64,6 +64,7 @@ try {
       await wait(() => queueLeaf.view.containerEl.querySelectorAll('.arbor-queue-tabs button').length >= 2, 'native queue tabs');
       const tabs = [...queueLeaf.view.containerEl.querySelectorAll('.arbor-queue-tabs button')].map(b => b.getAttribute('aria-label'));
       if (tabs.indexOf('Watch') !== 1) throw Error('Watch is not the second real queue tab: ' + JSON.stringify(tabs));
+      if (!queueLeaf.view.containerEl.querySelector('.arbor-queue-tabs button[aria-label="Watch"] svg')) throw Error('The Watch tab icon is not available in this Obsidian host.');
 
       const articleSchema = await fileclass.api.getSchema(articleClass);
       const playbackField = articleSchema?.fields?.find(field => field.name === 'playback_seconds' && field.type === 'Number');
@@ -195,6 +196,10 @@ try {
   assert.equal(result.noPlayerNetworkOrAutoplay, true);
 
   await host.screenshot('watch-host-desktop.png');
+  await host.evaluate(`(() => {
+    window.__arborWatchSidebars = { left: app.workspace.leftSplit.collapsed, right: app.workspace.rightSplit.collapsed };
+    app.workspace.leftSplit.collapse(); app.workspace.rightSplit.collapse();
+  })()`);
   try {
     metricsChanged = true;
     await host.call('Emulation.setDeviceMetricsOverride', {
@@ -223,6 +228,12 @@ try {
     await host.screenshot('watch-host-narrow-390.png');
   } finally {
     await host.call('Emulation.clearDeviceMetricsOverride');
+    await host.evaluate(`(() => {
+      const state = window.__arborWatchSidebars;
+      if (state && !state.left) app.workspace.leftSplit.expand();
+      if (state && !state.right) app.workspace.rightSplit.expand();
+      delete window.__arborWatchSidebars;
+    })()`);
     metricsChanged = false;
   }
 

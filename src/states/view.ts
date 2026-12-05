@@ -181,7 +181,7 @@ export class QueueView extends ItemView {
       const tab = tabs.createEl('button');
       queueButtonIcon(
         tab,
-        state === 'watch' ? 'youtube' : queueIcons[state],
+        state === 'watch' ? 'play' : queueIcons[state],
         state === 'watch' ? 'Watch' : queueLabels[state],
         true,
       );
