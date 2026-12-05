@@ -208,6 +208,17 @@ test('routes YouTube source alias to the registered WatchView; meaningful titles
     'refocusing the same video must not reset its live view',
   );
   assert.equal(watchLeaf.view, view);
+  f.setBytes(
+    f
+      .bytes()
+      .replace('abcdefghijk', 'M7lc1UVf-VE')
+      .replace('A meaningful title', 'A changed human title'),
+  );
+  await f.host.open(f.file.path);
+  assert.equal(watchLeaf.states.length, 1);
+  assert.equal(watchLeaf.view, view);
+  assert.match(watchLeaf.contentEl.querySelector('.arbor-watch-controls a').href, /M7lc1UVf-VE/u);
+  assert.equal(watchLeaf.contentEl.querySelector('h1').textContent, 'A changed human title');
   await view.onClose();
 });
 
