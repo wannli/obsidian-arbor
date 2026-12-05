@@ -24,6 +24,7 @@ const declarations = {
     feed: 'Input',
     topics: 'MultiInput',
     bookmark: 'Input',
+    playback_seconds: 'Number',
     dog_ear: 'Boolean',
     error: 'Input',
   },
@@ -139,6 +140,6 @@ test('all field identifiers are distinct across the supplied bundle', async () =
   for (const name of Object.keys(declarations)) {
     ids.push(...(await schema(name)).fields.map(({ id }) => id));
   }
-  assert.equal(ids.length, 19);
+  assert.equal(ids.length, 20);
   assert.equal(new Set(ids).size, ids.length);
 });

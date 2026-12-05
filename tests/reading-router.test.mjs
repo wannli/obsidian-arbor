@@ -24,6 +24,7 @@ function fixture({
   explain = async () => ({ fileClasses: ['article'] }),
   focused = false,
   positionShow = () => {},
+  watchRoute,
 } = {}) {
   const lifetime = new AbortController();
   const file = { path: 'article.md' };
@@ -77,6 +78,7 @@ function fixture({
         return positionShow(...args);
       },
     },
+    watchRoute,
   );
   return { router, file, leaf, view, workspace, lifetime, calls, events };
 }
@@ -91,6 +93,40 @@ test('confirmed articles route to preview, and an explicit Markdown choice survi
   await f.router.route(f.file);
   assert.deepEqual(f.calls.modes, ['preview', 'source']);
   assert.equal(f.view.getMode(), 'source');
+  f.lifetime.abort();
+  f.router.dispose();
+});
+
+test('YouTube handoff runs before prose controls and preserves explicit Markdown escape', async () => {
+  const routed = [];
+  const f = fixture({
+    watchRoute: async (leaf, file, current) => {
+      assert.equal(current(), true);
+      routed.push(file.path);
+      return true;
+    },
+  });
+  await f.router.route(f.file);
+  assert.deepEqual(routed, ['article.md']);
+  assert.deepEqual(f.calls.show, []);
+  assert.deepEqual(f.calls.position, []);
+  await f.router.openMarkdownFile(f.file, f.leaf);
+  await f.router.route(f.file);
+  assert.deepEqual(routed, ['article.md']);
+  assert.equal(f.view.getMode(), 'source');
+  f.lifetime.abort();
+  f.router.dispose();
+});
+
+test('focused source editing never invokes the Watch handoff', async () => {
+  const f = fixture({
+    focused: true,
+    watchRoute: async () => {
+      throw new Error('must not route');
+    },
+  });
+  await f.router.route(f.file);
+  assert.deepEqual(f.calls.modes, []);
   f.lifetime.abort();
   f.router.dispose();
 });

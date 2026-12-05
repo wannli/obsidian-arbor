@@ -60,9 +60,10 @@ try {
   assert.equal(result.refreshButtons, 0);
   assert.ok(result.tabs.length, 'Open the reading queue alongside the article.');
   for (const labels of result.tabs) {
-    assert.deepEqual(labels.slice(0, 2), ['Inbox', 'Stream']);
-    assert.match(labels[2], /^Later \(\d+\)$/u);
-    assert.equal(labels[3], 'Done');
+    assert.deepEqual(labels.slice(0, 2), ['Inbox', 'Watch']);
+    assert.equal(labels[2], 'Stream');
+    assert.match(labels[3], /^Later \(\d+\)$/u);
+    assert.equal(labels[4], 'Done');
   }
   assert.equal(host.errors.length, 0);
   await host.save('queue-navigation-compact-layout.json', JSON.stringify(result, null, 2));

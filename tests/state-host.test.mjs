@@ -81,7 +81,21 @@ test('adapter uses Fileclass membership and its validated writer, not a binding 
   assert.deepEqual(f.calls[0], [
     'list',
     'article',
-    { columns: ['title', 'reading', 'published', 'feed', 'bookmark', 'extraction', 'error'] },
+    {
+      columns: [
+        'title',
+        'reading',
+        'published',
+        'feed',
+        'bookmark',
+        'extraction',
+        'error',
+        'url',
+        'source',
+        'author',
+        'playback_seconds',
+      ],
+    },
   ]);
   assert.equal((await f.queues.move('Article.md', 'later')).outcome, 'saved');
   assert.deepEqual(

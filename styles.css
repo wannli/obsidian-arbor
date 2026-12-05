@@ -1,3 +1,5 @@
+@import './src/watch/view.css';
+
 /* Obsidian loads this stylesheet into native and pop-out documents. Editor rules stay CM-scoped. */
 .arbor-queue-tabs,
 .arbor-queue-actions {

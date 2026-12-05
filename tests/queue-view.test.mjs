@@ -8,7 +8,7 @@ const { QueueView } = await bundleTest("export {QueueView} from './src/states/vi
   obsidian: `export * from '${host}';`,
 });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
-function fixture() {
+function fixture(watchPort) {
   let state = 'inbox',
     activePath = 'Article.md';
   const opened = [],
@@ -63,7 +63,7 @@ function fixture() {
       opened.push(args);
     },
   };
-  const view = new QueueView({ app, contentEl }, queues, navigation);
+  const view = new QueueView({ app, contentEl }, queues, navigation, watchPort);
   const button = (text) =>
     [...contentEl.querySelectorAll('button')].find((b) =>
       (b.getAttribute('aria-label') ?? b.textContent).startsWith(text),
@@ -243,6 +243,69 @@ test('compact list uses its pane width, quiet titles and metadata inside the tit
   await f.view.onClose();
 });
 
+test('Watch tab renders all saved video destinations, keeps completed rows and does not navigate on selection', async () => {
+  const f = fixture();
+  const videos = [
+    {
+      path: 'video.md',
+      title: 'Video',
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      state: 'done',
+      author: 'Creator',
+      playbackSeconds: 42,
+    },
+    {
+      path: 'no-state.md',
+      title: 'Untitled video',
+      url: 'https://www.youtube.com/watch?v=abcdefghijk',
+    },
+  ];
+  f.queues.watchEntries = async () => videos;
+  await f.view.onOpen();
+  await settle();
+  f.button('Watch').click();
+  await settle();
+  assert.equal(f.view.getState().queue, 'watch');
+  assert.equal(f.contentEl.querySelectorAll('.arbor-queue-row').length, 2);
+  assert.match(f.contentEl.textContent, /Creator.*Resume at 0:42.*Done/s);
+  assert.deepEqual(f.opened, []);
+  await f.view.onClose();
+});
+
+test('Watch auto-follow, pressed state, keyboard open and browsing cursor are stable across refresh', async () => {
+  const opened = [];
+  let active = 'video.md';
+  const port = {
+    async open(...args) {
+      opened.push(args);
+    },
+    activePath() {
+      return active;
+    },
+  };
+  const f = fixture(port);
+  f.queues.entries = async () => [];
+  f.queues.watchEntries = async () => [
+    { path: 'video.md', title: 'Video', url: 'https://youtube.com/watch?v=abcdefghijk' },
+    { path: 'other.md', title: 'Other', url: 'https://youtube.com/watch?v=abcdefghijl' },
+  ];
+  await f.view.onOpen();
+  await settle();
+  assert.equal(f.view.getState().queue, 'watch');
+  assert.equal(f.button('Watch').getAttribute('aria-pressed'), 'true');
+  assert.equal(f.contentEl.querySelector('a[tabindex="0"]').textContent, 'Video');
+  active = undefined;
+  f.key('j');
+  assert.equal(f.view.getState().watchPath, 'other.md');
+  await f.view.refresh();
+  assert.equal(f.document.activeElement.textContent, 'Other');
+  f.key('Enter');
+  await settle();
+  assert.deepEqual(opened, [['other.md', false]]);
+  assert.deepEqual(f.opened, []);
+  await f.view.onClose();
+});
+
 test('host View.open lifecycle mounts and loads the queue without invoking article navigation', async () => {
   const f = fixture();
   await f.view.open(f.document.body);
@@ -264,16 +327,16 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
     [...f.contentEl.querySelectorAll('.arbor-queue-tabs button')].map((b) =>
       b.getAttribute('aria-label'),
     ),
-    ['Inbox', 'Stream', 'Later (0)', 'Done'],
+    ['Inbox', 'Watch', 'Stream', 'Later (0)', 'Done'],
   );
   const tabs = [...f.contentEl.querySelectorAll('.arbor-queue-tabs button')];
   assert.deepEqual(
     tabs.map((tab) => tab.querySelector('svg').dataset.icon),
-    ['inbox', 'waves', 'bookmark', 'archive'],
+    ['inbox', 'youtube', 'waves', 'bookmark', 'archive'],
   );
   assert.deepEqual(
     tabs.map((tab) => tab.textContent),
-    ['', '', '0', ''],
+    ['', '', '', '0', ''],
   );
   for (const tab of tabs) {
     assert.equal(tab.dataset.tooltip, tab.getAttribute('aria-label'));
@@ -313,6 +376,8 @@ test('segmented tabs have counts, metadata, direct triage and active article; op
       'Article actions: An article',
     ],
   );
+  f.button('Watch').click();
+  await settle();
   f.button('Later').click(); // tab, not triage
   await settle();
   assert.match(f.contentEl.textContent, /No articles in Later/u);
@@ -473,13 +538,13 @@ test('scoped list keys retain next-row cursor after triage, switch tabs and prot
   await settle();
   assert.equal(entries.length, 2);
   input.blur();
-  f.key('2');
+  f.key('3');
   await settle();
   assert.equal(f.view.getState().queue, 'stream');
   f.key('1');
   await settle();
   assert.equal(f.view.getState().queue, 'inbox');
-  f.key('3');
+  f.key('4');
   await settle();
   assert.equal(f.view.getState().queue, 'later');
   await f.view.onClose();

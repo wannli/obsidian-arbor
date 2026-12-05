@@ -47,6 +47,11 @@ fields:
     type: Input
     options: {}
     path: ""
+  - name: playback_seconds
+    id: arbor-article-playback-seconds
+    type: Number
+    options: {}
+    path: ""
   - name: dog_ear
     id: arbor-article-dog-ear
     type: Boolean

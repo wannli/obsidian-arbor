@@ -16,7 +16,7 @@ The repository is private. Existing Reader and ω installations and personal-vau
 
 ## Reading queues
 
-Use **Arbor: Open reading queues**, then select Stream, Inbox, Later, or Done.
+Use **Arbor: Open reading queues**, then select Inbox, Watch, Stream, Later, or Done.
 Open an article by its title or use its move menu to change queues.
 The command palette also offers **Move article to Stream/Inbox/Later/Done** for the active article.
 
@@ -25,6 +25,21 @@ Configure the article class in Arbor settings; the default is `article`.
 Missing or unsupported states stay unqueued until explicitly changed.
 Moves do not change extraction, move files, delete notes, or advance the reading view.
 See the [state-management contract and verification limits](specs/features/state-management.md).
+
+## YouTube Watch
+
+**Watch** is a dedicated YouTube list between Inbox and Stream, not a new reading state.
+Saved article destinations using YouTube's regular/mobile/music/short-link, Shorts, live, embed and playlist forms appear there instead of prose queues. Legacy `source` is read only when `url` is missing or blank. Articles that merely mention YouTube stay in their normal queues. Notes are not renamed, moved or merged.
+
+Open a video for its saved text/transcript, timestamp seeking, **Keep clipping**, and explicit **Load video**. Loading uses YouTube's embedded player; **Open in YouTube** is always available as a fallback. Playlists and other YouTube pages use that external handoff. Nothing autoplays or downloads video for offline use.
+
+Hostname-generated titles can be replaced with actual titles from YouTube's official oEmbed endpoint. Meaningful supplied titles remain unchanged. Lookup is bounded; failure keeps the saved item usable. No external transcript or AI service is used.
+
+Playback resume uses optional Number `playback_seconds`; transcript reading uses the existing Input `bookmark`. Existing Fileclass article schemas need the optional Number field declared before playback can save. **Load Fileclass schemas** remains create-only and will not alter existing schemas automatically.
+
+Inspecting a transcript time does not replace watching progress; **Continue from here** adopts it explicitly. Back to Watch restores device-local list context. Transcript clippings remain ordinary quotation notes with native source provenance and timestamped YouTube links, not media files.
+
+See [the Watch contract and validation boundaries](specs/features/youtube-watch.md). Physical-device and real Sync transport acceptance are not established by desktop or automated tests.
 
 ## Start here
 

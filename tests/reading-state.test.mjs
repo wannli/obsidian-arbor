@@ -99,6 +99,42 @@ test('missing files, non-articles, and invalid targets cannot authorize writes',
   assert.equal(f.writes(), 0);
 });
 
+test('Watch URL destinations are separate while ordinary YouTube mentions remain articles', async () => {
+  const f = fixture();
+  f.environment.articles = async () => [
+    {
+      path: 'video.md',
+      values: {
+        url: 'https://youtu.be/dQw4w9WgXcQ?t=42',
+        title: 'Video',
+        author: 'Creator',
+        playback_seconds: 35,
+        reading: 'done',
+      },
+    },
+    {
+      path: 'mention.md',
+      values: { title: 'Mention', reading: 'inbox', source: 'YouTube discussion' },
+    },
+    { path: 'no-state.md', values: { url: 'https://youtube.com/watch?v=dQw4w9WgXcQ' } },
+  ];
+  assert.deepEqual(
+    (await f.queues.entries()).map((entry) => entry.path),
+    ['mention.md'],
+  );
+  assert.deepEqual(
+    (await f.queues.watchEntries()).map((entry) => [entry.path, entry.state]),
+    [
+      ['no-state.md', undefined],
+      ['video.md', 'done'],
+    ],
+  );
+  assert.equal(
+    (await f.queues.watchEntries())[1].url,
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+  );
+});
+
 test('unknown or absent state stays unqueued until explicitly changed', async () => {
   const f = fixture();
   f.file.text = f.file.text.replace('reading: inbox\n', 'reading: unexpected\n');
