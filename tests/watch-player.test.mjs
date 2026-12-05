@@ -17,7 +17,8 @@ function harness() {
     paused: 0,
   };
   let handlers;
-  const factory = (_element, _videoId, events) => {
+  const factory = (_element, _videoId, events, startSeconds) => {
+    calls.startSeconds = startSeconds;
     handlers = events;
     return {
       getCurrentTime: () => 13,
@@ -94,7 +95,14 @@ test('loads lazily through the injected public boundary; seeks and polls only wh
   const pending = h.player.load(22);
   h.ready();
   await pending;
-  assert.deepEqual(h.calls.seeks, [[22, true]]);
+  assert.equal(h.calls.startSeconds, 22);
+  assert.deepEqual(
+    h.calls.seeks,
+    [],
+    'loading must cue resume, never seek an unstarted video into playback',
+  );
+  await h.player.load(30);
+  assert.deepEqual(h.calls.seeks, [], 'repeated Load is also non-playing and idempotent');
   assert.deepEqual(h.calls.states, ['ready']);
   h.state(1);
   assert.deepEqual(h.calls.states, ['ready', 'playing']);
@@ -324,6 +332,7 @@ test('uses the privacy-enhanced host and only passes a real HTTP(S) origin', asy
     origin: 'https://obsidian.md',
     playsinline: 1,
     autoplay: 0,
+    start: 4,
   });
   assert.equal(options.videoId, id);
   player.destroy();
@@ -389,7 +398,7 @@ test('attempts playback from native app:// origins without fabricating an origin
   });
   await player.load(0);
   assert.equal(options.host, 'https://www.youtube-nocookie.com');
-  assert.deepEqual(options.playerVars, { playsinline: 1, autoplay: 0 });
+  assert.deepEqual(options.playerVars, { playsinline: 1, autoplay: 0, start: 0 });
   player.destroy();
   dom.window.close();
 });

@@ -32,6 +32,7 @@ export type WatchPlayerFactory = (
     state(state: number): void;
     error(code: number): void;
   },
+  startSeconds: number,
 ) => IframePlayer;
 export interface WatchPlayerOptions {
   factory?: WatchPlayerFactory;
@@ -170,13 +171,9 @@ export class WatchPlayer {
       this.callbacks.error(error.message);
       throw error;
     }
-    if (this.ready) {
-      this.seek(seconds);
-      return;
-    }
+    if (this.ready) return;
     if (this.pendingLoad) {
       await this.pendingLoad;
-      if (!this.destroyed) this.seek(seconds);
       return;
     }
     this.pendingLoad = this.createPlayer(seconds);
@@ -188,6 +185,9 @@ export class WatchPlayer {
   }
 
   private async createPlayer(seconds: number): Promise<void> {
+    const startSeconds = Number.isFinite(seconds)
+      ? Math.min(604800, Math.max(0, Math.floor(seconds)))
+      : 0;
     const mount = this.container.ownerDocument.createElement('div');
     mount.style.width = '100%';
     mount.style.height = '100%';
@@ -269,7 +269,12 @@ export class WatchPlayer {
         instance = new Player(mount, {
           host: 'https://www.youtube-nocookie.com',
           videoId: this.videoId,
-          playerVars: { ...(origin ? { origin } : {}), playsinline: 1, autoplay: 0 },
+          playerVars: {
+            ...(origin ? { origin } : {}),
+            playsinline: 1,
+            autoplay: 0,
+            start: startSeconds,
+          },
           events: {
             onReady: () => events.ready(),
             onStateChange: (event: YTEvent) => events.state(event.data),
@@ -277,7 +282,7 @@ export class WatchPlayer {
           },
         });
       } else {
-        instance = this.factory(mount, this.videoId, events);
+        instance = this.factory(mount, this.videoId, events, startSeconds);
       }
       if (this.destroyed) {
         instance.destroy();
@@ -302,8 +307,9 @@ export class WatchPlayer {
           this.timeoutMs,
         );
       }
+      // The start parameter cues resume without seeking an unstarted video, which
+      // YouTube treats as a request to begin playing even when autoplay is zero.
       await readyPromise;
-      if (!this.destroyed) this.seek(seconds);
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error(String(cause));
       if (!readySettled) failBeforeReady(error);
