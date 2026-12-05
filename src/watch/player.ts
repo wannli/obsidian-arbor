@@ -155,10 +155,12 @@ export class WatchPlayer {
     this.win = container.ownerDocument.defaultView as OwnerWindow;
     this.factory = options.factory;
     this.timeoutMs = options.timeoutMs ?? API_TIMEOUT;
-    this.setTimeoutFn = options.setTimeout ?? globalThis.setTimeout;
-    this.clearTimeoutFn = options.clearTimeout ?? globalThis.clearTimeout;
-    this.setTimer = options.setInterval ?? globalThis.setInterval;
-    this.clearTimer = options.clearInterval ?? globalThis.clearInterval;
+    // Browser timers are Web IDL methods: calling a stored function with this=WatchPlayer
+    // throws Illegal invocation in the native WebView (Node's timer doubles do not).
+    this.setTimeoutFn = options.setTimeout ?? this.win.setTimeout.bind(this.win);
+    this.clearTimeoutFn = options.clearTimeout ?? this.win.clearTimeout.bind(this.win);
+    this.setTimer = options.setInterval ?? this.win.setInterval.bind(this.win);
+    this.clearTimer = options.clearInterval ?? this.win.clearInterval.bind(this.win);
   }
 
   async load(seconds: number): Promise<void> {

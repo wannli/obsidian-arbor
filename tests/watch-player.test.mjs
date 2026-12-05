@@ -54,6 +54,40 @@ function harness() {
   };
 }
 
+test('default clocks are bound to the owning browser window', async () => {
+  const dom = new JSDOM('<div></div>');
+  const win = dom.window,
+    used = [];
+  for (const name of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']) {
+    const native = globalThis[name];
+    win[name] = function (...args) {
+      assert.equal(this, win, `${name} lost its Window receiver`);
+      used.push(name);
+      return native(...args);
+    };
+  }
+  let events;
+  const player = new WatchPlayer(
+    win.document.querySelector('div'),
+    id,
+    { time() {}, state() {}, error() {} },
+    {
+      factory: (_mount, _id, handlers) => {
+        events = handlers;
+        return { getCurrentTime: () => 1, seekTo() {}, pauseVideo() {}, destroy() {} };
+      },
+    },
+  );
+  const loading = player.load(0);
+  events.ready();
+  await loading;
+  events.state(1);
+  events.state(2);
+  player.destroy();
+  for (const name of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'])
+    assert.ok(used.includes(name), `${name} did not use its owning window`);
+  dom.window.close();
+});
 test('loads lazily through the injected public boundary; seeks and polls only while playing', async () => {
   const h = harness();
   assert.equal(h.calls.states.length, 0);
