@@ -139,7 +139,9 @@ export class WatchHost {
         ? this.app.workspace.getLeaf('tab')
         : (this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit) ??
           this.app.workspace.getLeaf('tab'));
-      await leaf.setViewState({ type: watchViewType, state: { file: file.path }, active: true });
+      // Refocusing the selected video must not restart its player or race an in-flight clipping.
+      if (!(leaf.view instanceof WatchView && leaf.view.file === file))
+        await leaf.setViewState({ type: watchViewType, state: { file: file.path }, active: true });
       if (this.signal.aborted) return;
       this.app.workspace.setActiveLeaf(leaf, { focus: true });
       const document = leaf.view.containerEl.ownerDocument;

@@ -186,6 +186,7 @@ test('routes YouTube source alias to the registered WatchView; meaningful titles
     contentEl: f.document.createElement('div'),
     states: [],
     async setViewState(next) {
+      this.states.push(next);
       state = next;
       this.view = f.factories.get(next.type)(this);
     },
@@ -199,6 +200,14 @@ test('routes YouTube source alias to the registered WatchView; meaningful titles
   await view.setState(state.state, {});
   assert.match(watchLeaf.contentEl.textContent, /A meaningful title/u);
   assert.deepEqual(globalThis.__watchRequests, []);
+  f.app.workspace.getMostRecentLeaf = () => watchLeaf;
+  await f.host.open(f.file.path);
+  assert.equal(
+    watchLeaf.states.length,
+    1,
+    'refocusing the same video must not reset its live view',
+  );
+  assert.equal(watchLeaf.view, view);
   await view.onClose();
 });
 
