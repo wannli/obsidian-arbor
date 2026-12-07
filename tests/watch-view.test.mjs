@@ -194,6 +194,29 @@ test('reopening a selected Watch entry adopts a newly synced local source even w
   await f.view.onClose();
 });
 
+test('a Done readback cannot hide a newly synced source from the next Watch reselect', async () => {
+  const f = setup();
+  let localVideoUrl;
+  const read = f.services.read;
+  f.services.read = async (file) => ({ ...(await read(file)), localVideoUrl });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  await tick();
+  localVideoUrl = 'app://local/synced-during-done.mp4';
+  f.view.containerEl.querySelector('[aria-label="Done"]').click();
+  await tick();
+  await tick();
+  assert.equal(f.calls.filter((call) => call[0] === 'player').length, 1);
+  await f.view.refreshIfChanged();
+  await tick();
+  assert.equal(
+    f.calls.filter((call) => call[0] === 'player').length,
+    2,
+    'compare against initialized playback, not a fresh unrelated readback',
+  );
+  await f.view.onClose();
+});
+
 function activeCueFixture(options) {
   const f = setup(options);
   const read = f.services.read;
