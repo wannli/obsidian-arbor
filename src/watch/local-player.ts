@@ -7,6 +7,7 @@ export class LocalWatchPlayer implements WatchPlayback {
   private destroyed = false;
   private played = false;
   private autoplayAllowed = true;
+  private playRequest = 0;
   private pendingSeek?: number;
   private pending?: Promise<void>;
   private cancel?: () => void;
@@ -67,11 +68,7 @@ export class LocalWatchPlayer implements WatchPlayback {
           this.callbacks.state('ready');
           finish();
           if (this.destroyed || !this.autoplayAllowed) return;
-          // iPhone may require a user gesture. Native controls remain usable on rejection.
-          void video.play().catch(() => {
-            if (!this.destroyed && video.paused)
-              this.callbacks.error('Tap Play on the cached video to start playback.');
-          });
+          this.play();
         } catch (cause) {
           this.ready = false;
           const error = cause instanceof Error ? cause : new Error(String(cause));
@@ -108,7 +105,32 @@ export class LocalWatchPlayer implements WatchPlayback {
     const duration = this.video.duration;
     this.video.currentTime = Number.isFinite(duration) ? Math.min(value, duration) : value;
   }
+  isPlaying(): boolean | undefined {
+    if (this.destroyed || !this.ready || !this.video) return;
+    try {
+      return !this.video.paused && !this.video.ended;
+    } catch {
+      return;
+    }
+  }
+  play(): void {
+    if (this.destroyed || !this.ready || !this.video) return;
+    this.autoplayAllowed = true;
+    const video = this.video;
+    const request = ++this.playRequest;
+    // iPhone may require a user gesture. Native controls remain usable on rejection.
+    const blocked = () => {
+      if (!this.destroyed && request === this.playRequest && video.paused)
+        this.callbacks.error('Tap Play on the cached video to start playback.');
+    };
+    try {
+      void video.play().catch(blocked);
+    } catch {
+      blocked();
+    }
+  }
   pause(): void {
+    this.playRequest++;
     this.autoplayAllowed = false;
     if (!this.destroyed) this.video?.pause();
   }

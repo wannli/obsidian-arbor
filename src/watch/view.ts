@@ -85,6 +85,9 @@ export class WatchView extends ItemView {
   // Write readbacks can adopt a newer document without replacing its live player.
   private playbackLocalVideoUrl?: string;
   private loaded = false;
+  private playing = false;
+  private wasActive = false;
+  private resumeOnActivate = false;
   private loadingPlayer = false;
   private inspecting?: number;
   private seconds = 0;
@@ -220,6 +223,7 @@ export class WatchView extends ItemView {
   private startWhenActive(): void {
     if (this.closed || this.closing || !this.doc || this.app.workspace?.activeLeaf !== this.leaf)
       return;
+    this.wasActive = true;
     if (this.autoplayPending && !this.loaded && this.doc.destination.kind === 'video') {
       this.autoplayPending = false;
       void this.loadPlayer();
@@ -237,7 +241,14 @@ export class WatchView extends ItemView {
   private activeLeafChanged = (): void => {
     if (this.app.workspace?.activeLeaf === this.leaf) {
       this.startWhenActive();
+      if (this.resumeOnActivate && this.loaded && !this.loadingPlayer) {
+        this.resumeOnActivate = false;
+        this.player?.play?.();
+      }
     } else if (this.loadingPlayer) {
+      this.wasActive = false;
+      this.playing = false;
+      this.resumeOnActivate = false;
       // A pending IFrame API load must not start audio after the user leaves.
       this.playerGeneration++;
       this.player?.destroy();
@@ -246,7 +257,12 @@ export class WatchView extends ItemView {
       this.loadingPlayer = false;
       this.autoplayPending = true;
       this.render();
-    } else {
+    } else if (this.wasActive) {
+      this.wasActive = false;
+      // Native pause is synchronous, but its state event may still be queued.
+      this.resumeOnActivate = this.player?.isPlaying
+        ? this.player.isPlaying() === true
+        : this.playing;
       this.player?.pause();
     }
   };
@@ -713,6 +729,9 @@ export class WatchView extends ItemView {
     const player = this.player;
     this.playerGeneration++;
     this.loadingPlayer = false;
+    this.playing = false;
+    this.wasActive = false;
+    this.resumeOnActivate = false;
     player?.pause();
     // Capture the last position before destroying, but never leave audio/initialization
     // alive while a guarded write or readback is waiting.
@@ -744,6 +763,8 @@ export class WatchView extends ItemView {
     const callbacks: WatchPlayerCallbacks = {
       time: (t) => this.onTime(t),
       state: (s) => {
+        if (s === 'playing') this.playing = true;
+        if (s === 'paused' || s === 'ended') this.playing = false;
         if (s === 'playing' && this.playerMessage) {
           this.playerMessage = undefined;
           if (!this.conflict) this.statusText('');
@@ -1164,6 +1185,9 @@ export class WatchView extends ItemView {
     this.player = undefined;
     this.loaded = false;
     this.played = false;
+    this.playing = false;
+    this.wasActive = false;
+    this.resumeOnActivate = false;
     clearTimeout(this.progressTimer);
     this.progressTimer = undefined;
     this.playerBox?.empty();

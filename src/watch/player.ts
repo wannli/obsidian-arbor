@@ -1,7 +1,7 @@
 export type WatchPlayback = Pick<
   WatchPlayer,
   'load' | 'seek' | 'pause' | 'currentTime' | 'observeTime' | 'destroy'
->;
+> & { play?(): void; isPlaying?(): boolean | undefined };
 
 export type WatchPlayerState = 'ready' | 'playing' | 'paused' | 'ended';
 
@@ -12,6 +12,8 @@ export interface WatchPlayerCallbacks {
 }
 
 export interface IframePlayer {
+  playVideo?(): void;
+  getPlayerState?(): number;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   getCurrentTime(): number;
@@ -425,6 +427,24 @@ export class WatchPlayer {
       return;
     }
     this.player?.seekTo(Math.max(0, seconds), true);
+  }
+  isPlaying(): boolean | undefined {
+    if (this.destroyed || !this.ready || !this.player?.getPlayerState) return;
+    try {
+      return this.player.getPlayerState() === STATE.playing;
+    } catch {
+      return;
+    }
+  }
+  play(): void {
+    if (this.destroyed || !this.ready) return;
+    try {
+      this.player?.playVideo?.();
+    } catch (cause) {
+      this.callbacks.error(
+        `Could not resume playback: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
   }
   pause(): void {
     if (!this.destroyed && this.ready) {
