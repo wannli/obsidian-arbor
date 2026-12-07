@@ -243,7 +243,7 @@ test('compact list uses its pane width, quiet titles and metadata inside the tit
   await f.view.onClose();
 });
 
-test('Watch tab renders all saved video destinations, keeps completed rows and does not navigate on selection', async () => {
+test('Watch shows unfinished video destinations, excludes completed rows and does not navigate on selection', async () => {
   const f = fixture();
   const videos = [
     {
@@ -266,8 +266,38 @@ test('Watch tab renders all saved video destinations, keeps completed rows and d
   f.button('Watch').click();
   await settle();
   assert.equal(f.view.getState().queue, 'watch');
-  assert.equal(f.contentEl.querySelectorAll('.arbor-queue-row').length, 2);
-  assert.match(f.contentEl.textContent, /Creator.*Resume at 0:42.*Done/s);
+  assert.equal(f.contentEl.querySelectorAll('.arbor-queue-row').length, 1);
+  assert.ok(f.contentEl.querySelector('[data-article-path="no-state.md"]'));
+  assert.equal(f.contentEl.querySelector('[data-article-path="video.md"]'), null);
+  assert.deepEqual(f.opened, []);
+  await f.view.onClose();
+});
+
+test('explicit Done moves the active video from Watch into Archive and restoring it returns it to Watch', async () => {
+  let state = 'later';
+  const f = fixture({ activePath: () => 'Video.md', open: async () => {} });
+  f.setActivePath('Video.md');
+  f.queues.watchEntries = async () => [
+    { path: 'Video.md', title: 'Video', url: 'https://youtu.be/CUNVluN4aXo', state },
+  ];
+  f.queues.entries = async () =>
+    state === 'done' ? [{ path: 'Video.md', title: 'Video', state }] : [];
+  await f.view.onOpen();
+  await settle();
+  assert.equal(f.view.getState().queue, 'watch');
+  state = 'done';
+  f.emit('changed');
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  assert.equal(f.view.getState().queue, 'done');
+  assert.ok(f.contentEl.querySelector('[data-article-path="Video.md"][aria-current="true"]'));
+  f.button('Watch').click();
+  await settle();
+  assert.equal(f.contentEl.querySelector('[data-article-path="Video.md"]'), null);
+  state = 'later';
+  f.emit('changed');
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  assert.equal(f.view.getState().queue, 'watch');
+  assert.ok(f.contentEl.querySelector('[data-article-path="Video.md"]'));
   assert.deepEqual(f.opened, []);
   await f.view.onClose();
 });

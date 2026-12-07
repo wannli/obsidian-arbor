@@ -124,7 +124,7 @@ test('Watch URL destinations are separate while ordinary YouTube mentions remain
   ];
   assert.deepEqual(
     (await f.queues.entries()).map((entry) => entry.path),
-    ['mention.md'],
+    ['mention.md', 'video.md'],
   );
   assert.deepEqual(
     (await f.queues.watchEntries()).map((entry) => [entry.path, entry.state]),
