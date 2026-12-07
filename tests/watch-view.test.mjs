@@ -5,11 +5,17 @@ import { bundleTest } from './support/bundle.mjs';
 import { sameWatchFixture } from '../scripts/support/watch-fixture.mjs';
 import { documentFixture, Notice, TFile } from './support/queue-host.mjs';
 const host = new URL('./support/queue-host.mjs', import.meta.url).href;
-const { WatchView, WatchPlayer, watchViewType, decorateClippingParagraph, BaseItemView } =
-  await bundleTest(
-    "export {WatchView,watchViewType} from './src/watch/view.ts'; export {WatchPlayer} from './src/watch/player.ts'; export {decorateClippingParagraph} from './src/marking/highlights/preview.ts'; export {ItemView as BaseItemView} from 'obsidian';",
-    { obsidian: `export {ItemView,TFile,Notice} from '${host}';` },
-  );
+const {
+  WatchView,
+  WatchPlayer,
+  watchViewType,
+  decorateClippingParagraph,
+  transcriptParagraphs,
+  BaseItemView,
+} = await bundleTest(
+  "export {WatchView,watchViewType} from './src/watch/view.ts'; export {WatchPlayer} from './src/watch/player.ts'; export {decorateClippingParagraph} from './src/marking/highlights/preview.ts'; export {transcriptParagraphs} from './src/marking/transcript-selection.ts'; export {ItemView as BaseItemView} from 'obsidian';",
+  { obsidian: `export {ItemView,TFile,Notice} from '${host}';` },
+);
 const css = await readFile(new URL('../src/watch/view.css', import.meta.url), 'utf8');
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 function setup({ active = true } = {}) {
@@ -536,6 +542,34 @@ test('playback observation is absent before a current document, during close and
   assert.equal(f.view.playbackObservation(), undefined);
 });
 
+test('actual transcript projection renders numeric entities as clean inert prose without showing time metadata', async () => {
+  const f = setup({ active: false });
+  const snapshot =
+    '0:17 · Rock&#39;s beat&#44; notes&#46; &#91;plain&#93; &lt;img src=x onerror=alert(1)&gt;\n';
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    snapshot,
+    segments: transcriptParagraphs(snapshot),
+  });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const prose = f.transcript.querySelectorAll('.arbor-watch-text');
+  assert.equal(prose.length, 1);
+  assert.equal(prose[0].textContent, "Rock's beat, notes. [plain] <img src=x onerror=alert(1)>");
+  assert.doesNotMatch(f.transcript.textContent, /&#(?:44|46|39|91|93);|0:17/u);
+  assert.equal(
+    f.transcript.querySelector('img, script, [onerror]'),
+    null,
+    'decoded text is never interpreted as HTML',
+  );
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
+  await f.view.onClose();
+});
+
 test('active cue follows initial saved time and actual ticks with exactly one current paragraph', async () => {
   const f = activeCueFixture();
   await f.view.onOpen();
@@ -593,6 +627,44 @@ function transcriptGeometry(f) {
     };
 }
 
+for (const [name, paragraphTop, height, initialScroll, expectedScroll] of [
+  ['already visible near the bottom', 70, 20, 0, 30],
+  ['below the viewport', 600, 80, 0, 590],
+  ['above the viewport', 200, 80, 580, 190],
+  ['already centered', 200, 80, 190, 190],
+  ['oversized and below', 250, 300, 0, 350],
+  ['at the top scroll boundary', 0, 20, 0, 0],
+]) {
+  test(`playback centers a paragraph ${name} in the transcript viewport below the pinned video and stays stable`, async () => {
+    const f = setup();
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    const paragraph = f.transcript.querySelector('.arbor-watch-paragraph');
+    const prose = paragraph.querySelector('.arbor-watch-text').firstChild;
+    const focus = f.document.activeElement;
+    f.transcript.getBoundingClientRect = () => ({ top: 120, bottom: 220 });
+    f.transcript.scrollTop = initialScroll;
+    paragraph.getBoundingClientRect = () => {
+      const top = 120 + paragraphTop - f.transcript.scrollTop;
+      return { top, bottom: top + height };
+    };
+    const positions = [];
+    for (let tick = 0; tick < 5; tick++) {
+      f.callbacks.state('playing');
+      positions.push(f.transcript.scrollTop);
+    }
+    assert.deepEqual(positions, Array(5).fill(expectedScroll));
+    assert.equal(f.contentEl.scrollTop, 0, 'centering cannot scroll the pinned player container');
+    assert.equal(paragraph.querySelector('.arbor-watch-text').firstChild, prose);
+    assert.equal(f.document.activeElement, focus);
+    assert.equal(
+      f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+      false,
+    );
+    await f.view.onClose();
+  });
+}
+
 test('manual scroll pauses only viewport following until Return to playback jumps to actual time without seeking or saving', async () => {
   const f = activeCueFixture();
   let current = 12;
@@ -626,7 +698,7 @@ test('manual scroll pauses only viewport following until Return to playback jump
   button.click();
   assert.equal(button.hidden, true);
   assertActiveCue(f, 3);
-  assert.equal(f.transcript.scrollTop, 580);
+  assert.equal(f.transcript.scrollTop, 590);
   assert.equal(f.calls.filter((call) => call[0] === 'seek').length, seeks);
   assert.equal(
     f.calls.some((call) => call[0] === 'save'),
@@ -639,7 +711,7 @@ test('manual scroll pauses only viewport following until Return to playback jump
   );
   current = 12;
   f.callbacks.time(current);
-  assert.equal(f.transcript.scrollTop, 200);
+  assert.equal(f.transcript.scrollTop, 190);
   await f.view.onClose();
 });
 
@@ -714,7 +786,7 @@ for (const shiftKey of [false, true]) {
     assert.equal(button.hidden, false);
     button.click();
     assert.equal(button.hidden, true);
-    assert.equal(f.transcript.scrollTop, 580);
+    assert.equal(f.transcript.scrollTop, 590);
     assert.equal(
       f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
       false,
@@ -753,7 +825,7 @@ test('Tab intent without actual scrolling, including inline controls, never paus
   f.callbacks.time(20);
   assert.equal(
     f.transcript.scrollTop,
-    580,
+    590,
     'intent with no focus-scroll delta never suppresses later follow',
   );
   assert.equal(button.hidden, true);
@@ -811,12 +883,12 @@ test('a delayed programmatic scroll event after fresh wheel intent does not fals
   transcriptGeometry(f);
   const button = f.contentEl.querySelector('.arbor-watch-return-playback');
   f.callbacks.time(20);
-  assert.equal(f.transcript.scrollTop, 580);
+  assert.equal(f.transcript.scrollTop, 590);
   f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
   f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll')); // Delayed event from the own follow scroll.
   assert.equal(button.hidden, true);
   f.callbacks.time(10);
-  assert.equal(f.transcript.scrollTop, 200);
+  assert.equal(f.transcript.scrollTop, 190);
   assert.equal(button.hidden, true);
   await f.view.onClose();
 });
@@ -880,7 +952,7 @@ test('browsing before the first timed cue stays paused as real cues appear or di
   }
   button.click();
   assert.equal(button.hidden, true);
-  assert.equal(f.transcript.scrollTop, 180);
+  assert.equal(f.transcript.scrollTop, 190);
   assert.equal(
     f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
     false,
@@ -902,7 +974,7 @@ test('saved or inspected real cues still support viewport Return without an onli
   assertActiveCue(f, 3);
   button.click();
   assert.equal(button.hidden, true);
-  assert.equal(f.transcript.scrollTop, 580);
+  assert.equal(f.transcript.scrollTop, 590);
   assert.equal(
     f.calls.some((call) => call[0] === 'player' || call[0] === 'seek' || call[0] === 'save'),
     false,
@@ -923,7 +995,7 @@ test('programmatic follow and out-of-scope input never expose the return-to-play
   f.callbacks.time(20);
   f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
   assert.equal(button.hidden, true);
-  assert.equal(f.transcript.scrollTop, 580);
+  assert.equal(f.transcript.scrollTop, 590);
   f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
   f.callbacks.time(10);
   f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
@@ -966,7 +1038,7 @@ test('explicit viewport Return clears only a transcript-owned quote and preserve
   assert.equal(down.defaultPrevented, true);
   button.click();
   assert.equal(f.document.getSelection().isCollapsed, true);
-  assert.equal(f.transcript.scrollTop, 580);
+  assert.equal(f.transcript.scrollTop, 590);
   const outside = f.document.createElement('span');
   outside.textContent = 'Other document quote';
   f.document.body.append(outside);
@@ -975,7 +1047,7 @@ test('explicit viewport Return clears only a transcript-owned quote and preserve
   button.click();
   assert.equal(f.document.getSelection().getRangeAt(0), range);
   assert.equal(f.document.getSelection().toString(), 'Other');
-  assert.equal(f.transcript.scrollTop, 580);
+  assert.equal(f.transcript.scrollTop, 590);
   assert.equal(
     f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
     false,
@@ -1097,7 +1169,23 @@ test('active emphasis and floating Return use theme paint without layout or padd
     (rule) => rule.selectorText === '.arbor-watch-paragraph.is-active',
   ).style;
   assert.equal(emphasis.getPropertyValue('background-color'), 'var(--background-modifier-hover)');
-  assert.match(emphasis.getPropertyValue('box-shadow'), /inset.*interactive-accent/u);
+  assert.equal(
+    emphasis.length,
+    1,
+    'active emphasis is background-only, without accent, frame or rounding',
+  );
+  assert.equal(emphasis.getPropertyValue('box-shadow'), '');
+  assert.equal(emphasis.getPropertyValue('border-radius'), '');
+  const pointerFocus = [...style.sheet.cssRules].find(
+    (rule) => rule.selectorText === '.arbor-watch-timed:focus',
+  ).style;
+  assert.equal(pointerFocus.getPropertyValue('outline-style'), 'none');
+  assert.equal(pointerFocus.getPropertyValue('box-shadow'), 'none');
+  const keyboardFocus = [...style.sheet.cssRules].find(
+    (rule) => rule.selectorText === '.arbor-watch-timed:focus-visible > .arbor-watch-text',
+  ).style;
+  assert.equal(keyboardFocus.getPropertyValue('text-decoration-line'), 'underline');
+  assert.equal(keyboardFocus.getPropertyValue('text-decoration-style'), 'dotted');
   f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
   f.transcript.scrollTop = 15;
   f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
@@ -1426,7 +1514,7 @@ test('selection dragging never seeks, suspends follow, and clearing the quote re
   f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
   assert.equal(clip.hidden, true);
   assert.equal(clip.disabled, true);
-  assert.equal(f.transcript.scrollTop, 20, 'clearing a quote resumes follow without a toggle');
+  assert.equal(f.transcript.scrollTop, 60, 'clearing a quote resumes follow without a toggle');
   passage.click();
   assert.equal(
     f.calls.some((call) => call[0] === 'seek'),
@@ -2052,12 +2140,12 @@ test('Keep clipping sends exact DOM range, preserves player across refresh, and 
   await failed.view.onClose();
 });
 for (const [name, paragraphTop, initialScroll, expectedScroll] of [
-  ['already spanning the viewport', 0, 0, 0],
-  ['spanning both viewport edges', 150, 200, 200],
-  ['partly below the viewport', 80, 0, 80],
-  ['partly above the viewport', 120, 400, 320],
-  ['entirely below the viewport', 250, 0, 250],
-  ['entirely above the viewport', 0, 500, 200],
+  ['already spanning the viewport', 0, 0, 100],
+  ['spanning both viewport edges', 150, 200, 250],
+  ['partly below the viewport', 80, 0, 180],
+  ['partly above the viewport', 120, 400, 220],
+  ['entirely below the viewport', 250, 0, 350],
+  ['entirely above the viewport', 0, 500, 100],
 ]) {
   test(`follow remains stable on repeated ticks for an oversized paragraph ${name}`, async () => {
     const f = setup();
@@ -2091,12 +2179,12 @@ test('wheel intent without actual scrolling keeps follow active and transcript b
     bottom: 120,
   });
   f.callbacks.state('playing');
-  assert.equal(f.transcript.scrollTop, 20);
+  assert.equal(f.transcript.scrollTop, 60);
   f.transcript.scrollTop = 0;
   f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll')); // Establish the viewport before new input.
   f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
   f.callbacks.time(5);
-  assert.equal(f.transcript.scrollTop, 20, 'wheel intent alone does not pause follow');
+  assert.equal(f.transcript.scrollTop, 60, 'wheel intent alone does not pause follow');
   assert.equal(f.contentEl.scrollTop, 0, 'follow only scrolls the transcript');
   f.contentEl.querySelector('.arbor-watch-text').getBoundingClientRect = () => ({
     top: 10,
@@ -2582,7 +2670,7 @@ test('following playback never captures a transcript bookmark after earlier poin
     f.calls.some((c) => c[0] === 'save' && 'bookmark' in c[3]),
     false,
   );
-  assert.equal(scroll, 20);
+  assert.equal(scroll, 60);
   await f.view.onClose();
 });
 test('background restored videos wait for activation and start only once', async () => {
