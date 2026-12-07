@@ -3,7 +3,8 @@ import type { WorkspaceLeaf } from 'obsidian';
 import type { YouTubeDestination } from '../platform/youtube.ts';
 import { youtubeTimeUrl } from '../platform/youtube.ts';
 import { WatchPlayer } from './player.ts';
-import type { WatchPlayerCallbacks } from './player.ts';
+import type { WatchPlayback, WatchPlayerCallbacks } from './player.ts';
+import { LocalWatchPlayer } from './local-player.ts';
 import { formatTime, transcriptPresentation } from '../platform/transcript.ts';
 
 export const watchViewType = 'arbor-youtube-watch';
@@ -23,6 +24,7 @@ export interface WatchDocument {
   segments: WatchSegment[];
   hasTranscript?: boolean;
   playbackSupported?: boolean;
+  localVideoUrl?: string;
 }
 export interface WatchPlaybackObservation {
   readonly ready: boolean;
@@ -67,7 +69,7 @@ export interface WatchServices {
     container: HTMLElement,
     videoId: string,
     callbacks: WatchPlayerCallbacks,
-  ) => Pick<WatchPlayer, 'load' | 'seek' | 'pause' | 'currentTime' | 'observeTime' | 'destroy'>;
+  ) => WatchPlayback;
 }
 const MAX_SECONDS = 604800;
 const bounded = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.min(MAX_SECONDS, n)) : 0);
@@ -79,10 +81,7 @@ export class WatchView extends ItemView {
   private generation = 0;
   private closed = true;
   private closing = false;
-  private player?: Pick<
-    WatchPlayer,
-    'load' | 'seek' | 'pause' | 'currentTime' | 'observeTime' | 'destroy'
-  >;
+  private player?: WatchPlayback;
   private loaded = false;
   private loadingPlayer = false;
   private inspecting?: number;
@@ -209,7 +208,10 @@ export class WatchView extends ItemView {
     if (this.closed || this.file !== file || generation !== this.generation) return;
     // Own queued writes can finish during this read. Neither an old observation of
     // our starting snapshot nor the newly adopted snapshot justifies a live reset.
-    if (latest.snapshot !== snapshot && latest.snapshot !== this.snapshot)
+    if (
+      (latest.snapshot !== snapshot && latest.snapshot !== this.snapshot) ||
+      latest.localVideoUrl !== this.doc?.localVideoUrl
+    )
       await this.reloadSource();
   }
   private startWhenActive(): void {
@@ -720,7 +722,7 @@ export class WatchView extends ItemView {
   private async loadPlayer(): Promise<void> {
     const d = this.doc;
     if (this.closed || this.closing || this.loaded || this.loadingPlayer) return;
-    if (this.contentEl.ownerDocument.defaultView?.navigator.onLine === false) {
+    if (!d?.localVideoUrl && this.contentEl.ownerDocument.defaultView?.navigator.onLine === false) {
       this.playerMessage =
         'You appear to be offline. The video will retry when you reconnect; the saved transcript remains available.';
       this.statusText(this.playerMessage, true);
@@ -773,7 +775,9 @@ export class WatchView extends ItemView {
     try {
       this.player = this.services.player
         ? this.services.player(this.playerBox, d.destination.videoId, guarded)
-        : new WatchPlayer(this.playerBox, d.destination.videoId, guarded);
+        : d.localVideoUrl
+          ? new LocalWatchPlayer(this.playerBox, d.localVideoUrl, guarded)
+          : new WatchPlayer(this.playerBox, d.destination.videoId, guarded);
       await this.player.load(this.savedSeconds);
     } catch (e) {
       if (active()) {

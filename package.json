@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "cache:watch": "node scripts/cache-watch-video.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "test:schemas:fileclass": "node scripts/check-fileclass-schema-compatibility.mjs",

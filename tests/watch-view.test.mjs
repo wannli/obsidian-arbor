@@ -133,6 +133,67 @@ function setup({ active = true } = {}) {
     view,
   };
 }
+test('offline Watch uses the actual local player without an iframe or remote API and keeps resume/inspection separate', async () => {
+  const f = setup();
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    localVideoUrl: 'app://local/cached.mp4',
+  });
+  delete f.services.player;
+  Object.defineProperty(f.document.defaultView.navigator, 'onLine', { value: false });
+  const media = f.document.defaultView.HTMLMediaElement.prototype;
+  media.load = () => {};
+  media.pause = () => {};
+  media.play = () => Promise.resolve();
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const video = f.contentEl.querySelector('video');
+  assert.ok(video);
+  assert.equal(f.contentEl.querySelector('iframe'), null);
+  assert.equal(f.document.querySelector('script'), null);
+  video.dispatchEvent(new f.document.defaultView.Event('loadedmetadata'));
+  await tick();
+  assert.equal(video.currentTime, 12);
+  assert.equal(f.view.playbackObservation().seconds, 12);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'save'),
+    false,
+  );
+  f.transcript.querySelector('.arbor-watch-paragraph').click();
+  assert.equal(video.currentTime, 4);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'save'),
+    false,
+    'inspection does not adopt progress',
+  );
+  await f.view.onClose();
+  assert.equal(video.hasAttribute('src'), false);
+});
+
+test('reopening a selected Watch entry adopts a newly synced local source even when Markdown is unchanged', async () => {
+  const f = setup();
+  let localVideoUrl;
+  const read = f.services.read;
+  f.services.read = async (file) => ({ ...(await read(file)), localVideoUrl });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  await tick();
+  assert.equal(f.calls.filter((call) => call[0] === 'player').length, 1);
+  localVideoUrl = 'app://local/newly-synced.mp4';
+  await f.view.refreshIfChanged();
+  await tick();
+  assert.equal(f.calls.filter((call) => call[0] === 'destroy').length, 1);
+  assert.equal(f.calls.filter((call) => call[0] === 'player').length, 2);
+  await f.view.refreshIfChanged();
+  assert.equal(
+    f.calls.filter((call) => call[0] === 'player').length,
+    2,
+    'unchanged cache does not restart',
+  );
+  await f.view.onClose();
+});
+
 function activeCueFixture(options) {
   const f = setup(options);
   const read = f.services.read;

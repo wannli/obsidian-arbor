@@ -184,6 +184,43 @@ function fixture({
   };
 }
 
+for (const bytes of [100, 0, 190_000_001]) {
+  test(`host exposes only a present, nonempty, in-budget cached attachment (${bytes} bytes)`, async () => {
+    setOnline(false);
+    const f = fixture();
+    Object.defineProperty(f.document.defaultView.navigator, 'onLine', { value: false });
+    const media = f.document.defaultView.HTMLMediaElement.prototype;
+    media.load = () => {};
+    media.pause = () => {};
+    media.play = () => Promise.resolve();
+    f.setBytes(f.bytes() + '\n## Transcript\n\n0:01 · Saved caption.\n');
+    const cache = new HostTFile('attachments/arbor-videos/abcdefghijk.mp4');
+    cache.extension = 'mp4';
+    cache.stat = { size: bytes, mtime: 1, ctime: 1 };
+    const original = f.app.vault.getAbstractFileByPath;
+    f.app.vault.getAbstractFileByPath = (path) => (path === cache.path ? cache : original(path));
+    let resources = 0;
+    f.app.vault.getResourcePath = (file) => {
+      assert.equal(file, cache);
+      resources++;
+      return 'app://local/video.mp4';
+    };
+    const view = f.factories.get(watchViewType)(f.leaf);
+    f.leaf.view = view;
+    await view.onOpen();
+    await view.setState({ file: f.file.path }, {});
+    const available = bytes > 0 && bytes <= 190_000_000;
+    assert.equal(!!view.contentEl.querySelector('video'), available);
+    assert.equal(resources, available ? 1 : 0);
+    assert.equal(
+      view.contentEl.querySelector('iframe'),
+      null,
+      'offline missing/invalid cache does not start YouTube',
+    );
+    await view.onClose();
+  });
+}
+
 function setOnline(value) {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: value } });
 }

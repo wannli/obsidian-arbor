@@ -17,7 +17,7 @@ The user then clarified that clipping must work the same way as normal articles.
 
 Newest feedback adds subtle current-passage emphasis and a temporary manual-browsing mode. Manual scrolling suspends follow, not playback; a viewport-local Return to playback action resumes following the actual player time without seeking, adopting a new watching position, or writing progress. This is distinct from inspection's saved-position Return action.
 
-This is an Arbor feature. No separate application, backend, Smry integration, API key, transcription provider, yt-dlp integration, download manager, channel-discovery system, or migration is authorized. The user subsequently authorized pushing and promoting tested `dev` into `main`, only after completing the requested background-only centered cue and link-routing fixes; publication follows the existing preview/stable release automation.
+This is an Arbor feature. The initial scope excluded a separate application, backend, Smry integration, API key, transcription provider, yt-dlp integration, download manager, channel-discovery system, or migration. The user subsequently approved an optional desktop yt-dlp command and local attachment playback for iPhone through Sync Plus; [the local-video contract](local-watch-video.md) defines that narrowly scoped addition. Background downloading, servers, and access-control bypass remain outside scope. The user subsequently authorized pushing and promoting tested `dev` into `main`, only after completing the requested background-only centered cue and link-routing fixes; publication follows the existing preview/stable release automation.
 
 ## Acceptance
 

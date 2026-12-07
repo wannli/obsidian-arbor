@@ -13,6 +13,7 @@ import { createWatchMetadata } from './metadata.ts';
 import { createCaptionLoader, parsePastedTranscript } from './captions.ts';
 import { promptTranscript } from './transcript-import.ts';
 import { captionFetch } from './http.ts';
+import { localVideoPath, MAX_LOCAL_VIDEO_BYTES } from './local-video.ts';
 import { WatchView, watchViewType } from './view.ts';
 import type { WatchServices, WatchSegment, WatchPlaybackObservation } from './view.ts';
 
@@ -133,6 +134,7 @@ export class WatchHost {
               destination,
               segments: transcript.segments,
               hasTranscript: transcript.present,
+              localVideoUrl: this.localVideoUrl(destination.videoId),
             };
           },
           save: (file, snapshot, patch) => this.store.save(file, snapshot, patch),
@@ -168,6 +170,18 @@ export class WatchHost {
         }
       }),
     );
+  }
+  private localVideoUrl(videoId: string | undefined): string | undefined {
+    if (!videoId) return;
+    const file = this.app.vault.getAbstractFileByPath(localVideoPath(videoId));
+    if (
+      file instanceof TFile &&
+      file.extension === 'mp4' &&
+      file.stat.size > 0 &&
+      file.stat.size <= MAX_LOCAL_VIDEO_BYTES
+    )
+      return this.app.vault.getResourcePath(file);
+    return;
   }
   playbackObservation(leaf: WorkspaceLeaf): WatchPlaybackObservation | undefined {
     if (this.signal.aborted) return;

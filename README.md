@@ -36,7 +36,7 @@ The video stays above independently scrolling transcript prose. Active videos lo
 
 Click or press Enter on a timed paragraph to inspect that point. A subtle background-only highlight tracks the current passage, centered in the visible transcript area without moving keyboard focus. There is no accent border or rounded highlight card. Manual scrolling pauses follow—not the video. A floating **Return to playback** resumes following the live player without seeking or changing saved progress. Text selection temporarily freezes follow for stable quotations. Inspection's header **Continue from here** and **Return** separately control adoption of or return to the saved watching position.
 
-Missing transcripts are retrieved with the existing Defuddle dependency and appended once without replacing authored body, title, or frontmatter. Retrieval uses actual transcript data, never the video description. Failure offers **Get transcript** retry and **Paste transcript** import for VTT, SRT, or plain text; no times are invented. Saved transcripts remain readable and clippable offline. No video download, Smry service, provider key, backend, or AI service is used.
+Missing transcripts are retrieved with the existing Defuddle dependency and appended once without replacing authored body, title, or frontmatter. Retrieval uses actual transcript data, never the video description. Failure offers **Get transcript** retry and **Paste transcript** import for VTT, SRT, or plain text; no times are invented. Saved transcripts remain readable and clippable offline. Transcript retrieval uses no video downloader, Smry service, provider key, backend, or AI service.
 
 Watch shares normal articles' **Keep clipping** and **Open clippings** commands, highlights, owner pills, and type/relationship editor. A valid selection enables the Keep header icon. Quotations omit visual time prefixes but retain source provenance and a separate timestamp link. Existing compatible clippings work without rewriting their notes.
 
@@ -45,6 +45,18 @@ Playback resume requires optional Number `playback_seconds` declared in the arti
 **Desktop sandbox validation passes:** 853 automated tests, formatting, metadata, strict types, build, and both independent reviews. Fresh live checks verify midpoint centering, background-only emphasis, explicit Markdown access, native-link reopening, decoded prose, and advancing playback during manual browsing. Offline clipping/import checks also pass; both suites verify cleanup. Physical iPhone/iPad/BOOX, e-ink behavior, real Sync transport, and the legacy queued-article backlinks/footer check remain unverified. Personal-vault installation is not part of this workflow.
 
 See [the Watch contract and proof limits](specs/features/youtube-watch.md), [centered-cue and native-link validation](docs/research/261207-watch-centered-links-validation.md), and [the extraction/native validation record](docs/research/261206-defuddle-youtube-validation.md) for transport limitations and technical evidence.
+
+### Optional local video for iPhone
+
+The desktop cache command downloads one permitted YouTube video and creates a compatible MP4 attachment; Watch prefers it over the YouTube iframe, including offline:
+
+```sh
+npm run cache:watch -- --vault /absolute/path/to/vault --url 'https://www.youtube.com/watch?v=VIDEO_ID' --max-mb 190
+```
+
+Requires `yt-dlp`, `ffmpeg`, and `ffprobe` on PATH. The command writes only `attachments/arbor-videos/VIDEO_ID.mp4`, never edits article notes, and does not overwrite an existing attachment. It encodes H.264/AAC at up to 720p and rejects—not truncates—output exceeding its budget. Large or restricted videos may fail; this is not a background download manager.
+
+**Obsidian Sync Plus:** enable **Videos** under Sync → Selective sync on both devices, and do not exclude the attachment folder. The 190 MB cap leaves headroom below the 200 MB per-file limit; total Sync storage still applies. Wait for the MP4 to arrive, then reselect the article in Watch. Native Play controls remain available if iPhone blocks autoplay. Missing attachments retain the existing YouTube/offline-transcript fallback. Physical iPhone playback and actual Sync transfer require human verification; desktop emulation is not evidence for them. See [the local-video contract](specs/features/local-watch-video.md).
 
 ## Start here
 
