@@ -228,6 +228,84 @@ test('explicit Markdown own file-open and refreshes stay source, but a later nor
   }
 });
 
+test('Watch escape owns its delayed native file-open after setViewState resolves, then releases the next link', async () => {
+  let handoffs = 0;
+  const f = fixture({
+    focused: true,
+    watchRoute: async (leaf, file) => {
+      handoffs++;
+      leaf.view = { file, watch: true };
+      return true;
+    },
+  });
+  try {
+    f.router.register({ registerEvent() {} }, () => {});
+    f.leaf.view = { file: f.file, watch: true };
+    const transition = f.leaf.setViewState;
+    f.leaf.setViewState = async (state) => {
+      await transition(state);
+      f.leaf.view = f.view;
+      // Native file-open is deliberately NOT emitted by the setViewState promise.
+    };
+    await f.router.openMarkdownFile(f.file, f.leaf);
+    f.events.get('layout-change')();
+    f.metadataEvents.get('changed')(f.file);
+    await settle();
+    assert.equal(f.leaf.view, f.view);
+    assert.equal(f.view.getMode(), 'source');
+    assert.equal(handoffs, 0);
+    f.events.get('file-open')(f.file);
+    await settle();
+    f.events.get('layout-change')();
+    f.metadataEvents.get('changed')(f.file);
+    await settle();
+    assert.equal(handoffs, 0, 'the delayed own native open must not return to Watch');
+    assert.equal(f.leaf.view, f.view);
+    assert.equal(f.view.getMode(), 'source');
+    f.events.get('file-open')(f.file);
+    await settle();
+    assert.equal(handoffs, 1, 'the next external native link must not be swallowed');
+    assert.equal(f.leaf.view.watch, true);
+  } finally {
+    f.lifetime.abort();
+    f.router.dispose();
+  }
+});
+
+test('same-file Markdown mode choices with no own file-open cannot swallow the next external link', async () => {
+  for (const escape of ['openAsMarkdown', 'openMarkdownFile']) {
+    let enabled = false,
+      handoffs = 0;
+    const f = fixture({
+      watchRoute: async (leaf, file) => {
+        if (!enabled) return false;
+        handoffs++;
+        leaf.view = { file, watch: true };
+        return true;
+      },
+    });
+    try {
+      await f.router.route(f.file);
+      f.router.register({ registerEvent() {} }, () => {});
+      if (escape === 'openAsMarkdown') await f.router.openAsMarkdown(f.view);
+      else await f.router.openMarkdownFile(f.file, f.leaf);
+      assert.equal(f.view.getMode(), 'source');
+      enabled = true;
+      f.events.get('layout-change')();
+      f.metadataEvents.get('changed')(f.file);
+      await settle();
+      assert.equal(handoffs, 0);
+      f.events.get('file-open')(f.file);
+      await settle();
+      assert.equal(handoffs, 1);
+      assert.equal(f.leaf.view.watch, true);
+    } finally {
+      f.lifetime.abort();
+      f.router.dispose();
+    }
+  }
+});
+
 test('native link handoff uses matching-editor byte guards, not focus as a dirty-editor bypass', async () => {
   for (const focused of [true, false]) {
     let attempts = 0,

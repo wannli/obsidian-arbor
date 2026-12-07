@@ -371,8 +371,19 @@ try {
     if (!markdown) throw Error('The deliberate Markdown escape is unavailable.');
     markdown.click();
     await wait(() => leaf.view.getViewType() === 'markdown' && leaf.view.file === state.file && leaf.view.getMode() === 'source', 'deliberate Markdown escape');
-    if (leaf.view.editor.getValue() !== await app.vault.read(state.file)) throw Error('The source editor is not clean; preserve it rather than navigating.');
-    await app.workspace.openLinkText(state.file.path, '', false);
+    const sourceView = leaf.view, file = state.file, path = state.path;
+    const member = () => {
+      let found = false;
+      app.workspace.iterateAllLeaves(candidate => { if (candidate === leaf) found = true; });
+      return found;
+    };
+    const owned = () => window.__arborWatchLiveProbe === state && member() && app.workspace.activeLeaf === leaf && state.file === file && file.path === path && app.vault.getAbstractFileByPath(path) === file;
+    const saved = await app.vault.read(file);
+    if (!owned() || leaf.view !== sourceView || sourceView.file !== file || sourceView.getMode() !== 'source' || sourceView.editor.getValue() !== saved) throw Error('The source editor changed or is not clean; preserve it rather than navigating.');
+    // A real new navigation, not Obsidian's optimized same-file/subpath jump.
+    await leaf.setViewState({type:'empty'});
+    if (!owned() || leaf.view.getViewType() !== 'empty') throw Error('The owned navigation context changed; do not open another link.');
+    await app.workspace.openLinkText(path, '', false);
     await wait(() => app.workspace.activeLeaf === leaf && leaf.view.getViewType() === 'arbor-youtube-watch' && leaf.view.file === state.file, 'native link returning to Watch after an explicit Markdown visit');
     state.watchView = leaf.view;
     await wait(() => leaf.view.containerEl.querySelectorAll('.arbor-watch-text').length > 20, 'saved transcript presentation after link navigation');
