@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { JSDOM } from 'jsdom';
 import { bundleTest } from './support/bundle.mjs';
 
 const { registerArticleCapture, Modal, Notice } = await bundleTest(
@@ -36,6 +37,7 @@ const { registerArticleCapture, Modal, Notice } = await bundleTest(
 function fixture(explain = async () => ({ fileClasses: ['essay'] }), onSaved = () => {}) {
   Notice.messages = [];
   const files = new Map();
+  const dom = new JSDOM('<div class="workspace"></div>');
   const root = { path: '' };
   const opened = [];
   const events = [];
@@ -52,8 +54,11 @@ function fixture(explain = async () => ({ fileClasses: ['essay'] }), onSaved = (
   const plugin = {
     addCommand: (command) => commands.push(command),
     registerEvent: (event) => events.push(event),
+    registerDomEvent: (target, name, callback, options) =>
+      target.addEventListener(name, callback, options),
     app: {
       workspace: {
+        containerEl: dom.window.document.querySelector('.workspace'),
         on: (name, callback) => ({ name, callback }),
         getActiveFile: () => ({ path: 'Reading.md' }),
         getLeaf: () => ({ openFile: async (file) => opened.push(file.path) }),
@@ -77,7 +82,7 @@ function fixture(explain = async () => ({ fileClasses: ['essay'] }), onSaved = (
     () => 'essay',
     onSaved,
   );
-  return { files, opened, events, commands };
+  return { files, opened, events, commands, dom };
 }
 const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -210,6 +215,86 @@ test('successful manual and link saves hand the saved identity to the shared ext
   assert.equal(triggered.length, 2);
   assert.equal(triggered[1], triggered[0]);
   assert.equal(f.files.size, 1);
+});
+
+test('clicking a rendered external URL offers saving instead of navigating', async () => {
+  const f = fixture();
+  const doc = f.dom.window.document;
+  const preview = doc.createElement('div');
+  preview.className = 'markdown-preview-view';
+  preview.innerHTML =
+    '<a class="external-link" href="https://example.org/article#part"><span>Article</span></a>';
+  doc.querySelector('.workspace').append(preview);
+  const link = preview.querySelector('a');
+  let nativeClicks = 0;
+  link.addEventListener('click', () => nativeClicks++);
+  const click = new f.dom.window.MouseEvent('click', { bubbles: true, cancelable: true });
+  link.querySelector('span').dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true, 'browser navigation must be prevented');
+  assert.equal(nativeClicks, 0, 'native click handlers must not receive the intercepted click');
+  assert.equal(Modal.latest.title, 'Open or save link');
+  assert.equal(f.files.size, 0, 'opening the choice must not save automatically');
+  await Modal.latest.settings
+    .flatMap((setting) => setting.buttons)
+    .find((button) => button.title === 'Save to Inbox')
+    .click();
+  assert.equal(f.files.size, 1);
+  assert.deepEqual(f.opened, [], 'saving a link must leave the current article alone');
+});
+
+test('open in browser uses the original URL, including its fragment, without saving', () => {
+  const f = fixture();
+  const doc = f.dom.window.document;
+  const preview = doc.createElement('div');
+  preview.className = 'markdown-preview-view';
+  preview.innerHTML =
+    '<a class="external-link" href="https://example.org/article#part">Article</a>';
+  doc.querySelector('.workspace').append(preview);
+  const opened = [];
+  f.dom.window.open = (...args) => opened.push(args);
+  preview
+    .querySelector('a')
+    .dispatchEvent(new f.dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  Modal.latest.settings
+    .flatMap((setting) => setting.buttons)
+    .find((button) => button.title === 'Open in browser')
+    .click();
+  assert.deepEqual(opened, [['https://example.org/article#part', '_blank', 'noopener']]);
+  assert.equal(f.files.size, 0);
+  assert.equal(Modal.latest.closed, true);
+});
+
+test('only ordinary rendered HTTP(S) links are intercepted', () => {
+  const f = fixture();
+  const doc = f.dom.window.document;
+  const preview = doc.createElement('div');
+  preview.className = 'markdown-preview-view';
+  preview.innerHTML =
+    '<a class="external-link" href="https://example.org/a">Article</a><a class="external-link" href="mailto:hi@example.org">Mail</a>';
+  doc.querySelector('.workspace').append(preview);
+  const [article, mail] = preview.querySelectorAll('a');
+  const events = [
+    [article, { metaKey: true }],
+    [article, { ctrlKey: true }],
+    [article, { button: 1 }],
+    [mail, {}],
+  ];
+  const source = doc.createElement('div');
+  source.className = 'markdown-source-view';
+  source.innerHTML = '<a class="external-link" href="https://example.org/a">Edit</a>';
+  doc.querySelector('.workspace').append(source);
+  events.push([source.querySelector('a'), {}]);
+  const prior = Modal.latest;
+  for (const [link, options] of events) {
+    const click = new f.dom.window.MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      ...options,
+    });
+    link.dispatchEvent(click);
+    assert.equal(click.defaultPrevented, false);
+    assert.equal(Modal.latest, prior);
+  }
 });
 
 test('cancelling manual capture creates nothing', () => {

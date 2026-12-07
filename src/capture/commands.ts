@@ -99,6 +99,39 @@ export function registerArticleCapture(
     name: 'Save URL to Inbox',
     callback: () => new CaptureArticleModal(plugin, (url) => save(url, true)).open(),
   });
+  // Capture before Obsidian's delegated link handler launches the browser.
+  const root = plugin.app.workspace.containerEl;
+  // Headless hosts have no workspace DOM; the context-menu and command still work there.
+  if (root)
+    plugin.registerDomEvent(
+      root.ownerDocument,
+      'click',
+      (event) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        const target = event.target as Element | null;
+        if (target?.nodeType !== 1) return;
+        const link = target.closest<HTMLAnchorElement>('a.external-link[href]');
+        if (!link || !root.contains(link) || !link.closest('.markdown-preview-view')) return;
+        const url = link.href;
+        try {
+          normalizeCaptureUrl(url);
+        } catch {
+          return;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        new LinkChoiceModal(plugin, url, (chosen) => save(chosen, false)).open();
+      },
+      true,
+    );
   plugin.registerEvent(
     plugin.app.workspace.on('url-menu', (menu, url) => {
       try {
@@ -116,6 +149,52 @@ export function registerArticleCapture(
       );
     }),
   );
+}
+
+class LinkChoiceModal extends Modal {
+  private busy = false;
+  constructor(
+    plugin: Plugin,
+    private readonly url: string,
+    private readonly save: (url: string) => Promise<boolean>,
+  ) {
+    super(plugin.app);
+  }
+  onOpen(): void {
+    this.setTitle('Open or save link');
+    this.contentEl.createEl('p', { text: this.url });
+    new Setting(this.contentEl)
+      .addButton((button) =>
+        button
+          .setButtonText('Save to Inbox')
+          .setCta()
+          .onClick(async () => {
+            if (this.busy) return;
+            this.busy = true;
+            button.setDisabled(true);
+            try {
+              if (await this.save(this.url)) this.close();
+            } finally {
+              this.busy = false;
+              button.setDisabled(false);
+            }
+          }),
+      )
+      .addButton((button) =>
+        button.setButtonText('Open in browser').onClick(() => {
+          this.close();
+          this.app.workspace.containerEl.ownerDocument.defaultView?.open(
+            this.url,
+            '_blank',
+            'noopener',
+          );
+        }),
+      )
+      .addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()));
+  }
+  onClose(): void {
+    this.contentEl.empty();
+  }
 }
 
 class CaptureArticleModal extends Modal {
