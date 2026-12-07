@@ -170,6 +170,20 @@ try {
     if (document.activeElement !== focused) throw Error('Current-paragraph emphasis stole keyboard focus.');
     return {parked, returnVisible:true};
   })()`);
+  result.playerWhileBrowsing = await samplePlayer();
+  assert.equal(
+    result.playerWhileBrowsing.paused,
+    false,
+    'Manual browsing must not pause the video',
+  );
+  assert.ok(
+    result.playerWhileBrowsing.currentTime > result.player.currentTime + 2,
+    'The video must keep advancing while transcript following is paused',
+  );
+  await host.evaluate(`(() => {
+    const transcript = window.__arborWatchLiveProbe.leaf.view.containerEl.querySelector('.arbor-watch-transcript');
+    if (Math.abs(transcript.scrollTop - ${browsing.parked}) > 2) throw Error('Progress updates interrupted the parked transcript.');
+  })()`);
   await host.screenshot('watch-live-browsing-narrow-390.png');
   await host.evaluate(`(async () => {
     const root = window.__arborWatchLiveProbe.leaf.view.containerEl;
@@ -188,11 +202,12 @@ try {
     'Browsing and returning must not pause the video',
   );
   assert.ok(
-    result.playerAfterReturn.currentTime > result.player.currentTime + 2,
+    result.playerAfterReturn.currentTime > result.playerWhileBrowsing.currentTime + 2,
     'Returning must not seek backward to the saved watching position',
   );
   result.activeParagraphEmphasis = true;
   result.manualScrollPausesFollow = true;
+  result.videoKeepsPlayingWhileBrowsing = true;
   result.floatingReturnResumesFollow = true;
   result.returnPreservesPlayback = true;
   await host.screenshot('watch-live-defuddle-narrow-390.png');
