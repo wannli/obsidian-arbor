@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { connect, safe } from './support/host.mjs';
+import { sameWatchFixture } from './support/watch-fixture.mjs';
 
 // Opt-in live YouTube check; never invoked by npm test/check.
 await safe(new URL('../.sandbox/vault/Arbor Watch Live preflight.md', import.meta.url));
 const host = await connect({ timeout: 90_000 });
+const stamp = Date.now().toString(36);
+const fixturePath = `Arbor Watch Live ${stamp}.md`;
 let result;
+let failure;
 let metricsChanged = false;
 let sidebars;
 const restoreSidebars = async () => {
@@ -16,18 +20,128 @@ const restoreSidebars = async () => {
   })()`);
   sidebars = undefined;
 };
+const screenshot = async (name) => {
+  await host.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+  await host.evaluate('new Promise(resolve => setTimeout(resolve, 250))');
+  await host.screenshot(name);
+};
+// Reused public-API guards, executed afresh at each CDP compare-and-swap boundary.
+const cleanupGuards = `
+  const state = window.__arborWatchLiveProbe;
+  const path = ${JSON.stringify(fixturePath)}, stamp = ${JSON.stringify(stamp)};
+  if (!state || state.stamp !== stamp || state.path !== path || !state.file || !state.verified || typeof state.verifiedSnapshot !== 'string') throw Error('Fixture proof is missing or belongs to another run; retain probe.');
+  const currentFile = () => state.file.path === path && app.vault.getAbstractFileByPath(path) === state.file;
+  const member = target => {
+    let found = false;
+    app.workspace.iterateAllLeaves(leaf => { if (leaf === target) found = true; });
+    return found;
+  };
+  const showsFixture = view => view.file === state.file || view.file?.path === path || view.getState?.()?.file === path;
+  const assertOwner = () => {
+    if (window.__arborWatchLiveProbe !== state || !currentFile() || !member(state.leaf) || state.leaf.view !== state.watchView || state.watchView?.leaf !== state.leaf || state.watchView.app !== app || state.watchView.getViewType() !== 'arbor-youtube-watch' || state.watchView.file !== state.file) throw Error('Fixture identity or owned view changed; retain probe.');
+  };
+  const assertClean = bytes => {
+    app.workspace.iterateAllLeaves(leaf => {
+      const view = leaf.view;
+      if (showsFixture(view) && view.getViewType() === 'markdown' && view.getMode() === 'source' && (!view.editor || view.editor.getValue() !== bytes)) throw Error('A dirty fixture editor must be retained.');
+      if (leaf !== state.leaf && showsFixture(view)) throw Error('Another leaf is showing the fixture; retain it.');
+    });
+  };
+`;
+const cleanupFixture = async () => {
+  // Phase 1 is read-only. Preserve the pinned proof even if later ownership,
+  // dirty-editor or byte checks refuse cleanup, then prove all non-progress bytes.
+  const verifiedSnapshot = await host.evaluate(`(() => {
+    const state = window.__arborWatchLiveProbe;
+    if (!state) return null;
+    if (state.stamp !== ${JSON.stringify(stamp)} || state.path !== ${JSON.stringify(fixturePath)} || !state.verified || typeof state.verifiedSnapshot !== 'string') throw Error('No pinned verified snapshot is available; retain probe.');
+    return state.verifiedSnapshot;
+  })()`);
+  if (verifiedSnapshot === null) {
+    if (result) throw new Error('The verified fixture probe disappeared before cleanup.');
+    return false;
+  }
+  await host.save(`watch-live-${stamp}-source.md`, verifiedSnapshot);
+  const preflight = await host.evaluate(`(async () => {
+    ${cleanupGuards}
+    if (state.cleanupPhase !== undefined || state.verifiedSnapshot !== ${JSON.stringify(verifiedSnapshot)}) throw Error('Fixture proof changed or an earlier cleanup is uncertain; reconcile without retrying.');
+    assertOwner();
+    const bytes = await app.vault.read(state.file);
+    assertOwner(); assertClean(bytes);
+    return {bytes, verifiedSnapshot: state.verifiedSnapshot};
+  })()`);
+  assert.equal(
+    preflight.verifiedSnapshot,
+    verifiedSnapshot,
+    'Pinned source proof changed during preflight.',
+  );
+  assert.ok(
+    sameWatchFixture(preflight.verifiedSnapshot, preflight.bytes),
+    'Fixture bytes failed the full pre-close proof; retain source and probe.',
+  );
+
+  // Phase 2 CAS checks the exact proven bytes, then closes only our live view.
+  const postClose = await host.evaluate(`(async () => {
+    ${cleanupGuards}
+    if (state.cleanupPhase !== undefined || state.verifiedSnapshot !== ${JSON.stringify(preflight.verifiedSnapshot)}) throw Error('Fixture proof changed before close; retain probe.');
+    assertOwner();
+    const bytes = await app.vault.read(state.file);
+    assertOwner(); assertClean(bytes);
+    if (state.cleanupPhase !== undefined || bytes !== ${JSON.stringify(preflight.bytes)}) throw Error('Fixture changed before close; retain it without retrying.');
+    state.cleanupPhase = 'closing';
+    await state.watchView.onClose();
+    assertOwner();
+    const post = await app.vault.read(state.file);
+    assertOwner(); assertClean(post);
+    state.cleanupPhase = 'closed';
+    return post;
+  })()`);
+  assert.ok(
+    sameWatchFixture(preflight.verifiedSnapshot, postClose),
+    'Post-flush fixture bytes failed full proof; do not detach or delete.',
+  );
+
+  // Phase 3 CAS checks post-flush bytes before detach, and again before deletion.
+  return host.evaluate(`(async () => {
+    ${cleanupGuards}
+    if (state.cleanupPhase !== 'closed' || state.verifiedSnapshot !== ${JSON.stringify(preflight.verifiedSnapshot)}) throw Error('Closed fixture proof changed; retain probe.');
+    assertOwner();
+    const bytes = await app.vault.read(state.file);
+    assertOwner(); assertClean(bytes);
+    if (state.cleanupPhase !== 'closed' || bytes !== ${JSON.stringify(postClose)}) throw Error('Fixture changed after close; do not detach or delete.');
+    const restore = app.workspace.activeLeaf === state.leaf;
+    state.cleanupPhase = 'detaching';
+    state.leaf.detach();
+    if (member(state.leaf)) throw Error('Owned fixture leaf was not detached; retain probe.');
+    state.cleanupPhase = 'detached';
+    if (restore && member(state.originalLeaf)) app.workspace.setActiveLeaf(state.originalLeaf, {focus: false});
+    if (!currentFile()) throw Error('Fixture identity changed after detach; retain probe.');
+    const finalBytes = await app.vault.read(state.file);
+    if (window.__arborWatchLiveProbe !== state || state.cleanupPhase !== 'detached' || member(state.leaf) || !currentFile() || (state.watchView.file !== state.file && state.watchView.file !== null) || finalBytes !== ${JSON.stringify(postClose)}) throw Error('Fixture changed before deletion; retain source and probe.');
+    assertClean(finalBytes);
+    state.cleanupPhase = 'deleting';
+    await app.vault.delete(state.file);
+    if (window.__arborWatchLiveProbe !== state || app.vault.getAbstractFileByPath(path) !== null) throw Error('Fixture deletion is uncertain; retain probe and do not retry.');
+    delete window.__arborWatchLiveProbe;
+    return true;
+  })()`);
+};
 try {
   result = await host.evaluate(String.raw`(async () => {
+    if ('__arborWatchLiveProbe' in window) throw Error('Reconcile the pending live fixture probe before starting another run.');
     const plugin = app.plugins.plugins.arbor, fileclass = app.plugins.plugins.fileclass;
     const config = plugin?.configuration();
     if (!config?.bindingProperty || !plugin.articleClass || !fileclass?.api) throw Error('Load Arbor and Fileclass in the owned sandbox first.');
-    const stamp = Date.now().toString(36), path = 'Arbor Watch Live ' + stamp + '.md';
+    const stamp = ${JSON.stringify(stamp)}, path = ${JSON.stringify(fixturePath)};
     if (app.vault.getAbstractFileByPath(path)) throw Error('Live fixture already exists.');
     const originalLeaf = app.workspace.activeLeaf;
     const body = '\n\nThis synthetic source text must survive transcript retrieval.\n';
     const initial = '---\n' + JSON.stringify(config.bindingProperty) + ': ' + JSON.stringify(plugin.articleClass) + '\nreading: inbox\ntitle: Arbor live Defuddle acceptance\nurl: https://www.youtube.com/watch?v=oXqDllZfe5g\nplayback_seconds: 12\nwatch_probe: ' + stamp + '\n---' + body;
+    const probe = { originalLeaf, body, stamp, path };
+    window.__arborWatchLiveProbe = probe; // Reserve ownership before an asynchronous create.
     const file = await app.vault.create(path, initial);
-    window.__arborWatchLiveProbe = { file, originalLeaf, body, stamp };
+    if (window.__arborWatchLiveProbe !== probe) throw Error('Fixture creation ownership changed; reconcile without overwriting the pending probe.');
+    probe.file = file;
     const wait = async (check, label) => {
       for (let i = 0; i < 300; i++) {
         const value = await check(); if (value) return value;
@@ -63,7 +177,7 @@ try {
     window.__arborWatchLiveProbe.verified = true;
     window.__arborWatchLiveProbe.verifiedSnapshot = saved;
     await wait(() => plugin.testing.inspectWatchPlayback(leaf)?.ready, 'fixture player API readiness');
-    return { path, videoId: 'oXqDllZfe5g', transcriptParagraphs: root.querySelectorAll('.arbor-watch-paragraph').length,
+    return { path, stamp, cleanupVerified: false, videoId: 'oXqDllZfe5g', transcriptParagraphs: root.querySelectorAll('.arbor-watch-paragraph').length,
       clickablePassages: root.querySelectorAll('.arbor-watch-timed').length,
       videoVisibleAfterTranscriptScroll: true, noManualPlayerControls: true, noFollowToggleBar: true, noVisibleTimeButtons: true, sourceBodyPreserved: true,
       unknownPropertyPreserved: true, humanTitlePreserved: true, nativeHeaderActions: true, noBackButton: true,
@@ -73,7 +187,7 @@ try {
   assert.ok(result.clickablePassages > 20);
   assert.equal(result.videoVisibleAfterTranscriptScroll, true);
   assert.equal(result.status, '', 'The ready player must not expose partial-API startup errors');
-  await host.screenshot('watch-live-defuddle-desktop.png');
+  await screenshot('watch-live-defuddle-desktop.png');
   // Bind playback inspection to THIS fixture's iframe, not another open tab for
   // the same video. DOM's frame-owner ID identifies its out-of-process target.
   const handle = await host.call('Runtime.evaluate', {
@@ -200,7 +314,7 @@ try {
     Math.abs(result.cueWhileBrowsing.apiTime - result.playerWhileBrowsing.currentTime) < 2.5,
     'The source player API must agree with the actual fixture media clock',
   );
-  await host.screenshot('watch-live-browsing-narrow-390.png');
+  await screenshot('watch-live-browsing-narrow-390.png');
   await host.evaluate(`(async () => {
     const root = window.__arborWatchLiveProbe.leaf.view.containerEl;
     [...root.querySelectorAll('button')].find(button => button.textContent.trim() === 'Return to playback').click();
@@ -232,53 +346,54 @@ try {
   result.videoKeepsPlayingWhileBrowsing = true;
   result.floatingReturnResumesFollow = true;
   result.returnPreservesPlayback = true;
-  await host.screenshot('watch-live-defuddle-narrow-390.png');
+  await screenshot('watch-live-defuddle-narrow-390.png');
   await host.call('Emulation.clearDeviceMetricsOverride');
   metricsChanged = false;
   await restoreSidebars();
-  result.errors = host.errors;
-  await host.save(
-    'watch-live-defuddle.json',
-    JSON.stringify({ time: new Date().toISOString(), result }, null, 2),
-  );
-  console.log(JSON.stringify(result, null, 2));
+} catch (error) {
+  failure = error;
 } finally {
-  if (metricsChanged) await host.call('Emulation.clearDeviceMetricsOverride').catch(() => {});
-  await restoreSidebars().catch(() => {});
-  await host
-    .evaluate(
-      `(async () => {
-    const state=window.__arborWatchLiveProbe; if(!state)return;
-    const currentFile = () => app.vault.getAbstractFileByPath(state.file.path) === state.file;
-    const hasDirtyEditor = bytes => {
-      let dirty = false;
-      app.workspace.iterateAllLeaves(leaf => {
-        if (leaf.view.file === state.file && leaf.view.getViewType() === 'markdown' && leaf.view.getMode() === 'source' && leaf.view.editor.getValue() !== bytes) dirty = true;
-      });
-      return dirty;
-    };
-    const beforeClose = currentFile() ? await app.vault.read(state.file) : undefined;
-    const dirty = beforeClose !== undefined && hasDirtyEditor(beforeClose);
-    const ownsLeaf = state.watchView && state.leaf?.view === state.watchView && state.watchView.file === state.file;
-    const restore = ownsLeaf && !dirty && app.workspace.activeLeaf === state.leaf;
-    if (ownsLeaf && !dirty) {
-      await state.watchView.onClose();
-      if (state.leaf.view === state.watchView && state.watchView.file === state.file) state.leaf.detach();
+  const cleanupErrors = [];
+  try {
+    if (metricsChanged) {
+      try {
+        await host.call('Emulation.clearDeviceMetricsOverride');
+      } catch (error) {
+        cleanupErrors.push(error);
+      }
     }
-    if(state.verified && !dirty && currentFile()) {
-      const bytes=await app.vault.read(state.file);
-      const withoutProgress = text => {
-        const boundary = text.indexOf(String.fromCharCode(10) + '---' + String.fromCharCode(10), 4);
-        if (boundary < 0) return text;
-        const head = text.slice(0, boundary + 5).replace(/^playback_seconds: [0-9]+(?:[.][0-9]+)?$/mu, 'playback_seconds: <position>').split(String.fromCharCode(10)).filter(line => !line.startsWith('bookmark: ')).join(String.fromCharCode(10));
-        return head + text.slice(boundary + 5);
-      };
-      if (!hasDirtyEditor(bytes) && withoutProgress(bytes) === withoutProgress(state.verifiedSnapshot) && bytes.includes('watch_probe: '+state.stamp)) await app.vault.delete(state.file);
+    try {
+      await restoreSidebars();
+    } catch (error) {
+      cleanupErrors.push(error);
     }
-    if(restore && state.originalLeaf?.view?.containerEl?.isConnected) app.workspace.setActiveLeaf(state.originalLeaf,{focus:true});
-    delete window.__arborWatchLiveProbe;
-  })()`,
-    )
-    .catch((error) => console.error('Live fixture cleanup failed:', error.message));
-  host.close();
+    try {
+      const verified = await cleanupFixture();
+      if (result) result.cleanupVerified = verified;
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+    if (cleanupErrors.length)
+      throw new AggregateError(
+        failure ? [failure, ...cleanupErrors] : cleanupErrors,
+        `Live fixture cleanup failed for ${fixturePath}; retain/reconcile pending probe and source evidence.`,
+      );
+    if (!failure && result) {
+      assert.equal(
+        result.cleanupVerified,
+        true,
+        'A passing native gate requires verified cleanup.',
+      );
+      result.sourceEvidence = `watch-live-${stamp}-source.md`;
+      result.errors = host.errors;
+      await host.save(
+        'watch-live-defuddle.json',
+        JSON.stringify({ time: new Date().toISOString(), result }, null, 2),
+      );
+      console.log(JSON.stringify(result, null, 2));
+    }
+  } finally {
+    host.close();
+  }
 }
+if (failure) throw failure;
