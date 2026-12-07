@@ -42,7 +42,9 @@ export class ReadingRouter {
       this.watchOpen = undefined;
       if (file && leaf?.view instanceof MarkdownView && leaf.view.file === file) {
         const choice = this.markdownChoices.get(leaf);
-        if (!(choice?.file === file && choice.opening)) {
+        if (choice?.file === file && choice.opening) {
+          choice.opening = false;
+        } else {
           this.markdownChoices.delete(leaf);
           if (this.watchRoute) this.watchOpen = { leaf, view: leaf.view, file };
         }
@@ -116,6 +118,7 @@ export class ReadingRouter {
   /** Explicit Watch escape; mark this leaf before native file-open events can reroute it. */
   async openMarkdownFile(file: TFile, leaf: WorkspaceLeaf): Promise<void> {
     if (this.signal.aborted) return;
+    const expectsFileOpen = !(leaf.view instanceof MarkdownView) || leaf.view.file !== file;
     this.readingTurn++;
     this.watchOpen = undefined;
     const choice = { file, opening: true };
@@ -134,7 +137,9 @@ export class ReadingRouter {
       }
       throw error;
     } finally {
-      choice.opening = false;
+      // Cross-view/file opens may announce file-open after this promise settles. Only that
+      // event consumes their marker; a same-file native mode change may emit no event at all.
+      if (!expectsFileOpen) choice.opening = false;
     }
   }
 
