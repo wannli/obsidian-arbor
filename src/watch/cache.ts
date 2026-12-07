@@ -23,6 +23,7 @@ type Inventory = { wanted: Set<string>; done: Set<string>; ids: Set<string> };
 export class WatchCacheCoordinator {
   private readonly options: WatchCacheCoordinatorOptions;
   private requested = false;
+  private retryRequested = false;
   private running?: Promise<void>;
   private timer?: ReturnType<typeof setTimeout>;
   private disposed = false;
@@ -36,9 +37,10 @@ export class WatchCacheCoordinator {
     if (options.signal.aborted) this.dispose();
   }
 
-  request(): void {
+  request({ retryFailed = false }: { retryFailed?: boolean } = {}): void {
     if (this.disposed || this.options.signal.aborted) return;
     this.requested = true;
+    this.retryRequested ||= retryFailed;
     if (!this.running) this.start();
   }
 
@@ -100,6 +102,12 @@ export class WatchCacheCoordinator {
   private async drain(): Promise<void> {
     while (this.requested && !this.disposed && !this.options.signal.aborted) {
       this.requested = false;
+      if (this.retryRequested) {
+        this.retryRequested = false;
+        this.retryAt.clear();
+        if (this.timer !== undefined) clearTimeout(this.timer);
+        this.timer = undefined;
+      }
       try {
         if (!(await this.options.ready())) continue;
         const inventory = await this.inventory();

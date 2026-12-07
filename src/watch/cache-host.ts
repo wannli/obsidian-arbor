@@ -34,6 +34,15 @@ export async function registerWatchVideoCache(
     },
     report: (error) => console.warn('Arbor video cache:', error),
   });
+  plugin.addCommand({
+    id: 'cache-watch-videos',
+    name: 'Cache Watch videos now',
+    checkCallback: (checking) => {
+      if (signal.aborted) return false;
+      if (!checking) coordinator.request({ retryFailed: true });
+      return true;
+    },
+  });
   const request = () => coordinator.request();
   plugin.register(() => coordinator.dispose());
   plugin.registerEvent(plugin.app.metadataCache.on('changed', request));
