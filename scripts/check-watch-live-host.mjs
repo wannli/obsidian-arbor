@@ -41,6 +41,7 @@ try {
     const iframe = await wait(() => root.querySelector('iframe'), 'automatic player iframe');
     if (new URL(iframe.src).searchParams.get('autoplay') !== '1') throw Error('Player was not configured for automatic playback.');
     window.__arborWatchLiveProbe.verified = true;
+    window.__arborWatchLiveProbe.verifiedSnapshot = saved;
     return { path, videoId: 'oXqDllZfe5g', transcriptParagraphs: root.querySelectorAll('.arbor-watch-paragraph').length,
       seekControls: root.querySelectorAll('.arbor-watch-seek').length, sourceBodyPreserved: true,
       unknownPropertyPreserved: true, humanTitlePreserved: true, nativeHeaderActions: true, noBackButton: true,
@@ -49,28 +50,44 @@ try {
   })()`);
   assert.ok(result.seekControls > 20);
   await host.screenshot('watch-live-defuddle-desktop.png');
+  // Bind playback inspection to THIS fixture's iframe, not another open tab for
+  // the same video. DOM's frame-owner ID identifies its out-of-process target.
+  const handle = await host.call('Runtime.evaluate', {
+    expression: `window.__arborWatchLiveProbe.leaf.view.containerEl.querySelector('iframe')`,
+  });
+  const { node } = await host.call('DOM.describeNode', { objectId: handle.result.objectId });
   const targets = await host.call('Target.getTargets');
-  const frame = targets.targetInfos.find(
-    (target) => target.type === 'iframe' && target.url.includes('/embed/oXqDllZfe5g'),
-  );
+  const frame = targets.targetInfos.find((target) => target.targetId === node.frameId);
+  const inspectPlayer = `new Promise(resolve => setTimeout(() => {const v=document.querySelector('video');resolve(v ? {paused:v.paused,currentTime:v.currentTime,readyState:v.readyState,error:v.error?.code} : {videoElement:false});},4000))`;
   if (frame) {
     const session = await host.call('Target.attachToTarget', {
       targetId: frame.targetId,
       flatten: true,
     });
     try {
-      result.player = await host.evaluate(
-        `new Promise(resolve => setTimeout(() => {const v=document.querySelector('video');resolve(v ? {paused:v.paused,currentTime:v.currentTime,readyState:v.readyState,error:v.error?.code} : {videoElement:false});},4000))`,
-        session.sessionId,
-      );
+      result.player = await host.evaluate(inspectPlayer, session.sessionId);
     } finally {
       await host.call('Target.detachFromTarget', { sessionId: session.sessionId });
     }
-  } else
+  } else if (node.frameId) {
+    const world = await host.call('Page.createIsolatedWorld', {
+      frameId: node.frameId,
+      worldName: 'arbor-watch-live-probe',
+    });
+    const inspected = await host.call('Runtime.evaluate', {
+      expression: inspectPlayer,
+      contextId: world.executionContextId,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (inspected.exceptionDetails) throw new Error(JSON.stringify(inspected.exceptionDetails));
+    result.player = inspected.result.value;
+  } else {
     result.player = {
       inspected: false,
-      reason: 'No separate iframe target exposed; autoplay request is not playback proof.',
+      reason: 'No fixture frame ID exposed; autoplay request is not playback proof.',
     };
+  }
   result.errors = host.errors;
   await host.save(
     'watch-live-defuddle.json',
@@ -82,12 +99,14 @@ try {
     .evaluate(
       `(async () => {
     const state=window.__arborWatchLiveProbe; if(!state)return;
+    const restore = app.workspace.activeLeaf === state.leaf;
     state.leaf?.detach();
     if(state.verified && app.vault.getAbstractFileByPath(state.file.path)===state.file) {
       const bytes=await app.vault.read(state.file);
-      if(bytes.includes(state.body+'\\n## Transcript\\n') && bytes.includes('watch_probe: '+state.stamp)) await app.vault.delete(state.file);
+      const bodyOf = text => text.replace(/^---\\r?\\n[\\s\\S]*?\\r?\\n---/, '');
+      if(bodyOf(bytes) === bodyOf(state.verifiedSnapshot) && bytes.includes('watch_probe: '+state.stamp)) await app.vault.delete(state.file);
     }
-    if(state.originalLeaf?.view?.containerEl?.isConnected) app.workspace.setActiveLeaf(state.originalLeaf,{focus:true});
+    if(restore && state.originalLeaf?.view?.containerEl?.isConnected) app.workspace.setActiveLeaf(state.originalLeaf,{focus:true});
     delete window.__arborWatchLiveProbe;
   })()`,
     )

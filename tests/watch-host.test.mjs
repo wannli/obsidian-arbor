@@ -263,6 +263,11 @@ for (const [heading, prefix] of [
       await leaf.view.setState({ file: f.file.path }, {});
       const transcript = leaf.contentEl.querySelector('.arbor-watch-transcript');
       assert.match(transcript.textContent, /Actual caption paragraph/u);
+      assert.equal(
+        (transcript.textContent.match(/0:12/gu) ?? []).length,
+        1,
+        'the timestamp should be displayed only once',
+      );
       assert.doesNotMatch(transcript.textContent, /Video body|not transcript content/u);
       const node = transcript.querySelector('.arbor-watch-text').firstChild;
       const range = f.document.createRange();

@@ -427,7 +427,11 @@ export class WatchView extends ItemView {
       p.dataset.index = String(index);
       if (seg.seconds !== undefined) {
         const seek = p.createEl('button', {
-          text: formatTime(seg.seconds),
+          // Saved timed paragraphs already show their timestamp. Keep that source text
+          // selectable and use a compact seek glyph instead of displaying the time twice.
+          text: seg.text.trimStart().startsWith(formatTime(seg.seconds))
+            ? '▶'
+            : formatTime(seg.seconds),
           cls: 'arbor-watch-seek',
         });
         seek.setAttribute('aria-label', `Seek to ${formatTime(seg.seconds)}`);

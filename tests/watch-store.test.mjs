@@ -316,6 +316,183 @@ for (const [name, mutate] of [
   });
 }
 
+test('read after a transcript append waits through Fileclass reindexing without repeating the mutation', async () => {
+  const f = transcriptFixture();
+  const explain = f.plugin().api.explain;
+  const process = f.app.vault.process;
+  let reindexing = false;
+  let inspections = 0;
+  let writes = 0;
+  f.plugin().api.explain = async (...args) => {
+    if (reindexing) {
+      inspections++;
+      if (inspections === 1) return null;
+      if (inspections === 2) return { fileClasses: [], fields: [] };
+      if (inspections === 3) return { fileClasses: undefined, fields: [] };
+    }
+    return explain(...args);
+  };
+  f.app.vault.process = async (...args) => {
+    writes++;
+    await process(...args);
+    reindexing = true;
+  };
+  const original = f.bytes();
+  const saved = await f.store.appendTranscript(f.file, original, 'M7lc1UVf-VE', '0:12 · Caption.');
+  const result = await f.store.read(f.file);
+  assert.equal(result.snapshot, saved);
+  assert.equal(result.playbackSupported, true);
+  assert.ok(result.snapshot.startsWith(original));
+  assert.ok(result.snapshot.endsWith('## Transcript\n\n0:12 · Caption.\n'));
+  assert.equal(writes, 1);
+});
+
+for (const [name, negative] of [
+  ['nonmember', { fileClasses: [], fields: [] }],
+  ['unknown', { fileClasses: undefined, fields: [] }],
+  ['null', null],
+]) {
+  test(
+    `permanent ${name} membership fails within the readiness bound without writing`,
+    { timeout: 3000 },
+    async () => {
+      const f = transcriptFixture();
+      const before = f.bytes();
+      let inspections = 0;
+      let writes = 0;
+      f.plugin().api.explain = async () => {
+        inspections++;
+        return negative;
+      };
+      f.app.vault.process = async () => {
+        writes++;
+      };
+      const start = performance.now();
+      await assert.rejects(f.store.read(f.file), /no longer recognises|timed out/u);
+      assert.ok(performance.now() - start < 2500);
+      assert.ok(inspections > 1 && inspections <= 25);
+      assert.equal(writes, 0);
+      assert.equal(f.bytes(), before);
+    },
+  );
+}
+
+for (const [name, mutate] of [
+  [
+    'deleted file',
+    (f) => {
+      f.app.vault.getAbstractFileByPath = () => null;
+    },
+  ],
+  [
+    'replaced file',
+    (f) => {
+      f.app.vault.getAbstractFileByPath = () => new TFile(f.file.path);
+    },
+  ],
+  [
+    'renamed file',
+    (f) => {
+      f.file.path = 'Moved.md';
+    },
+  ],
+  ['plugin identity', (f) => f.setPlugin(fakeFileclass({ ...f.plugin().api }))],
+  [
+    'binding alias',
+    (f) => {
+      f.plugin().settings.fileClassAlias = 'other';
+    },
+  ],
+  [
+    'class folder',
+    (f) => {
+      f.plugin().settings.classFilesPath = 'Other';
+    },
+  ],
+  ['article role', (f) => f.setArticleClass('other')],
+  ['cancellation', (f) => f.controller.abort()],
+]) {
+  test(`readiness wait blocks ${name} changes without writing`, async () => {
+    const f = transcriptFixture();
+    const before = f.bytes();
+    let inspections = 0;
+    let writes = 0;
+    f.plugin().api.explain = async () => {
+      if (++inspections === 2) mutate(f);
+      return { fileClasses: [], fields: [] };
+    };
+    f.app.vault.process = async () => {
+      writes++;
+    };
+    await assert.rejects(f.store.read(f.file));
+    assert.equal(inspections, 2);
+    assert.equal(writes, 0);
+    assert.equal(f.bytes(), before);
+  });
+}
+
+for (const [name, mutate] of [
+  ['binding', (bytes) => bytes.replace('kind: article', 'kind: clipping')],
+  ['source', (bytes) => bytes.replace('M7lc1UVf-VE', 'abcdefghijk')],
+]) {
+  test(`saved ${name} changes during readiness cannot authorize a transcript append`, async () => {
+    const f = transcriptFixture();
+    const before = f.bytes();
+    const explain = f.plugin().api.explain;
+    let inspections = 0;
+    let writes = 0;
+    f.plugin().api.explain = async (...args) => {
+      inspections++;
+      if (inspections === 1) return null;
+      if (inspections === 2) f.setBytes(mutate(before));
+      // Even a stale positive cache entry cannot bypass the exact source CAS.
+      return explain(...args);
+    };
+    f.app.vault.process = async () => {
+      writes++;
+    };
+    await assert.rejects(
+      f.store.appendTranscript(f.file, before, 'M7lc1UVf-VE', '0:12 · Caption.'),
+      /changed/u,
+    );
+    assert.equal(writes, 0);
+    assert.equal(f.bytes(), mutate(before));
+  });
+}
+
+test('recovered membership uses final fresh fields for playback support and required write guards', async () => {
+  for (const operation of ['read', 'save']) {
+    const f = fixture();
+    const before = f.bytes();
+    let inspections = 0;
+    f.plugin().api.explain = async () => {
+      inspections++;
+      if (inspections === 1) return null;
+      return {
+        fileClasses: ['article'],
+        fields: [{ name: 'playback_seconds', type: inspections === 2 ? 'Number' : 'Input' }],
+      };
+    };
+    if (operation === 'read') assert.equal((await f.store.read(f.file)).playbackSupported, false);
+    else
+      await assert.rejects(
+        f.store.save(f.file, before, { playback_seconds: 5 }),
+        /playback_seconds.*Number/u,
+      );
+    assert.equal(inspections, 3);
+    assert.equal(f.bytes(), before);
+  }
+});
+
+test('recovered membership still rejects a final fresh negative explanation', async () => {
+  const f = fixture();
+  let inspections = 0;
+  f.plugin().api.explain = async () =>
+    ++inspections === 2 ? { fileClasses: ['article'], fields: [] } : null;
+  await assert.rejects(f.store.read(f.file), /no longer recognises/u);
+  assert.equal(inspections, 3);
+});
+
 test('transcript append rechecks authoritative membership before CAS', async () => {
   const f = transcriptFixture();
   const read = f.app.vault.read;
