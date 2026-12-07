@@ -66,7 +66,7 @@ test('desktop host reconciles on layout/metadata/online/poll and aborts when unl
   const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const events = new Map();
-  let layout, poll, online, cleanup;
+  let layout, poll, online, cleanup, command;
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
@@ -103,6 +103,9 @@ test('desktop host reconciles on layout/metadata/online/poll and aborts when unl
   };
   const plugin = {
     app,
+    addCommand(value) {
+      command = value;
+    },
     register(fn) {
       cleanup = fn;
     },
@@ -132,6 +135,14 @@ test('desktop host reconciles on layout/metadata/online/poll and aborts when unl
     await coordinator.whenIdle();
     assert.deepEqual(calls.at(-1), ['remove', 'CUNVluN4aXo']);
     state = 'inbox';
+    assert.equal(command.id, 'cache-watch-videos');
+    assert.equal(command.name, 'Cache Watch videos now');
+    const beforeManual = calls.length;
+    assert.equal(command.checkCallback(true), true);
+    await coordinator.whenIdle();
+    assert.equal(calls.length, beforeManual, 'palette availability check does not start work');
+    assert.equal(command.checkCallback(false), true);
+    await coordinator.whenIdle();
     online();
     await coordinator.whenIdle();
     assert.deepEqual(calls.at(-1), ['ensure', 'CUNVluN4aXo']);
@@ -141,6 +152,7 @@ test('desktop host reconciles on layout/metadata/online/poll and aborts when unl
     assert.equal(calls.length, length, 'unchanged present media does not download again');
     signal.abort();
     cleanup();
+    assert.equal(command.checkCallback(false), false, 'unloaded command cannot request work');
     state = 'done';
     events.get('modify')();
     poll();

@@ -34,6 +34,33 @@ function setup(t, overrides = {}) {
   return { state, coordinator, controller };
 }
 
+test('an explicit request retries a failed wanted video immediately without bypassing readiness', async (t) => {
+  let attempts = 0;
+  const f = setup(t, {
+    retryMs: 60_000,
+    ensure: async (id, current) => {
+      attempts++;
+      if (attempts === 1) throw Error('Temporary provider failure');
+      if (await current()) f.state.present.add(id);
+    },
+  });
+  f.state.entries = [active('Video.md', url(id1), 'later')];
+  f.coordinator.request();
+  await f.coordinator.whenIdle();
+  f.coordinator.request();
+  await f.coordinator.whenIdle();
+  assert.equal(attempts, 1, 'ordinary metadata requests respect backoff');
+  f.state.ready = false;
+  f.coordinator.request({ retryFailed: true });
+  await f.coordinator.whenIdle();
+  assert.equal(attempts, 1, 'manual retry does not bypass readiness');
+  f.state.ready = true;
+  f.coordinator.request({ retryFailed: true });
+  await f.coordinator.whenIdle();
+  assert.equal(attempts, 2);
+  assert.ok(f.state.present.has(id1));
+});
+
 test('groups duplicate references and preserves a shared cache until every reference is Done', async (t) => {
   const f = setup(t);
   f.state.entries = [
