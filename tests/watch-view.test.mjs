@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { bundleTest } from './support/bundle.mjs';
 import { documentFixture, Notice, TFile } from './support/queue-host.mjs';
 const host = new URL('./support/queue-host.mjs', import.meta.url).href;
-const { WatchView, watchViewType, decorateClippingParagraph } = await bundleTest(
-  "export {WatchView,watchViewType} from './src/watch/view.ts'; export {decorateClippingParagraph} from './src/marking/highlights/preview.ts';",
+const { WatchView, watchViewType, decorateClippingParagraph, BaseItemView } = await bundleTest(
+  "export {WatchView,watchViewType} from './src/watch/view.ts'; export {decorateClippingParagraph} from './src/marking/highlights/preview.ts'; export {ItemView as BaseItemView} from 'obsidian';",
   { obsidian: `export {ItemView,TFile,Notice} from '${host}';` },
 );
 const css = await readFile(new URL('../src/watch/view.css', import.meta.url), 'utf8');
@@ -118,6 +118,538 @@ function setup({ active = true } = {}) {
     view: new WatchView(leaf, services),
   };
 }
+function activeCueFixture(options) {
+  const f = setup(options);
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    segments: [
+      { text: 'First paragraph.', seconds: 4, lineStart: 1, lineEnd: 1 },
+      { text: 'Middle paragraph.', seconds: 10, lineStart: 2, lineEnd: 2 },
+      { text: 'Untimed prose.', lineStart: 3, lineEnd: 3 },
+      { text: 'Final paragraph.', seconds: 20, lineStart: 4, lineEnd: 4 },
+    ],
+  });
+  return f;
+}
+function assertActiveCue(f, index) {
+  const paragraphs = [...f.transcript.querySelectorAll('.arbor-watch-paragraph')];
+  assert.deepEqual(
+    paragraphs.filter((p) => p.classList.contains('is-active')).map((p) => Number(p.dataset.index)),
+    index === undefined ? [] : [index],
+  );
+  assert.deepEqual(
+    paragraphs
+      .filter((p) => p.getAttribute('aria-current') === 'true')
+      .map((p) => Number(p.dataset.index)),
+    index === undefined ? [] : [index],
+  );
+  for (const paragraph of paragraphs)
+    if (Number(paragraph.dataset.index) !== index)
+      assert.equal(paragraph.hasAttribute('aria-current'), false);
+}
+
+test('active cue follows initial saved time and actual ticks with exactly one current paragraph', async () => {
+  const f = activeCueFixture();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  assertActiveCue(f, 1);
+  for (const [seconds, index] of [
+    [1, undefined],
+    [4, 0],
+    [9, 0],
+    [10, 1],
+    [19, 1],
+    [20, 3],
+    [30, 3],
+  ]) {
+    f.callbacks.time(seconds);
+    assertActiveCue(f, index);
+  }
+  assert.equal(
+    f.calls.some((call) => call[0] === 'save'),
+    false,
+  );
+  await f.view.onClose();
+});
+
+test('active cue updates immediately for prose inspection and Return without writing or focusing', async () => {
+  const f = activeCueFixture();
+  const focus = f.document.createElement('button');
+  f.document.body.append(focus);
+  focus.focus();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  const paragraphs = f.transcript.querySelectorAll('.arbor-watch-paragraph');
+  paragraphs[0].click();
+  assertActiveCue(f, 0);
+  f.document.querySelector('.view-actions [aria-label="Return to saved position"]').click();
+  assertActiveCue(f, 1);
+  paragraphs[3].dispatchEvent(
+    new f.document.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+  );
+  assertActiveCue(f, 3);
+  assert.equal(f.document.activeElement, focus);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'save'),
+    false,
+  );
+  await f.view.onClose();
+});
+
+function transcriptGeometry(f) {
+  f.transcript.getBoundingClientRect = () => ({ top: 0, bottom: 100 });
+  for (const paragraph of f.transcript.querySelectorAll('.arbor-watch-paragraph'))
+    paragraph.getBoundingClientRect = () => {
+      const top = Number(paragraph.dataset.index) * 200 - f.transcript.scrollTop;
+      return { top, bottom: top + 80 };
+    };
+}
+
+test('manual scroll pauses only viewport following until Return to playback jumps to actual time without seeking or saving', async () => {
+  const f = activeCueFixture();
+  let current = 12;
+  const player = f.services.player;
+  f.services.player = (...args) => ({ ...player(...args), currentTime: () => current });
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  transcriptGeometry(f);
+  const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+  assert.equal(button.hidden, true);
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.transcript.scrollTop = 30;
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  assert.equal(button.hidden, false);
+  current = 23;
+  f.callbacks.time(current);
+  f.callbacks.state('playing');
+  assertActiveCue(f, 3);
+  assert.equal(f.transcript.scrollTop, 30);
+  const node = f.transcript.querySelector('.arbor-watch-text').firstChild;
+  const range = f.document.createRange();
+  range.setStart(node, 0);
+  range.setEnd(node, 5);
+  f.document.getSelection().addRange(range);
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  f.document.getSelection().removeAllRanges();
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  assert.equal(f.transcript.scrollTop, 30, 'clearing a quote cannot cancel manual browsing pause');
+  f.transcript.querySelector('.arbor-watch-paragraph').click();
+  const seeks = f.calls.filter((call) => call[0] === 'seek').length;
+  button.click();
+  assert.equal(button.hidden, true);
+  assertActiveCue(f, 3);
+  assert.equal(f.transcript.scrollTop, 580);
+  assert.equal(f.calls.filter((call) => call[0] === 'seek').length, seeks);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'save'),
+    false,
+  );
+  assert.equal(
+    f.document.querySelector('.view-actions [aria-label="Return to saved position"]').hidden,
+    false,
+    'viewport return does not adopt or end inspection',
+  );
+  current = 12;
+  f.callbacks.time(current);
+  assert.equal(f.transcript.scrollTop, 200);
+  await f.view.onClose();
+});
+
+for (const intent of ['keyboard', 'touch', 'scrollbar']) {
+  test(`${intent} intent pauses follow only after transcript scrolling, and new files reset the owned return control`, async () => {
+    const f = activeCueFixture();
+    await f.view.onOpen();
+    await f.view.setState({ file: 'Video.md' }, {});
+    transcriptGeometry(f);
+    const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+    if (intent === 'keyboard')
+      f.transcript.dispatchEvent(
+        new f.document.defaultView.KeyboardEvent('keydown', { key: 'PageDown' }),
+      );
+    else if (intent === 'touch')
+      f.transcript.dispatchEvent(new f.document.defaultView.Event('touchmove'));
+    else
+      f.transcript.dispatchEvent(
+        new f.document.defaultView.MouseEvent('pointerdown', { button: 0 }),
+      );
+    assert.equal(button.hidden, true);
+    f.transcript.scrollTop = 15;
+    f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+    assert.equal(button.hidden, false);
+    const old = f.callbacks;
+    f.callbacks.time(20);
+    assertActiveCue(f, 3);
+    assert.equal(f.transcript.scrollTop, 15);
+    const second = new TFile('Other.md');
+    f.files.set(second.path, second);
+    await f.view.setState({ file: second.path }, {});
+    const replacement = f.contentEl.querySelector('.arbor-watch-return-playback');
+    assert.equal(button.isConnected, false);
+    assert.equal(replacement.hidden, true);
+    old.time(100);
+    assertActiveCue(f, 1);
+    await f.view.onClose();
+    assert.equal(replacement.isConnected, false);
+  });
+}
+
+for (const quote of [false, true]) {
+  test(`a playback tick before the queued manual scroll event preserves browsing and its ${quote ? 'quoted' : 'collapsed'} Range`, async () => {
+    const f = activeCueFixture();
+    await f.view.onOpen();
+    await f.view.setState({ file: 'Video.md' }, {});
+    transcriptGeometry(f);
+    const node = f.transcript.querySelector('.arbor-watch-text').firstChild;
+    const range = f.document.createRange();
+    range.setStart(node, 2);
+    range.setEnd(node, quote ? 6 : 2);
+    const selection = f.document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+    f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+    f.transcript.scrollTop = 100; // Browser scrolling has happened; its event is still queued.
+    f.callbacks.time(5);
+    assert.equal(f.transcript.scrollTop, 100);
+    assert.equal(
+      button.hidden,
+      false,
+      'pending manual movement pauses synchronously before follow can overwrite it',
+    );
+    assertActiveCue(f, 0);
+    f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+    f.callbacks.state('playing');
+    assert.equal(f.transcript.scrollTop, 100);
+    assert.equal(button.hidden, false);
+    assert.equal(selection.getRangeAt(0), range);
+    assert.equal(range.startContainer, node);
+    assert.equal(range.startOffset, 2);
+    assert.equal(range.endOffset, quote ? 6 : 2);
+    assert.equal(
+      f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+      false,
+    );
+    await f.view.onClose();
+  });
+}
+
+test('a delayed programmatic scroll event after fresh wheel intent does not falsely pause browsing', async () => {
+  const f = activeCueFixture();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  transcriptGeometry(f);
+  const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+  f.callbacks.time(20);
+  assert.equal(f.transcript.scrollTop, 580);
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll')); // Delayed event from the own follow scroll.
+  assert.equal(button.hidden, true);
+  f.callbacks.time(10);
+  assert.equal(f.transcript.scrollTop, 200);
+  assert.equal(button.hidden, true);
+  await f.view.onClose();
+});
+
+test('programmatic follow and out-of-scope input never expose the return-to-playback control', async () => {
+  const f = activeCueFixture();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  transcriptGeometry(f);
+  const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+  f.contentEl.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.contentEl.dispatchEvent(
+    new f.document.defaultView.KeyboardEvent('keydown', { key: 'PageDown' }),
+  );
+  f.callbacks.time(20);
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  assert.equal(button.hidden, true);
+  assert.equal(f.transcript.scrollTop, 580);
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.callbacks.time(10);
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  assert.equal(
+    button.hidden,
+    true,
+    'a follow scroll consumes stale manual intent rather than becoming a user pause',
+  );
+  await f.view.onClose();
+});
+
+test('explicit viewport Return clears only a transcript-owned quote and preserves unrelated document selection', async () => {
+  const f = activeCueFixture();
+  const player = f.services.player;
+  f.services.player = (...args) => ({ ...player(...args), currentTime: () => 20 });
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  transcriptGeometry(f);
+  const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+  const pause = () => {
+    f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+    f.transcript.scrollTop = 10;
+    f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  };
+  const select = (node) => {
+    const range = f.document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, 5);
+    f.document.getSelection().removeAllRanges();
+    f.document.getSelection().addRange(range);
+    return range;
+  };
+  pause();
+  select(f.transcript.querySelector('.arbor-watch-text').firstChild);
+  const down = new f.document.defaultView.MouseEvent('mousedown', {
+    bubbles: true,
+    cancelable: true,
+  });
+  button.dispatchEvent(down);
+  assert.equal(down.defaultPrevented, true);
+  button.click();
+  assert.equal(f.document.getSelection().isCollapsed, true);
+  assert.equal(f.transcript.scrollTop, 580);
+  const outside = f.document.createElement('span');
+  outside.textContent = 'Other document quote';
+  f.document.body.append(outside);
+  pause();
+  const range = select(outside.firstChild);
+  button.click();
+  assert.equal(f.document.getSelection().getRangeAt(0), range);
+  assert.equal(f.document.getSelection().toString(), 'Other');
+  assert.equal(f.transcript.scrollTop, 580);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
+  await f.view.onClose();
+});
+
+test('active cue updates preserve decorated nodes, exact selection, and focus while following is frozen', async () => {
+  const f = activeCueFixture();
+  let mounts = 0,
+    disposals = 0;
+  f.services.decorateClippings = (_file, _snapshot, paragraphs) => {
+    mounts++;
+    const cleanups = paragraphs.map(({ element }) =>
+      decorateClippingParagraph(
+        element,
+        [
+          {
+            paragraphText: element.textContent,
+            textFrom: 0,
+            textTo: 5,
+            paths: ['Clip.md'],
+            pillPaths: ['Clip.md'],
+          },
+        ],
+        () => {},
+        {
+          note: () => ({ path: 'Clip.md', name: 'Clip', type: 'clipping', relationships: [] }),
+          open() {},
+          edit() {},
+        },
+      ),
+    );
+    return () => {
+      disposals++;
+      cleanups.forEach((cleanup) => cleanup());
+    };
+  };
+  const focus = f.document.createElement('button');
+  f.document.body.append(focus);
+  focus.focus();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  transcriptGeometry(f);
+  const spans = [...f.transcript.querySelectorAll('.arbor-watch-text')];
+  const children = spans.map((span) => [...span.childNodes]);
+  const selected = spans[0].querySelector('.arbor-clipped').firstChild;
+  const range = f.document.createRange();
+  range.setStart(selected, 1);
+  range.setEnd(selected, 4);
+  f.document.getSelection().removeAllRanges();
+  f.document.getSelection().addRange(range);
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  spans[0].dispatchEvent(
+    new f.document.defaultView.MouseEvent('pointerdown', { button: 0, bubbles: true }),
+  );
+  const old = f.callbacks;
+  for (const [time, expected] of [
+    [4, 0],
+    [10, 1],
+    [20, 3],
+    [21, 3],
+  ]) {
+    f.callbacks.time(time);
+    assertActiveCue(f, expected);
+    assert.equal(f.transcript.scrollTop, 0);
+  }
+  assert.equal(f.document.getSelection().getRangeAt(0), range);
+  assert.equal(range.startContainer, selected);
+  assert.equal(range.startOffset, 1);
+  assert.equal(range.endContainer, selected);
+  assert.equal(range.endOffset, 4);
+  assert.equal(f.document.getSelection().toString(), 'irs');
+  assert.equal(f.document.activeElement, focus);
+  assert.equal(mounts, 1);
+  assert.equal(disposals, 0);
+  for (const [index, span] of spans.entries())
+    assert.deepEqual([...span.childNodes], children[index]);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'save'),
+    false,
+  );
+  await f.view.onClose();
+  old.time(1);
+  old.state('playing');
+  assertActiveCue(f, 3);
+});
+
+test('active emphasis and floating Return use theme paint without layout or padding changes', async () => {
+  const f = activeCueFixture();
+  const style = f.document.createElement('style');
+  style.textContent = css;
+  f.document.head.append(style);
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  transcriptGeometry(f);
+  const paragraph = f.transcript.querySelectorAll('.arbor-watch-paragraph')[3];
+  const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+  const computed = (element) => f.document.defaultView.getComputedStyle(element);
+  const metrics = () => {
+    const value = computed(paragraph);
+    return [
+      'margin',
+      'padding',
+      'borderWidth',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'opacity',
+      'transform',
+    ].map((name) => value[name]);
+  };
+  const before = metrics(),
+    padding = computed(f.transcript).paddingBottom;
+  assert.equal(padding, '64px');
+  f.callbacks.time(20);
+  assert.deepEqual(metrics(), before);
+  const emphasis = [...style.sheet.cssRules].find(
+    (rule) => rule.selectorText === '.arbor-watch-paragraph.is-active',
+  ).style;
+  assert.equal(emphasis.getPropertyValue('background-color'), 'var(--background-modifier-hover)');
+  assert.match(emphasis.getPropertyValue('box-shadow'), /inset.*interactive-accent/u);
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.transcript.scrollTop = 15;
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  assert.equal(button.hidden, false);
+  assert.equal(button.parentElement, f.contentEl);
+  assert.equal(computed(f.contentEl).position, 'relative');
+  assert.equal(computed(button).position, 'absolute');
+  assert.equal(computed(f.transcript).paddingBottom, padding);
+  assert.deepEqual(metrics(), before);
+  await f.view.onClose();
+});
+
+test('bookmark restoration scroll is programmatic and never pauses following', async () => {
+  const f = activeCueFixture();
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    bookmark: '0:10 · Middle paragraph.',
+  });
+  f.document.defaultView.HTMLElement.prototype.getBoundingClientRect = function () {
+    const top = this.classList.contains('arbor-watch-paragraph')
+      ? Number(this.dataset.index) * 200
+      : 0;
+    return { top, bottom: top + (this.classList.contains('arbor-watch-paragraph') ? 80 : 100) };
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  assert.equal(f.transcript.scrollTop, 180);
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  assert.equal(f.contentEl.querySelector('.arbor-watch-return-playback').hidden, true);
+  assertActiveCue(f, 1);
+  await f.view.onClose();
+});
+
+test('public base setState receives the loaded title and stale or closed reads cannot publish headers', async (t) => {
+  const base = BaseItemView.prototype.setState;
+  const titles = [];
+  BaseItemView.prototype.setState = async function () {
+    titles.push(this.getDisplayText());
+  };
+  t.after(() => {
+    BaseItemView.prototype.setState = base;
+  });
+  const f = setup({ active: false });
+  const other = new TFile('Other.md');
+  f.files.set(other.path, other);
+  const read = f.services.read;
+  let finishOld;
+  f.services.read = async (file) => {
+    const doc = { ...(await read(file)), title: file === f.file ? 'Older title' : 'Newest title' };
+    if (file === f.file)
+      await new Promise((resolve) => {
+        finishOld = resolve;
+      });
+    return doc;
+  };
+  await f.view.onOpen();
+  const older = f.view.setState({ file: f.file.path }, {});
+  await tick();
+  assert.deepEqual(titles, [], 'the fallback Watch title must not reach the host while reading');
+  await f.view.setState({ file: other.path }, {});
+  assert.deepEqual(titles, ['Newest title']);
+  finishOld();
+  await older;
+  assert.deepEqual(titles, ['Newest title']);
+  let finishClosed;
+  f.services.read = async (file) => {
+    const doc = await read(file);
+    await new Promise((resolve) => {
+      finishClosed = resolve;
+    });
+    return { ...doc, title: 'Closed title' };
+  };
+  const closingRead = f.view.setState({ file: f.file.path }, {});
+  await tick();
+  await f.view.onClose();
+  finishClosed();
+  await closingRead;
+  assert.deepEqual(titles, ['Newest title']);
+});
+
+for (const unavailable of ['missing file', 'read error']) {
+  test(`public base setState publishes the fallback header after ${unavailable} renders`, async (t) => {
+    const base = BaseItemView.prototype.setState;
+    const observations = [];
+    BaseItemView.prototype.setState = async function () {
+      observations.push({
+        title: this.getDisplayText(),
+        error: this.contentEl.querySelector('[role="alert"]')?.textContent,
+      });
+    };
+    t.after(() => {
+      BaseItemView.prototype.setState = base;
+    });
+    const f = setup({ active: false });
+    if (unavailable === 'read error')
+      f.services.read = async () => {
+        throw new Error('Read unavailable');
+      };
+    await f.view.onOpen();
+    await f.view.setState(
+      { file: unavailable === 'missing file' ? 'Missing.md' : f.file.path },
+      {},
+    );
+    assert.equal(observations.length, 1);
+    assert.equal(observations[0].title, 'Watch');
+    assert.match(observations[0].error, /unavailable/iu);
+    await f.view.onClose();
+  });
+}
+
 test('active Watch automatically loads at saved progress with native queue-style actions and no Back button', async () => {
   const f = setup({ active: true });
   await f.view.onOpen();
@@ -894,7 +1426,7 @@ for (const [name, paragraphTop, initialScroll, expectedScroll] of [
   });
 }
 
-test('follow stays on after wheel scrolling and transcript bookmarks remain a separate write', async () => {
+test('wheel intent without actual scrolling keeps follow active and transcript bookmarks remain a separate write', async () => {
   const f = setup();
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
@@ -907,9 +1439,10 @@ test('follow stays on after wheel scrolling and transcript bookmarks remain a se
   f.callbacks.state('playing');
   assert.equal(f.transcript.scrollTop, 20);
   f.transcript.scrollTop = 0;
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll')); // Establish the viewport before new input.
   f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
   f.callbacks.time(5);
-  assert.equal(f.transcript.scrollTop, 20, 'wheel does not permanently disengage follow');
+  assert.equal(f.transcript.scrollTop, 20, 'wheel intent alone does not pause follow');
   assert.equal(f.contentEl.scrollTop, 0, 'follow only scrolls the transcript');
   f.contentEl.querySelector('.arbor-watch-text').getBoundingClientRect = () => ({
     top: 10,

@@ -1,6 +1,7 @@
 .arbor-watch {
   display: flex;
   flex-direction: column;
+  position: relative;
   height: 100%;
   min-height: 0;
   overflow: hidden;
@@ -30,7 +31,7 @@
   width: 100%;
   max-width: 56rem;
   margin: 0 auto;
-  padding: 0.5rem 1rem 1rem;
+  padding: 0.5rem 1rem 4rem;
   box-sizing: border-box;
   overflow: auto;
   overscroll-behavior: contain;
@@ -42,6 +43,23 @@
 }
 .arbor-watch-timed {
   cursor: pointer;
+}
+.arbor-watch-paragraph.is-active {
+  background-color: var(--background-modifier-hover);
+  box-shadow: inset 2px 0 0 var(--interactive-accent);
+  border-radius: var(--radius-s);
+}
+.arbor-watch-return-playback {
+  position: absolute;
+  bottom: 0.75rem;
+  right: 1rem;
+  z-index: 1;
+  font-size: var(--font-ui-small);
+  background: var(--interactive-normal);
+  box-shadow: var(--shadow-s);
+}
+.arbor-watch-return-playback[hidden] {
+  display: none;
 }
 .arbor-watch-timed:focus-visible {
   outline: 2px solid var(--interactive-accent);

@@ -105,6 +105,9 @@ export class WatchView extends ItemView {
   private transcriptMessage?: string;
   private headerActions: HTMLElement[] = [];
   private manualScroll = false;
+  private transcriptScrollTop = 0;
+  private browsePaused = false;
+  private returnPlayback?: HTMLButtonElement;
   private selecting = false;
   private pointerStart?: { x: number; y: number };
   private suppressSeek = false;
@@ -130,7 +133,6 @@ export class WatchView extends ItemView {
     result: Parameters<ItemView['setState']>[1],
   ): Promise<void> {
     const generation = ++this.generation;
-    await super.setState(state, result);
     await this.stopPlayer();
     if (generation !== this.generation || this.closed) return;
     this.listeners.splice(0).forEach((remove) => remove());
@@ -141,24 +143,27 @@ export class WatchView extends ItemView {
       typeof state.file === 'string' ? this.app.vault.getAbstractFileByPath(state.file) : null;
     this.file = file instanceof TFile ? file : null;
     this.resetFile();
-    if (!this.file) {
-      this.renderMessage('This Watch item is unavailable.');
-      return;
-    }
-    try {
-      const doc = await this.services.read(this.file);
-      if (this.closed || generation !== this.generation) return;
-      this.doc = doc;
-      this.snapshot = doc.snapshot;
-      this.seconds = bounded(doc.seconds ?? 0);
-      this.savedSeconds = this.seconds;
-      this.played = false;
-      this.render();
-      this.startWhenActive();
-    } catch (error) {
-      if (!this.closed && generation === this.generation)
+    if (!this.file) this.renderMessage('This Watch item is unavailable.');
+    else {
+      try {
+        const doc = await this.services.read(this.file);
+        if (this.closed || generation !== this.generation) return;
+        this.doc = doc;
+        this.snapshot = doc.snapshot;
+        this.seconds = bounded(doc.seconds ?? 0);
+        this.savedSeconds = this.seconds;
+        this.played = false;
+        this.render();
+      } catch (error) {
+        if (this.closed || generation !== this.generation) return;
         this.renderMessage(error instanceof Error ? error.message : String(error));
+      }
     }
+    if (this.closed || generation !== this.generation) return;
+    // The public host lifecycle publishes getDisplayText() to the native header.
+    // Do not publish the fallback title before the current document is ready.
+    await super.setState(state, result);
+    if (!this.closed && generation === this.generation) this.startWhenActive();
   }
   async refreshIfChanged(): Promise<void> {
     await this.flush();
@@ -229,6 +234,7 @@ export class WatchView extends ItemView {
       this.inspecting = undefined;
       this.player?.seek(this.savedSeconds);
       this.seconds = this.savedSeconds;
+      this.updateActiveCue(this.savedSeconds);
       this.updateTimeLinks();
       this.renderInspectionControls();
     });
@@ -246,6 +252,9 @@ export class WatchView extends ItemView {
   }
   async onClose(): Promise<void> {
     this.closing = true;
+    this.browsePaused = false;
+    this.returnPlayback?.remove();
+    this.returnPlayback = undefined;
     this.clearClippingDecorations();
     this.playerGeneration++;
     clearTimeout(this.progressTimer);
@@ -274,6 +283,9 @@ export class WatchView extends ItemView {
     this.inspecting = undefined;
     this.conflict = false;
     this.manualScroll = false;
+    this.transcriptScrollTop = 0;
+    this.browsePaused = false;
+    if (this.returnPlayback) this.returnPlayback.hidden = true;
     this.selecting = false;
     this.pointerStart = undefined;
     this.suppressSeek = false;
@@ -349,6 +361,29 @@ export class WatchView extends ItemView {
       attr: { 'aria-label': 'Transcript' },
     });
     this.fillTranscript();
+    this.returnPlayback = this.contentEl.createEl('button', {
+      text: 'Return to playback',
+      cls: 'arbor-watch-return-playback',
+    });
+    this.returnPlayback.hidden = !this.browsePaused;
+    this.listen(this.returnPlayback, 'mousedown', (event) => event.preventDefault());
+    this.listen(this.returnPlayback, 'click', () => {
+      if (this.closed || this.closing) return;
+      const selection = this.contentEl.ownerDocument.getSelection();
+      if (
+        selection &&
+        this.transcript?.contains(selection.anchorNode) &&
+        this.transcript.contains(selection.focusNode)
+      )
+        selection.removeAllRanges();
+      this.captureSelection();
+      this.browsePaused = false;
+      this.manualScroll = false;
+      this.returnPlayback!.hidden = true;
+      const current = this.player?.currentTime() ?? this.inspecting ?? this.seconds;
+      const paragraph = this.updateActiveCue(current);
+      if (paragraph) this.scrollPassage(paragraph);
+    });
     const ownerDocument = this.contentEl.ownerDocument;
     this.listen(this.transcript, 'pointerdown', (event) => {
       const pointer = event as PointerEvent;
@@ -380,7 +415,9 @@ export class WatchView extends ItemView {
     this.listen(this.transcript, 'keyup', () => this.captureSelection());
     const selectionChange = () => this.captureSelection();
     this.listen(ownerDocument, 'selectionchange', selectionChange);
+    this.transcriptScrollTop = this.transcript.scrollTop;
     this.listen(this.transcript, 'scroll', () => {
+      this.observeTranscriptScroll();
       if (this.manualScroll) this.captureBookmark();
     });
     this.listen(this.transcript, 'keydown', (event) => {
@@ -510,6 +547,7 @@ export class WatchView extends ItemView {
         this.snapshot,
         paragraphs,
       );
+    this.updateActiveCue(this.inspecting ?? this.seconds);
   }
   private async retrieveTranscript(retry = false): Promise<void> {
     const file = this.file,
@@ -713,7 +751,7 @@ export class WatchView extends ItemView {
             void this.savePatch({ playback_seconds: this.seconds }).catch(() => {});
         }, 5000);
     } else this.inspecting = t;
-    this.followCurrent();
+    this.followCurrent(t);
     this.updateTimeLinks();
   }
   private inspect(seconds: number): void {
@@ -723,39 +761,75 @@ export class WatchView extends ItemView {
     this.inspecting = bounded(seconds);
     this.renderInspectionControls();
     this.player?.seek(this.inspecting);
+    this.updateActiveCue(this.inspecting);
     this.updateTimeLinks();
   }
   private hasActiveSelection(): boolean {
     const selection = this.contentEl.ownerDocument.getSelection();
     return !!selection && !selection.isCollapsed;
   }
+  private observeTranscriptScroll(): void {
+    if (!this.transcript) return;
+    const current = this.transcript.scrollTop;
+    if (this.manualScroll && current !== this.transcriptScrollTop) {
+      this.browsePaused = true;
+      if (this.returnPlayback) this.returnPlayback.hidden = false;
+    }
+    this.transcriptScrollTop = current;
+  }
+  private setTranscriptScrollTop(value: number): void {
+    if (!this.transcript) return;
+    this.manualScroll = false;
+    this.transcript.scrollTop = value;
+    // Record own movements immediately: their scroll events can arrive after
+    // new input, and must not be mistaken for a fresh manual movement.
+    this.transcriptScrollTop = this.transcript.scrollTop;
+  }
   private scrollPassage(passage: HTMLElement): void {
     if (!this.transcript) return;
     const viewport = this.transcript.getBoundingClientRect();
     const rect = passage.getBoundingClientRect();
     this.manualScroll = false;
+    this.transcriptScrollTop = this.transcript.scrollTop;
     // A tall passage cannot fit. Leave it still while it spans the viewport;
     // otherwise align its nearest edge, not alternating between both ends.
     if (rect.top <= viewport.top && rect.bottom >= viewport.bottom) return;
     const oversized = rect.bottom - rect.top > viewport.bottom - viewport.top;
     if (rect.top < viewport.top)
-      this.transcript.scrollTop += oversized
-        ? rect.bottom - viewport.bottom
-        : rect.top - viewport.top;
+      this.setTranscriptScrollTop(
+        this.transcript.scrollTop +
+          (oversized ? rect.bottom - viewport.bottom : rect.top - viewport.top),
+      );
     else if (rect.bottom > viewport.bottom)
-      this.transcript.scrollTop += oversized
-        ? rect.top - viewport.top
-        : rect.bottom - viewport.bottom;
+      this.setTranscriptScrollTop(
+        this.transcript.scrollTop +
+          (oversized ? rect.top - viewport.top : rect.bottom - viewport.bottom),
+      );
   }
-  private followCurrent(): void {
-    const t = this.player?.currentTime();
-    if (t === undefined || !this.transcript || this.selecting || this.hasActiveSelection()) return;
+  private updateActiveCue(seconds: number): HTMLElement | null {
+    if (!this.transcript) return null;
     let best: HTMLElement | null = null;
-    for (const p of this.transcript.querySelectorAll<HTMLElement>('[data-index]')) {
-      const seg = this.doc?.segments[Number(p.dataset.index)];
-      if (seg?.seconds !== undefined && seg.seconds <= t) best = p;
+    for (const paragraph of this.transcript.querySelectorAll<HTMLElement>('[data-index]')) {
+      const segment = this.doc?.segments[Number(paragraph.dataset.index)];
+      if (segment?.seconds !== undefined && segment.seconds <= seconds) best = paragraph;
     }
-    if (best) this.scrollPassage(best);
+    const previous = this.transcript.querySelector('.arbor-watch-paragraph.is-active');
+    if (previous !== best) {
+      previous?.classList.remove('is-active');
+      previous?.removeAttribute('aria-current');
+      best?.classList.add('is-active');
+      best?.setAttribute('aria-current', 'true');
+    }
+    return best;
+  }
+  private followCurrent(seconds = this.player?.currentTime()): void {
+    if (seconds === undefined) return;
+    // The browser can update scrollTop before delivering its queued scroll
+    // event. Observe that manual movement before any automatic follow scroll.
+    this.observeTranscriptScroll();
+    const best = this.updateActiveCue(seconds);
+    if (best && !this.browsePaused && !this.selecting && !this.hasActiveSelection())
+      this.scrollPassage(best);
   }
   private renderInspectionControls(): void {
     const update = (action: HTMLElement | undefined, visible: boolean, enabled = true) => {
@@ -895,7 +969,7 @@ export class WatchView extends ItemView {
       if (this.file !== file || this.closed) return;
       this.selection = undefined;
       this.render();
-      if (this.transcript) this.transcript.scrollTop = scrollTop;
+      this.setTranscriptScrollTop(scrollTop);
       new Notice(result.message);
     } catch (e) {
       this.statusText(e instanceof Error ? e.message : String(e), true);
@@ -1064,6 +1138,7 @@ export class WatchView extends ItemView {
     }, 400);
   }
   private restoreBookmark(bookmark: string): void {
+    if (this.browsePaused) return;
     const normalized = bookmark.replace(/\s+/gu, ' ').trim();
     const presentation = transcriptPresentation(normalized);
     const matches = [
