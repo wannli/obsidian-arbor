@@ -160,8 +160,8 @@ export class WatchView extends ItemView {
       }
     }
     if (this.closed || generation !== this.generation) return;
-    // The public host lifecycle publishes getDisplayText() to the native header.
-    // Do not publish the fallback title before the current document is ready.
+    // Keep the public state lifecycle after the document is ready. The base can
+    // be a no-op; rendering maintains this view's scoped native title.
     await super.setState(state, result);
     if (!this.closed && generation === this.generation) this.startWhenActive();
   }
@@ -305,7 +305,14 @@ export class WatchView extends ItemView {
       }
     }
   }
+  private updateHeaderTitle(): void {
+    if (this.closed || this.closing) return;
+    const header = this.containerEl?.querySelector('.view-header-title');
+    const title = this.getDisplayText();
+    if (header && header.textContent !== title) header.textContent = title;
+  }
   private renderMessage(text: string): void {
+    this.updateHeaderTitle();
     this.clearClippingDecorations();
     this.contentEl.empty();
     this.status = this.contentEl.createDiv({ text, attr: { role: 'alert' } });
@@ -326,6 +333,9 @@ export class WatchView extends ItemView {
   }
   private render(): void {
     if (!this.doc || !this.file) return;
+    this.observeTranscriptScroll();
+    const pausedScrollTop = this.browsePaused ? this.transcript?.scrollTop : undefined;
+    this.updateHeaderTitle();
     if (this.loaded && this.playerBox && this.transcript) {
       this.fillTranscript();
       this.schemaNotice();
@@ -333,6 +343,7 @@ export class WatchView extends ItemView {
       this.statusText(this.playerMessage ?? '', !!this.playerMessage);
       this.updateTimeLinks();
       if (this.doc.bookmark) this.restoreBookmark(this.doc.bookmark);
+      if (pausedScrollTop !== undefined) this.setTranscriptScrollTop(pausedScrollTop);
       return;
     }
     this.listeners.splice(0).forEach((remove) => remove());
@@ -365,10 +376,13 @@ export class WatchView extends ItemView {
       text: 'Return to playback',
       cls: 'arbor-watch-return-playback',
     });
-    this.returnPlayback.hidden = !this.browsePaused;
+    this.updateReturnToPlayback();
     this.listen(this.returnPlayback, 'mousedown', (event) => event.preventDefault());
     this.listen(this.returnPlayback, 'click', () => {
       if (this.closed || this.closing) return;
+      const current = this.player?.currentTime() ?? this.inspecting ?? this.seconds;
+      const paragraph = this.updateActiveCue(current);
+      if (!paragraph) return;
       const selection = this.contentEl.ownerDocument.getSelection();
       if (
         selection &&
@@ -380,9 +394,7 @@ export class WatchView extends ItemView {
       this.browsePaused = false;
       this.manualScroll = false;
       this.returnPlayback!.hidden = true;
-      const current = this.player?.currentTime() ?? this.inspecting ?? this.seconds;
-      const paragraph = this.updateActiveCue(current);
-      if (paragraph) this.scrollPassage(paragraph);
+      this.scrollPassage(paragraph);
     });
     const ownerDocument = this.contentEl.ownerDocument;
     this.listen(this.transcript, 'pointerdown', (event) => {
@@ -449,6 +461,7 @@ export class WatchView extends ItemView {
       });
     this.listen(ownerDocument, 'visibilitychange', this.visibility);
     if (this.doc.bookmark) this.restoreBookmark(this.doc.bookmark);
+    if (pausedScrollTop !== undefined) this.setTranscriptScrollTop(pausedScrollTop);
   }
   private schemaNotice(): void {
     this.contentEl.querySelector('.arbor-watch-schema')?.remove();
@@ -476,6 +489,7 @@ export class WatchView extends ItemView {
     if (this.closed || this.closing || !this.transcript || !this.doc) return;
     this.clearClippingDecorations();
     this.transcript.empty();
+    this.updateReturnToPlayback();
     if (!this.hasTranscript()) {
       this.transcript.createEl('p', {
         text:
@@ -768,12 +782,18 @@ export class WatchView extends ItemView {
     const selection = this.contentEl.ownerDocument.getSelection();
     return !!selection && !selection.isCollapsed;
   }
+  private updateReturnToPlayback(): void {
+    if (!this.returnPlayback) return;
+    const hidden =
+      !this.browsePaused || !this.transcript?.querySelector('.arbor-watch-paragraph.is-active');
+    if (this.returnPlayback.hidden !== hidden) this.returnPlayback.hidden = hidden;
+  }
   private observeTranscriptScroll(): void {
     if (!this.transcript) return;
     const current = this.transcript.scrollTop;
     if (this.manualScroll && current !== this.transcriptScrollTop) {
       this.browsePaused = true;
-      if (this.returnPlayback) this.returnPlayback.hidden = false;
+      this.updateReturnToPlayback();
     }
     this.transcriptScrollTop = current;
   }
@@ -820,6 +840,7 @@ export class WatchView extends ItemView {
       best?.classList.add('is-active');
       best?.setAttribute('aria-current', 'true');
     }
+    this.updateReturnToPlayback();
     return best;
   }
   private followCurrent(seconds = this.player?.currentTime()): void {
@@ -953,7 +974,6 @@ export class WatchView extends ItemView {
     this.busy = true;
     this.renderInspectionControls();
     try {
-      const scrollTop = this.transcript?.scrollTop ?? 0;
       const result = await this.enqueue(async () => {
         const saved = await this.services.clip(file, this.snapshot, selected.parts, seconds);
         if (this.file !== file || this.closed) return saved;
@@ -967,6 +987,8 @@ export class WatchView extends ItemView {
         return saved;
       });
       if (this.file !== file || this.closed) return;
+      this.observeTranscriptScroll();
+      const scrollTop = this.transcript?.scrollTop ?? 0;
       this.selection = undefined;
       this.render();
       this.setTranscriptScrollTop(scrollTop);

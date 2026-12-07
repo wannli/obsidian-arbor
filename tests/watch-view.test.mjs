@@ -11,7 +11,9 @@ const { WatchView, watchViewType, decorateClippingParagraph, BaseItemView } = aw
 const css = await readFile(new URL('../src/watch/view.css', import.meta.url), 'utf8');
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 function setup({ active = true } = {}) {
-  const document = documentFixture();
+  const document = documentFixture(
+    '<section id="watch-pane"><div class="view-header-title">Watch</div><div id="content"></div></section><section id="other-pane"><div class="view-header-title">Other pane</div></section>',
+  );
   const proto = document.defaultView.HTMLElement.prototype;
   proto.createSpan = function (opts = {}) {
     return this.createEl('span', opts);
@@ -94,6 +96,8 @@ function setup({ active = true } = {}) {
       };
     },
   };
+  const view = new WatchView(leaf, services);
+  view.containerEl = document.querySelector('#watch-pane');
   return {
     document,
     contentEl,
@@ -115,7 +119,7 @@ function setup({ active = true } = {}) {
     get callbacks() {
       return callbacks;
     },
-    view: new WatchView(leaf, services),
+    view,
   };
 }
 function activeCueFixture(options) {
@@ -287,6 +291,11 @@ for (const intent of ['keyboard', 'touch', 'scrollbar']) {
     const replacement = f.contentEl.querySelector('.arbor-watch-return-playback');
     assert.equal(button.isConnected, false);
     assert.equal(replacement.hidden, true);
+    assert.equal(
+      f.transcript.scrollTop,
+      0,
+      'new sources never inherit the previous paused viewport',
+    );
     old.time(100);
     assertActiveCue(f, 1);
     await f.view.onClose();
@@ -348,6 +357,95 @@ test('a delayed programmatic scroll event after fresh wheel intent does not fals
   f.callbacks.time(10);
   assert.equal(f.transcript.scrollTop, 200);
   assert.equal(button.hidden, true);
+  await f.view.onClose();
+});
+
+test('plain unsynchronized transcript browsing has no floating Return, invented active cue, seek or write', async () => {
+  const f = setup({ active: false });
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    hasTranscript: true,
+    segments: [{ text: 'Plain imported transcript prose.', lineStart: 1, lineEnd: 1 }],
+  });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  assert.equal(
+    f.transcript.querySelector('.arbor-watch-text').textContent,
+    'Plain imported transcript prose.',
+  );
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.transcript.scrollTop = 20;
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  assert.equal(f.contentEl.querySelector('.arbor-watch-return-playback').hidden, true);
+  assertActiveCue(f, undefined);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
+  await f.view.onClose();
+});
+
+test('browsing before the first timed cue stays paused as real cues appear or disappear', async () => {
+  const f = activeCueFixture();
+  const read = f.services.read;
+  f.services.read = async (file) => ({ ...(await read(file)), seconds: 0 });
+  let current = 0;
+  const player = f.services.player;
+  f.services.player = (...args) => ({ ...player(...args), currentTime: () => current });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  transcriptGeometry(f);
+  const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.transcript.scrollTop = 50;
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  assert.equal(button.hidden, true);
+  for (const [seconds, active, hidden] of [
+    [1, undefined, true],
+    [4, 0, false],
+    [1, undefined, true],
+    [10, 1, false],
+  ]) {
+    current = seconds;
+    f.callbacks.time(seconds);
+    assertActiveCue(f, active);
+    assert.equal(button.hidden, hidden);
+    assert.equal(
+      f.transcript.scrollTop,
+      50,
+      'a newly available cue cannot undo the earlier browsing pause',
+    );
+  }
+  button.click();
+  assert.equal(button.hidden, true);
+  assert.equal(f.transcript.scrollTop, 180);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
+  await f.view.onClose();
+});
+
+test('saved or inspected real cues still support viewport Return without an online player', async () => {
+  const f = activeCueFixture({ active: false });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  transcriptGeometry(f);
+  const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.transcript.scrollTop = 15;
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  assert.equal(button.hidden, false);
+  f.transcript.querySelectorAll('.arbor-watch-paragraph')[3].click();
+  assertActiveCue(f, 3);
+  button.click();
+  assert.equal(button.hidden, true);
+  assert.equal(f.transcript.scrollTop, 580);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'player' || call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
   await f.view.onClose();
 });
 
@@ -573,6 +671,101 @@ test('bookmark restoration scroll is programmatic and never pauses following', a
   await f.view.onClose();
 });
 
+test('scoped header displays the human title with a no-op base and changes neither another pane nor unchanged title text', async () => {
+  const f = setup();
+  const header = f.view.containerEl.querySelector('.view-header-title');
+  const other = f.document.querySelector('#other-pane .view-header-title');
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  assert.equal(header.textContent, 'A video');
+  assert.equal(f.view.getDisplayText(), 'A video');
+  assert.equal(other.textContent, 'Other pane');
+  const titleNode = header.firstChild;
+  const prose = f.transcript.querySelector('.arbor-watch-text');
+  f.callbacks.time(18);
+  f.callbacks.state('paused');
+  await tick();
+  assert.equal(header.firstChild, titleNode);
+  assert.equal(
+    f.transcript.querySelector('.arbor-watch-text'),
+    prose,
+    'progress does not rerender the body',
+  );
+  f.document.querySelector('.view-actions [aria-label="Done"]').click();
+  await tick();
+  await tick();
+  assert.equal(header.firstChild, titleNode, 'render does not rewrite unchanged header text');
+  assert.equal(other.textContent, 'Other pane');
+  await f.view.onClose();
+});
+
+test('no-op base leaves delayed header updates to the scoped current read, never stale or closed reads', async () => {
+  const f = setup({ active: false });
+  const header = f.view.containerEl.querySelector('.view-header-title');
+  const otherHeader = f.document.querySelector('#other-pane .view-header-title');
+  const otherFile = new TFile('Other.md');
+  f.files.set(otherFile.path, otherFile);
+  const read = f.services.read;
+  let finishOld;
+  f.services.read = async (file) => {
+    const doc = {
+      ...(await read(file)),
+      title: file === f.file ? 'Older human title' : 'Newest human title',
+    };
+    if (file === f.file)
+      await new Promise((resolve) => {
+        finishOld = resolve;
+      });
+    return doc;
+  };
+  await f.view.onOpen();
+  const oldRead = f.view.setState({ file: f.file.path }, {});
+  await tick();
+  assert.equal(header.textContent, 'Watch');
+  await f.view.setState({ file: otherFile.path }, {});
+  assert.equal(header.textContent, 'Newest human title');
+  finishOld();
+  await oldRead;
+  assert.equal(header.textContent, 'Newest human title');
+  let finishClosed;
+  f.services.read = async (file) => {
+    const doc = await read(file);
+    await new Promise((resolve) => {
+      finishClosed = resolve;
+    });
+    return { ...doc, title: 'Closed human title' };
+  };
+  const closedRead = f.view.setState({ file: f.file.path }, {});
+  await tick();
+  await f.view.onClose();
+  finishClosed();
+  await closedRead;
+  assert.equal(header.textContent, 'Newest human title');
+  assert.equal(otherHeader.textContent, 'Other pane');
+});
+
+for (const failure of ['missing file', 'read error']) {
+  test(`scoped header returns to fallback after ${failure} with a no-op base`, async () => {
+    const f = setup({ active: false });
+    const header = f.view.containerEl.querySelector('.view-header-title');
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    assert.equal(header.textContent, 'A video');
+    if (failure === 'read error')
+      f.services.read = async () => {
+        throw new Error('Read unavailable');
+      };
+    await f.view.setState({ file: failure === 'missing file' ? 'Missing.md' : f.file.path }, {});
+    assert.equal(header.textContent, 'Watch');
+    assert.match(f.contentEl.querySelector('[role="alert"]').textContent, /unavailable/iu);
+    assert.equal(
+      f.document.querySelector('#other-pane .view-header-title').textContent,
+      'Other pane',
+    );
+    await f.view.onClose();
+  });
+}
+
 test('public base setState receives the loaded title and stale or closed reads cannot publish headers', async (t) => {
   const base = BaseItemView.prototype.setState;
   const titles = [];
@@ -621,7 +814,7 @@ test('public base setState receives the loaded title and stale or closed reads c
 });
 
 for (const unavailable of ['missing file', 'read error']) {
-  test(`public base setState publishes the fallback header after ${unavailable} renders`, async (t) => {
+  test(`public base setState observes the fallback title after ${unavailable} renders`, async (t) => {
     const base = BaseItemView.prototype.setState;
     const observations = [];
     BaseItemView.prototype.setState = async function () {
@@ -1663,6 +1856,183 @@ test('navigation flushes a bookmark against an in-flight progress write confirme
   assert.equal(saves[1][1], 'Video.md');
   assert.equal(saves[1][2], 'saved');
   assert.equal(saves[1][3].bookmark, '0:04 · Transcript words here.');
+  await f.view.onClose();
+});
+
+for (const delivered of [true, false]) {
+  test(`clipping completion preserves browsing during its pending save when the scroll event is ${delivered ? 'already delivered' : 'still queued'}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = activeCueFixture();
+    const player = f.services.player;
+    f.services.player = (...args) => ({ ...player(...args), currentTime: () => 23 });
+    let finish;
+    const clip = f.services.clip;
+    f.services.clip = async (...args) => {
+      await new Promise((resolve) => {
+        finish = resolve;
+      });
+      return clip(...args);
+    };
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    transcriptGeometry(f);
+    const node = f.transcript.querySelector('.arbor-watch-text').firstChild;
+    const range = f.document.createRange();
+    range.setStart(node, 2);
+    range.setEnd(node, 6);
+    const selection = f.document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+    f.view.keepClipping();
+    await tick();
+    assert.equal(typeof finish, 'function');
+    assert.equal(f.transcript.scrollTop, 0);
+    f.callbacks.time(23);
+    assertActiveCue(f, 3);
+    f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+    f.transcript.scrollTop = 100;
+    if (delivered) f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+    assert.equal(selection.getRangeAt(0), range);
+    assert.equal(range.startContainer, node);
+    assert.equal(range.startOffset, 2);
+    assert.equal(range.endOffset, 6);
+    assert.equal(selection.toString(), 'rst ');
+    finish();
+    await tick();
+    await tick();
+    assert.equal(
+      f.transcript.scrollTop,
+      100,
+      'capture completion must restore the viewport at completion, not capture start',
+    );
+    assert.equal(f.contentEl.querySelector('.arbor-watch-return-playback').hidden, false);
+    assertActiveCue(f, 3);
+    if (!delivered) f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+    f.callbacks.time(24);
+    assert.equal(
+      f.transcript.scrollTop,
+      100,
+      'the next playback tick cannot undo pending manual browsing',
+    );
+    assert.equal(f.contentEl.querySelector('.arbor-watch-return-playback').hidden, false);
+    assertActiveCue(f, 3);
+    assert.deepEqual(f.calls.find((call) => call[0] === 'clip')[3], [{ index: 0, from: 2, to: 6 }]);
+    assert.equal(f.calls.filter((call) => call[0] === 'clip').length, 1);
+    assert.equal(
+      f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+      false,
+    );
+    await f.view.onClose();
+  });
+}
+
+for (const delivered of [true, false]) {
+  test(`paused full render after pending-player background cancellation preserves the current point (${delivered ? 'delivered' : 'queued'} scroll event)`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = activeCueFixture();
+    const read = f.services.read;
+    f.services.read = async (file) => ({
+      ...(await read(file)),
+      bookmark: '0:20 · Final paragraph.',
+    });
+    f.document.defaultView.HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.classList.contains('arbor-watch-paragraph')) {
+        const top =
+          Number(this.dataset.index) * 200 - this.closest('.arbor-watch-transcript').scrollTop;
+        return { top, bottom: top + 80 };
+      }
+      return { top: 0, bottom: this.classList.contains('arbor-watch-transcript') ? 100 : 0 };
+    };
+    let finishLoading;
+    const player = f.services.player;
+    f.services.player = (...args) => ({
+      ...player(...args),
+      load: () =>
+        new Promise((resolve) => {
+          finishLoading = resolve;
+        }),
+    });
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    assert.equal(
+      f.transcript.scrollTop,
+      580,
+      'the initial saved bookmark has its normal restore behavior',
+    );
+    const original = f.transcript;
+    const finishOld = finishLoading;
+    original.dispatchEvent(new f.document.defaultView.Event('wheel'));
+    original.scrollTop = 100;
+    if (delivered) original.dispatchEvent(new f.document.defaultView.Event('scroll'));
+    f.deactivate(); // Cancelling the pending player rebuilds the full same-source view.
+    assert.notEqual(f.transcript, original);
+    assert.equal(original.isConnected, false);
+    assert.equal(
+      f.transcript.scrollTop,
+      100,
+      'neither the full render nor its saved bookmark can overwrite browsing',
+    );
+    assert.equal(f.contentEl.querySelector('.arbor-watch-return-playback').hidden, false);
+    if (!delivered) f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+    finishOld();
+    await tick();
+    f.activate();
+    await tick();
+    f.callbacks.time(23);
+    assert.equal(f.transcript.scrollTop, 100);
+    assertActiveCue(f, 3);
+    assert.equal(
+      f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+      false,
+    );
+    finishLoading();
+    await tick();
+    await f.view.onClose();
+  });
+}
+
+test('paused fast Done render preserves pending manual browsing despite native empty reflow and a saved bookmark', async () => {
+  const f = activeCueFixture();
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    bookmark: '0:20 · Final paragraph.',
+  });
+  f.document.defaultView.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.classList.contains('arbor-watch-paragraph')) {
+      const top =
+        Number(this.dataset.index) * 200 - this.closest('.arbor-watch-transcript').scrollTop;
+      return { top, bottom: top + 80 };
+    }
+    return { top: 0, bottom: this.classList.contains('arbor-watch-transcript') ? 100 : 0 };
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const transcript = f.transcript;
+  const player = f.contentEl.querySelector('.arbor-watch-player');
+  const empty = transcript.empty;
+  transcript.empty = function () {
+    empty.call(this);
+    this.scrollTop = 0; // Model the browser reflow that jsdom cannot perform when prose is removed.
+  };
+  transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  transcript.scrollTop = 100; // Its scroll event remains queued until after render.
+  f.document.querySelector('.view-actions [aria-label="Done"]').click();
+  await tick();
+  await tick();
+  assert.equal(f.transcript, transcript);
+  assert.equal(f.contentEl.querySelector('.arbor-watch-player'), player);
+  assert.equal(f.transcript.scrollTop, 100);
+  assert.equal(f.contentEl.querySelector('.arbor-watch-return-playback').hidden, false);
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  f.callbacks.time(23);
+  assert.equal(f.transcript.scrollTop, 100);
+  assertActiveCue(f, 3);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
   await f.view.onClose();
 });
 
