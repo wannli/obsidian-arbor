@@ -12,6 +12,7 @@ export interface WatchSegment {
   lineStart: number;
   lineEnd: number;
   seconds?: number;
+  sourceIndex?: number;
 }
 export interface WatchDocument {
   snapshot: string;
@@ -20,6 +21,8 @@ export interface WatchDocument {
   seconds?: number;
   bookmark?: string;
   segments: WatchSegment[];
+  hasTranscript?: boolean;
+  playbackSupported?: boolean;
 }
 export interface WatchServices {
   read(file: TFile): Promise<WatchDocument>;
@@ -34,7 +37,18 @@ export interface WatchServices {
     parts: { index: number; from: number; to: number }[],
     seconds?: number,
   ): Promise<{ snapshot: string; message: string }>;
-  back(): Promise<void>;
+  fetchTranscript?(
+    file: TFile,
+    retry?: boolean,
+  ): Promise<{ markdown: string; videoId: string; language?: string }>;
+  saveTranscript?(
+    file: TFile,
+    snapshot: string,
+    markdown: string,
+    videoId: string,
+  ): Promise<string>;
+  pasteTranscript?(): Promise<string | undefined>;
+  parseTranscript?(text: string): { markdown: string; language?: string };
   markdown(file: TFile, leaf: WorkspaceLeaf): Promise<void>;
   done(file: TFile): Promise<string>;
   player?: (
@@ -52,8 +66,10 @@ export class WatchView extends ItemView {
   private doc?: WatchDocument;
   private generation = 0;
   private closed = true;
+  private closing = false;
   private player?: Pick<WatchPlayer, 'load' | 'seek' | 'pause' | 'currentTime' | 'destroy'>;
   private loaded = false;
+  private loadingPlayer = false;
   private inspecting?: number;
   private seconds = 0;
   private savedSeconds = 0;
@@ -74,6 +90,12 @@ export class WatchView extends ItemView {
   private pendingBookmark?: string;
   private inspectionVersion = 0;
   private playerGeneration = 0;
+  private playerMessage?: string;
+  private autoplayPending = true;
+  private transcriptPending = true;
+  private transcriptLoading = false;
+  private transcriptMessage?: string;
+  private headerActions: HTMLElement[] = [];
   private manualScroll = false;
   private listeners: Array<() => void> = [];
   constructor(leaf: WorkspaceLeaf, services: WatchServices) {
@@ -98,7 +120,7 @@ export class WatchView extends ItemView {
   ): Promise<void> {
     const generation = ++this.generation;
     await super.setState(state, result);
-    await this.flush();
+    await this.stopPlayer();
     if (generation !== this.generation || this.closed) return;
     this.listeners.splice(0).forEach((remove) => remove());
     clearTimeout(this.bookmarkTimer);
@@ -121,6 +143,7 @@ export class WatchView extends ItemView {
       this.savedSeconds = this.seconds;
       this.played = false;
       this.render();
+      this.startWhenActive();
     } catch (error) {
       if (!this.closed && generation === this.generation)
         this.renderMessage(error instanceof Error ? error.message : String(error));
@@ -139,27 +162,76 @@ export class WatchView extends ItemView {
     if (latest.snapshot !== snapshot && latest.snapshot !== this.snapshot)
       await this.reloadSource();
   }
+  private startWhenActive(): void {
+    if (this.closed || this.closing || !this.doc || this.app.workspace?.activeLeaf !== this.leaf)
+      return;
+    if (this.autoplayPending && !this.loaded && this.doc.destination.kind === 'video') {
+      this.autoplayPending = false;
+      void this.loadPlayer();
+    }
+    if (
+      this.transcriptPending &&
+      !this.hasTranscript() &&
+      this.doc.destination.kind === 'video' &&
+      this.services.fetchTranscript
+    ) {
+      this.transcriptPending = false;
+      void this.retrieveTranscript();
+    }
+  }
+  private activeLeafChanged = (): void => {
+    if (this.app.workspace?.activeLeaf === this.leaf) {
+      this.startWhenActive();
+    } else if (this.loadingPlayer) {
+      // A pending IFrame API load must not start audio after the user leaves.
+      this.playerGeneration++;
+      this.player?.destroy();
+      this.player = undefined;
+      this.loaded = false;
+      this.loadingPlayer = false;
+      this.autoplayPending = true;
+      this.render();
+    } else {
+      this.player?.pause();
+    }
+  };
   async onOpen(): Promise<void> {
     this.closed = false;
+    this.closing = false;
+    if (this.app.workspace?.on)
+      this.registerEvent(this.app.workspace.on('active-leaf-change', this.activeLeafChanged));
     this.contentEl.classList.add('arbor-watch');
     this.contentEl.empty();
+    this.headerActions = [
+      this.addAction('file-pen-line', 'Open Markdown', () => void this.openMarkdown()),
+      this.addAction('archive', 'Done', () => void this.markDone()),
+    ];
+    for (const action of this.headerActions) action.classList.add('arbor-queue-native-action');
   }
   async onClose(): Promise<void> {
+    this.closing = true;
     this.playerGeneration++;
     clearTimeout(this.progressTimer);
     clearTimeout(this.bookmarkTimer);
-    await this.flush();
+    await this.stopPlayer();
     this.closed = true;
     this.generation++;
     this.player?.destroy();
     this.player = undefined;
     this.listeners.splice(0).forEach((remove) => remove());
+    this.headerActions.splice(0).forEach((action) => action.remove());
   }
   private resetFile(): void {
     this.playerGeneration++;
     this.player?.destroy();
     this.player = undefined;
     this.loaded = false;
+    this.loadingPlayer = false;
+    this.autoplayPending = true;
+    this.transcriptPending = true;
+    this.transcriptLoading = false;
+    this.transcriptMessage = undefined;
+    this.playerMessage = undefined;
     this.doc = undefined;
     this.inspecting = undefined;
     this.conflict = false;
@@ -182,7 +254,6 @@ export class WatchView extends ItemView {
     this.contentEl.empty();
     this.status = this.contentEl.createDiv({ text, attr: { role: 'alert' } });
     const row = this.contentEl.createDiv();
-    this.button(row, 'Back to Watch list', () => void this.services.back());
     if (this.file)
       this.button(row, 'Open Markdown', () => void this.services.markdown(this.file!, this.leaf));
   }
@@ -203,11 +274,12 @@ export class WatchView extends ItemView {
       const title = this.contentEl.querySelector('h1');
       if (title) title.textContent = this.doc.title;
       this.fillTranscript();
+      this.schemaNotice();
       const clipButton = this.contentEl.querySelector<HTMLButtonElement>(
         '.arbor-watch-inspection button:last-child',
       );
       if (clipButton) clipButton.disabled = !this.selection;
-      this.statusText('');
+      this.statusText(this.playerMessage ?? '', !!this.playerMessage);
       this.updateTimeLinks();
       if (this.doc.bookmark) this.restoreBookmark(this.doc.bookmark);
       return;
@@ -216,19 +288,12 @@ export class WatchView extends ItemView {
     this.contentEl.empty();
     const header = this.contentEl.createDiv({ cls: 'arbor-watch-header' });
     header.createEl('h1', { text: this.doc.title });
-    this.button(header, 'Back to Watch list', () => {
-      void this.back();
-    });
-    this.button(header, 'Open Markdown', () => {
-      void this.openMarkdown();
-    });
-    this.button(header, 'Mark done', () => {
-      void this.markDone();
-    });
     this.status = this.contentEl.createDiv({
       cls: 'arbor-watch-status',
       attr: { role: 'status', 'aria-live': 'polite' },
     });
+    this.statusText(this.playerMessage ?? '', !!this.playerMessage);
+    this.schemaNotice();
     if (this.conflict) this.button(this.contentEl, 'Reload source', () => void this.reloadSource());
     const controls = this.contentEl.createDiv({ cls: 'arbor-watch-controls' });
     this.button(
@@ -304,13 +369,59 @@ export class WatchView extends ItemView {
     this.listen(ownerDocument, 'visibilitychange', this.visibility);
     if (this.doc.bookmark) this.restoreBookmark(this.doc.bookmark);
   }
+  private schemaNotice(): void {
+    this.contentEl.querySelector('.arbor-watch-schema')?.remove();
+    if (this.doc?.playbackSupported === false) {
+      const notice = this.contentEl.createDiv({
+        cls: 'arbor-watch-schema',
+        text: 'To save watching progress, declare playback_seconds as Number in the article Fileclass schema. Video and transcript remain available.',
+        attr: { role: 'note' },
+      });
+      this.status?.after(notice);
+    }
+  }
+  private hasTranscript(): boolean {
+    return (
+      this.doc?.hasTranscript ??
+      !!this.doc?.segments.some((segment) => segment.seconds !== undefined)
+    );
+  }
   private fillTranscript(): void {
     if (!this.transcript || !this.doc) return;
     this.transcript.empty();
-    if (!this.doc.segments.length)
+    if (!this.hasTranscript()) {
       this.transcript.createEl('p', {
-        text: 'No transcript is saved. Open Markdown to edit this note.',
+        text:
+          'No transcript is saved. ' +
+          (this.transcriptMessage ??
+            'Available captions will appear here; you can also paste a transcript.'),
+        attr: { role: 'status' },
       });
+      const actions = this.transcript.createDiv({ cls: 'arbor-watch-transcript-actions' });
+      if (this.services.fetchTranscript && this.doc.destination.kind === 'video')
+        this.button(
+          actions,
+          'Get transcript',
+          () => void this.retrieveTranscript(true),
+          this.transcriptLoading,
+        );
+      if (this.services.pasteTranscript)
+        this.button(
+          actions,
+          'Paste transcript',
+          () => void this.importTranscript(),
+          this.transcriptLoading,
+        );
+      return;
+    }
+    if (!this.doc.segments.length) {
+      this.transcript.createEl('p', {
+        text: 'The saved Transcript section is empty. Open Markdown to fill or remove its heading, then reload the source.',
+        attr: { role: 'status' },
+      });
+      this.button(this.transcript, 'Reload source', () => void this.reloadSource());
+      return;
+    }
     this.doc.segments.forEach((seg, index) => {
       const p = this.transcript!.createEl('p', { cls: 'arbor-watch-paragraph' });
       p.dataset.index = String(index);
@@ -325,6 +436,103 @@ export class WatchView extends ItemView {
       p.createSpan({ text: seg.text, cls: 'arbor-watch-text' });
     });
   }
+  private async retrieveTranscript(retry = false): Promise<void> {
+    const file = this.file,
+      generation = this.generation,
+      videoId = this.doc?.destination.videoId;
+    if (
+      !file ||
+      this.closed ||
+      this.closing ||
+      this.transcriptLoading ||
+      this.hasTranscript() ||
+      !videoId ||
+      !this.services.fetchTranscript
+    )
+      return;
+    this.transcriptLoading = true;
+    this.transcriptMessage = 'Retrieving available YouTube captions…';
+    this.fillTranscript();
+    try {
+      const result = await this.services.fetchTranscript(file, retry);
+      if (this.closed || this.closing || generation !== this.generation || this.file !== file)
+        return;
+      if (result.videoId !== videoId || this.doc?.destination.videoId !== videoId)
+        throw new Error(
+          'The video source changed during retrieval. Reload source before continuing.',
+        );
+      await this.persistTranscript(file, result.markdown, videoId);
+    } catch (error) {
+      if (!this.closed && generation === this.generation && this.file === file)
+        this.transcriptMessage = `${error instanceof Error ? error.message : String(error)} Paste a transcript to keep reading here.`;
+    } finally {
+      if (!this.closed && !this.closing && generation === this.generation && this.file === file) {
+        this.transcriptLoading = false;
+        if (!this.hasTranscript()) this.fillTranscript();
+      }
+    }
+  }
+  private async importTranscript(): Promise<void> {
+    const file = this.file,
+      generation = this.generation,
+      videoId = this.doc?.destination.videoId;
+    if (
+      !file ||
+      this.closed ||
+      this.closing ||
+      this.transcriptLoading ||
+      !videoId ||
+      !this.services.pasteTranscript ||
+      !this.services.parseTranscript
+    )
+      return;
+    try {
+      const input = await this.services.pasteTranscript();
+      if (
+        input === undefined ||
+        this.closed ||
+        this.closing ||
+        generation !== this.generation ||
+        this.file !== file
+      )
+        return;
+      this.transcriptLoading = true;
+      const result = this.services.parseTranscript(input);
+      await this.persistTranscript(file, result.markdown, videoId);
+    } catch (error) {
+      if (!this.closed && generation === this.generation && this.file === file) {
+        this.transcriptMessage = error instanceof Error ? error.message : String(error);
+        this.fillTranscript();
+      }
+    } finally {
+      if (!this.closed && !this.closing && generation === this.generation && this.file === file) {
+        this.transcriptLoading = false;
+        if (!this.hasTranscript()) this.fillTranscript();
+      }
+    }
+  }
+  private async persistTranscript(file: TFile, markdown: string, videoId: string): Promise<void> {
+    if (!this.services.saveTranscript) throw new Error('Transcript saving is unavailable.');
+    const generation = this.generation;
+    await this.enqueue(async () => {
+      if (this.closed || this.closing || generation !== this.generation || this.file !== file)
+        return;
+      if (this.doc?.destination.videoId !== videoId)
+        throw new Error('The video source changed before transcript saving. Reload source.');
+      const snapshot = await this.services.saveTranscript!(file, this.snapshot, markdown, videoId);
+      if (this.file !== file || this.closed) return;
+      this.snapshot = snapshot;
+      const document = await this.services.read(file);
+      if (document.snapshot !== snapshot)
+        throw new Error(
+          'The transcript was saved, but the note changed again. Reload source before continuing.',
+        );
+      this.doc = document;
+    });
+    if (this.closed || generation !== this.generation || this.file !== file) return;
+    this.selection = undefined;
+    this.render();
+  }
   private visibility = (): void => {
     if (this.contentEl.ownerDocument.visibilityState === 'hidden') void this.flush();
   };
@@ -336,16 +544,23 @@ export class WatchView extends ItemView {
         this.inspecting ?? this.player?.currentTime() ?? this.seconds,
       );
   }
-  private async hidePlayer(): Promise<void> {
+  private stopPlayer(): Promise<void> {
     const player = this.player;
     this.playerGeneration++;
+    this.loadingPlayer = false;
     player?.pause();
-    await this.flush();
+    // Capture the last position before destroying, but never leave audio/initialization
+    // alive while a guarded write or readback is waiting.
+    const pending = this.flush();
     player?.destroy();
-    if (this.player !== player || this.closed) return;
     this.player = undefined;
     this.loaded = false;
-    this.render();
+    return pending;
+  }
+  private async hidePlayer(): Promise<void> {
+    const generation = this.generation;
+    await this.stopPlayer();
+    if (generation === this.generation && !this.closed && !this.closing) this.render();
   }
   private async loadPlayer(): Promise<void> {
     const d = this.doc;
@@ -361,21 +576,33 @@ export class WatchView extends ItemView {
       return;
     }
     this.loaded = true;
+    this.loadingPlayer = true;
+    this.playerMessage = undefined;
     this.playerBox.empty();
     this.playerBox.hidden = false;
     const callbacks: WatchPlayerCallbacks = {
       time: (t) => this.onTime(t),
       state: (s) => {
+        if (s === 'playing' && this.playerMessage) {
+          this.playerMessage = undefined;
+          this.statusText('');
+        }
         if (s === 'playing' && this.follow && !this.closed && this.inspecting === undefined)
           this.followCurrent();
         if (s === 'paused' || s === 'ended') void this.flush();
       },
-      error: (e) => this.statusText(e, true),
+      error: (e) => {
+        this.playerMessage = e;
+        this.statusText(e, true);
+      },
     };
     const generation = this.generation;
     const playerGeneration = ++this.playerGeneration;
     const active = () =>
-      !this.closed && generation === this.generation && playerGeneration === this.playerGeneration;
+      !this.closed &&
+      !this.closing &&
+      generation === this.generation &&
+      playerGeneration === this.playerGeneration;
     const guarded: WatchPlayerCallbacks = {
       time: (t) => {
         if (active()) this.onTime(t);
@@ -388,14 +615,16 @@ export class WatchView extends ItemView {
         if (active()) callbacks.error(e);
       },
     };
-    this.player = this.services.player
-      ? this.services.player(this.playerBox, d.destination.videoId, guarded)
-      : new WatchPlayer(this.playerBox, d.destination.videoId, guarded);
-    this.renderPlayerControl();
     try {
+      this.player = this.services.player
+        ? this.services.player(this.playerBox, d.destination.videoId, guarded)
+        : new WatchPlayer(this.playerBox, d.destination.videoId, guarded);
+      this.renderPlayerControl();
       await this.player.load(this.savedSeconds);
     } catch (e) {
-      if (active()) this.statusText(e instanceof Error ? e.message : String(e), true);
+      if (active()) callbacks.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (active()) this.loadingPlayer = false;
     }
   }
   private onTime(value: number): void {
@@ -403,9 +632,9 @@ export class WatchView extends ItemView {
     const t = bounded(value);
     if (this.inspecting === undefined) {
       this.seconds = t;
-      this.played = true;
+      this.played = this.doc?.playbackSupported !== false;
       if (this.follow) this.followCurrent();
-      if (!this.progressTimer)
+      if (this.played && !this.progressTimer)
         this.progressTimer = setTimeout(() => {
           this.progressTimer = undefined;
           if (this.played && this.inspecting === undefined)
@@ -458,6 +687,7 @@ export class WatchView extends ItemView {
         'Continue from here',
         () =>
           void this.savePatch({ playback_seconds: bounded(this.inspecting ?? this.seconds) }, true),
+        this.doc?.playbackSupported === false,
       );
       this.button(actions, 'Return to saved position', () => {
         this.inspectionVersion++;
@@ -503,7 +733,14 @@ export class WatchView extends ItemView {
       if (startPosition === 1 || endPosition === -1) continue;
       const start = range.startContainer === node ? range.startOffset : 0;
       const end = range.endContainer === node ? range.endOffset : length;
-      if (end > start) parts.push({ index: Number(p.dataset.index), from: start, to: end });
+      if (end > start) {
+        const index = Number(p.dataset.index);
+        parts.push({
+          index: this.doc?.segments[index]?.sourceIndex ?? index,
+          from: start,
+          to: end,
+        });
+      }
     }
     if (parts.length) {
       this.selection = { parts, text: sel.toString() };
@@ -552,11 +789,18 @@ export class WatchView extends ItemView {
       generation = this.generation,
       inspectionVersion = this.inspectionVersion;
     if (!file || this.conflict) return Promise.resolve();
+    if (patch.playback_seconds !== undefined && this.doc?.playbackSupported === false) {
+      this.schemaNotice();
+      return Promise.resolve();
+    }
     return this.enqueue(async () => {
       const snapshot = this.snapshot;
       const next = await this.services.save(file, snapshot, patch);
-      if (this.file !== file || generation !== this.generation) return;
+      if (this.file !== file) return;
+      // Navigation waits for this chain before replacing the file. Its queued bookmark
+      // still needs the confirmed preceding snapshot even though generation has advanced.
       this.snapshot = next;
+      if (generation !== this.generation) return;
       if (patch.bookmark !== undefined && this.pendingBookmark === patch.bookmark)
         this.pendingBookmark = undefined;
       if (patch.playback_seconds !== undefined) {
@@ -569,7 +813,7 @@ export class WatchView extends ItemView {
           this.inspecting = undefined;
           this.renderInspectionControls();
         }
-        this.statusText('Saved playback position.');
+        this.statusText(this.playerMessage ?? 'Saved playback position.', !!this.playerMessage);
       }
     });
   }
@@ -604,10 +848,6 @@ export class WatchView extends ItemView {
     if (Object.keys(patch).length && !this.conflict) await this.savePatch(patch).catch(() => {});
     else await this.chain;
   }
-  private async back(): Promise<void> {
-    await this.flush();
-    await this.services.back();
-  }
   private async openMarkdown(): Promise<void> {
     const file = this.file;
     if (!file) return;
@@ -623,6 +863,14 @@ export class WatchView extends ItemView {
       if (this.file !== file || this.closed) return;
       const doc = await this.services.read(file);
       if (this.file !== file || this.closed) return;
+      if (
+        doc.destination.videoId !== this.doc?.destination.videoId ||
+        doc.destination.kind !== this.doc?.destination.kind
+      ) {
+        await this.reloadSource();
+        this.statusText(message);
+        return;
+      }
       this.doc = doc;
       this.snapshot = doc.snapshot;
       this.savedSeconds = this.seconds = bounded(doc.seconds ?? this.savedSeconds);
@@ -635,7 +883,10 @@ export class WatchView extends ItemView {
   private async reloadSource(): Promise<void> {
     const file = this.file;
     if (!file) return;
-    const generation = this.generation;
+    const generation = ++this.generation;
+    this.transcriptLoading = false;
+    this.transcriptPending = false;
+    this.loadingPlayer = false;
     this.playerGeneration++;
     this.player?.destroy();
     this.player = undefined;
@@ -656,7 +907,10 @@ export class WatchView extends ItemView {
       this.savedSeconds = this.seconds = bounded(doc.seconds ?? 0);
       this.inspecting = undefined;
       this.selection = undefined;
+      this.autoplayPending = true;
+      this.transcriptPending = true;
       this.render();
+      this.startWhenActive();
     } catch (e) {
       if (this.file !== file || generation !== this.generation || this.closed) return;
       this.conflict = true;

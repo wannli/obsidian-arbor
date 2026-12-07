@@ -75,7 +75,6 @@ export default class ArborPlugin extends Plugin {
     this.lifetime.signal,
     {
       flush: () => flushPositionBeforeNavigation(this.positionView, this.position),
-      back: () => revealQueue(this.app, 'watch'),
       markdown: (file, leaf) => this.router.openMarkdownFile(file, leaf),
       done: async (file) => {
         const result = await this.queues.move(file.path, 'done');

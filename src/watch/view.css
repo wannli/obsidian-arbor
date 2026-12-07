@@ -55,6 +55,14 @@
   min-height: 1.5em;
   margin: 0.5rem 0;
 }
+.arbor-watch-status:empty {
+  display: none;
+}
+.arbor-watch-transcript-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
 .arbor-watch a {
   display: inline-flex;
   align-items: center;

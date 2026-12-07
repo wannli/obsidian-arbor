@@ -25,6 +25,7 @@ function fixture({ playback = 'Number', bookmark = 'Input', titleKind = 'Input' 
     '---\nkind: article\n# keep this note about playback\nplayback_seconds: 0\nbookmark: old\ncustom: yes\n---\nBody\r\n';
   let buffer;
   let member = true;
+  let articleClass = 'article';
   let beforeProcess = () => {};
   const controller = new AbortController();
   const api = {
@@ -68,7 +69,7 @@ function fixture({ playback = 'Number', bookmark = 'Input', titleKind = 'Input' 
   const store = createWatchStore(
     app,
     () => plugin,
-    () => 'article',
+    () => articleClass,
     controller.signal,
   );
   return {
@@ -82,9 +83,392 @@ function fixture({ playback = 'Number', bookmark = 'Input', titleKind = 'Input' 
     edit: (x) => (buffer = x),
     process: (fn) => (beforeProcess = fn),
     setPlugin: (x) => (plugin = x),
+    plugin: () => plugin,
+    setArticleClass: (x) => (articleClass = x),
     unclassify: () => (member = false),
   };
 }
+
+test('transcript append preserves every original byte and needs no playback declaration', async () => {
+  const f = fixture({ playback: null });
+  const original =
+    '\uFEFF---\r\nkind: article # keep\r\nurl: https://youtu.be/M7lc1UVf-VE\r\ntitle: "Human title"\r\ncustom: [one, two]\r\n---\r\nHuman writing without a final newline';
+  f.setBytes(original);
+  const saved = await f.store.appendTranscript(
+    f.file,
+    original,
+    'M7lc1UVf-VE',
+    '**0:00** Hello world.',
+  );
+  assert.equal(saved, original + '\r\n\r\n## Transcript\r\n\r\n**0:00** Hello world.\r\n');
+  assert.equal(f.bytes(), saved);
+});
+
+function transcriptFixture(options) {
+  const f = fixture(options);
+  f.setBytes('---\nkind: article\nurl: https://youtu.be/M7lc1UVf-VE\n---\nHuman writing\n');
+  return f;
+}
+
+for (const [name, properties, videoId] of [
+  ['another video', 'kind: article\nurl: https://youtu.be/abcdefghijk', 'M7lc1UVf-VE'],
+  ['a playlist', 'kind: article\nurl: https://youtube.com/playlist?list=PL123', 'M7lc1UVf-VE'],
+  ['no source', 'kind: article', 'M7lc1UVf-VE'],
+  [
+    'non-YouTube url takes precedence',
+    'kind: article\nurl: https://example.com\nsource: https://youtu.be/M7lc1UVf-VE',
+    'M7lc1UVf-VE',
+  ],
+  ['short video ID', 'kind: article\nurl: https://youtu.be/M7lc1UVf-VE', 'short'],
+  ['nonmember saved binding', 'kind: clipping\nurl: https://youtu.be/M7lc1UVf-VE', 'M7lc1UVf-VE'],
+  ['missing binding', 'url: https://youtu.be/M7lc1UVf-VE', 'M7lc1UVf-VE'],
+  [
+    'duplicate YAML',
+    'kind: article\nurl: https://youtu.be/M7lc1UVf-VE\nurl: https://youtu.be/M7lc1UVf-VE',
+    'M7lc1UVf-VE',
+  ],
+]) {
+  test(`transcript append refuses ${name} without changing source`, async () => {
+    const f = fixture();
+    const before = `---\n${properties}\n---\nHuman writing\n`;
+    f.setBytes(before);
+    await assert.rejects(f.store.appendTranscript(f.file, before, videoId, '**0:00** Hello.'));
+    assert.equal(f.bytes(), before);
+  });
+}
+
+test('transcript append accepts legacy source and configured array membership without altering metadata', async () => {
+  const f = fixture({ playback: null });
+  const before =
+    '---\nkind: [article, custom]\nurl: ""\nsource: https://youtu.be/M7lc1UVf-VE\nplayback_seconds: broken\n---\nHuman notes\n';
+  f.setBytes(before);
+  const saved = await f.store.appendTranscript(f.file, before, 'M7lc1UVf-VE', '**0:00** Hello.');
+  assert.ok(saved.startsWith(before));
+});
+
+for (const body of [
+  '## Transcript\n\nHuman transcript',
+  '### TRANSCRIPT ###\r\n\r\nHuman transcript',
+  'Transcript\n----------\n\nHuman transcript',
+  '## **Transcript**\n\nHuman transcript',
+  '## Transcript: English\n\nHuman transcript',
+  '> ## Transcript\n> Existing caption text.',
+  '- A quotation:\n\n  ## Transcript\n\n  Existing caption text.',
+  '**0:12** Existing caption text.',
+  '0:12 Existing caption text.',
+  '[0:12] Existing caption text.',
+  '> **0:12** Existing caption text.',
+  '[0:12](https://youtu.be/M7lc1UVf-VE?t=12) Existing caption text.',
+]) {
+  test(`transcript append refuses existing transcript: ${body.split('\n')[0]}`, async () => {
+    const f = transcriptFixture();
+    const before = f.bytes() + '\n' + body;
+    f.setBytes(before);
+    await assert.rejects(
+      f.store.appendTranscript(f.file, before, 'M7lc1UVf-VE', '**0:00** New.'),
+      /already.*transcript|transcript.*already/iu,
+    );
+    assert.equal(f.bytes(), before);
+  });
+}
+
+for (const markdown of [
+  '',
+  ' \n ',
+  null,
+  'x'.repeat(1024 * 1024 + 1),
+  'é'.repeat(600_000),
+  '**0:00** bad\u0000text',
+  '```dataviewjs\nalert(1)\n```',
+  '~~~dataview\nLIST\n~~~',
+  '    active indented code',
+  '**0:00** ![[Private note]]',
+  '**0:00** [[Private note]]',
+  '**0:00** <script>alert(1)</script>',
+  '**0:00** ![image](https://evil.test/image)',
+  '**0:00** [link](javascript:alert(1))',
+  '## Another section',
+]) {
+  test(`transcript append refuses unsafe/malformed markdown: ${String(markdown).slice(0, 40)}`, async () => {
+    const f = transcriptFixture();
+    const before = f.bytes();
+    await assert.rejects(
+      f.store.appendTranscript(f.file, before, 'M7lc1UVf-VE', markdown),
+      /transcript|markdown/iu,
+    );
+    assert.equal(f.bytes(), before);
+  });
+}
+
+test('transcript append accepts escaped caption literals and is duplicate-safe on a fresh snapshot', async () => {
+  const f = transcriptFixture();
+  const caption = '**0:00** Literal \\[[note\\]\\] and \\<script\\> and \\`code\\`.';
+  const saved = await f.store.appendTranscript(f.file, f.bytes(), 'M7lc1UVf-VE', caption);
+  assert.ok(saved.endsWith(caption + '\n'));
+  await assert.rejects(
+    f.store.appendTranscript(f.file, saved, 'M7lc1UVf-VE', caption),
+    /already.*transcript|transcript.*already/iu,
+  );
+  assert.equal(f.bytes(), saved);
+});
+
+test('transcript append accepts the literal numeric-entity caption parser output', async () => {
+  const f = transcriptFixture();
+  const caption = '0:12 · Hello &#91;&#91;note&#93;&#93; &#60;script&#62; &#96;&#96;&#96;dataview.';
+  const saved = await f.store.appendTranscript(f.file, f.bytes(), 'M7lc1UVf-VE', caption);
+  assert.ok(saved.endsWith(caption + '\n'));
+});
+
+for (const body of ['```dataviewjs\n// Unclosed human code', '<!-- Unclosed human comment']) {
+  test(`transcript append cannot become part of an unclosed source block: ${body.slice(0, 20)}`, async () => {
+    const f = transcriptFixture();
+    const before = f.bytes() + body;
+    f.setBytes(before);
+    await assert.rejects(
+      f.store.appendTranscript(f.file, before, 'M7lc1UVf-VE', '0:12 · Hello.'),
+      /block|section/iu,
+    );
+    assert.equal(f.bytes(), before);
+  });
+}
+
+test('transcript append refuses dirty editors and stale snapshots without touching human edits', async () => {
+  const dirty = transcriptFixture();
+  const original = dirty.bytes();
+  dirty.edit(original + 'typing');
+  await assert.rejects(
+    dirty.store.appendTranscript(dirty.file, original, 'M7lc1UVf-VE', '**0:00** New.'),
+    /unsaved/u,
+  );
+  assert.equal(dirty.bytes(), original);
+  const stale = transcriptFixture();
+  const snapshot = stale.bytes();
+  stale.setBytes(snapshot + 'external edits');
+  await assert.rejects(
+    stale.store.appendTranscript(stale.file, snapshot, 'M7lc1UVf-VE', '**0:00** New.'),
+    /changed/u,
+  );
+  assert.equal(stale.bytes(), snapshot + 'external edits');
+});
+
+for (const [name, mutate] of [
+  ['body', (f) => f.setBytes(f.bytes() + 'human edit')],
+  ['source', (f) => f.setBytes(f.bytes().replace('M7lc1UVf-VE', 'abcdefghijk'))],
+  ['binding', (f) => f.setBytes(f.bytes().replace('kind: article', 'kind: clipping'))],
+  ['dirty editor', (f) => f.edit(f.bytes() + 'typing')],
+  [
+    'deleted file',
+    (f) => {
+      f.app.vault.getAbstractFileByPath = () => null;
+    },
+  ],
+  [
+    'replaced file',
+    (f) => {
+      f.app.vault.getAbstractFileByPath = () => new TFile(f.file.path);
+    },
+  ],
+  [
+    'renamed file',
+    (f) => {
+      f.file.path = 'Renamed.md';
+    },
+  ],
+  ['plugin identity', (f) => f.setPlugin(fakeFileclass({ ...f.plugin().api }))],
+  [
+    'class folder',
+    (f) => {
+      f.plugin().settings.classFilesPath = 'Other';
+    },
+  ],
+  [
+    'binding alias',
+    (f) => {
+      f.plugin().settings.fileClassAlias = 'other';
+    },
+  ],
+  [
+    'API version',
+    (f) => {
+      f.plugin().api.version = '1.2';
+    },
+  ],
+  [
+    'API method',
+    (f) => {
+      f.plugin().api.explain = async () => null;
+    },
+  ],
+  ['article role', (f) => f.setArticleClass('other')],
+  ['cancelled session', (f) => f.controller.abort()],
+]) {
+  test(`transcript append blocks a ${name} race inside CAS`, async () => {
+    const f = transcriptFixture();
+    const before = f.bytes();
+    let raced;
+    f.process(() => {
+      mutate(f);
+      raced = f.bytes();
+    });
+    await assert.rejects(f.store.appendTranscript(f.file, before, 'M7lc1UVf-VE', '**0:00** New.'));
+    assert.equal(f.bytes(), raced);
+    assert.ok(!f.bytes().includes('## Transcript'));
+  });
+}
+
+test('transcript append rechecks authoritative membership before CAS', async () => {
+  const f = transcriptFixture();
+  const read = f.app.vault.read;
+  f.app.vault.read = async () => {
+    const bytes = await read();
+    f.unclassify();
+    return bytes;
+  };
+  const before = f.bytes();
+  await assert.rejects(
+    f.store.appendTranscript(f.file, before, 'M7lc1UVf-VE', '**0:00** New.'),
+    /no longer recognises/u,
+  );
+  assert.equal(f.bytes(), before);
+});
+
+test('transcript append verifies readback, never retries a write that threw after saving', async () => {
+  const f = transcriptFixture();
+  const process = f.app.vault.process;
+  let attempts = 0;
+  f.app.vault.process = async (...args) => {
+    attempts++;
+    await process(...args);
+    throw new Error('host lost write acknowledgement');
+  };
+  await assert.rejects(
+    f.store.appendTranscript(f.file, f.bytes(), 'M7lc1UVf-VE', '**0:00** New.'),
+    /uncertain.*[Ii]nspect|[Ii]nspect.*retry/u,
+  );
+  assert.equal(attempts, 1);
+  assert.ok(f.bytes().endsWith('## Transcript\n\n**0:00** New.\n'));
+  const saved = f.bytes();
+  await assert.rejects(
+    f.store.appendTranscript(f.file, saved, 'M7lc1UVf-VE', '**0:00** New.'),
+    /already.*transcript/u,
+  );
+  assert.equal(attempts, 1);
+});
+
+for (const outcome of ['readback mismatch', 'readback failure', 'editor divergence']) {
+  test(`transcript append does not retry uncertain ${outcome}`, async () => {
+    const f = transcriptFixture();
+    const process = f.app.vault.process;
+    let attempts = 0;
+    f.app.vault.process = async (...args) => {
+      attempts++;
+      await process(...args);
+      if (outcome === 'readback mismatch') f.setBytes(f.bytes() + 'concurrent writing');
+      if (outcome === 'readback failure')
+        f.app.vault.read = async () => {
+          throw new Error('disk unavailable');
+        };
+      if (outcome === 'editor divergence') f.edit(f.bytes() + 'typing');
+    };
+    await assert.rejects(
+      f.store.appendTranscript(f.file, f.bytes(), 'M7lc1UVf-VE', '**0:00** New.'),
+    );
+    assert.equal(attempts, 1);
+    assert.equal((f.bytes().match(/## Transcript/gu) ?? []).length, 1);
+    if (outcome === 'readback mismatch') assert.ok(f.bytes().endsWith('concurrent writing'));
+  });
+}
+
+test('transcript append permits matching source editors and concurrent appends cannot duplicate a section', async () => {
+  const f = transcriptFixture();
+  const before = f.bytes();
+  f.edit(before);
+  const results = await Promise.allSettled([
+    f.store.appendTranscript(f.file, before, 'M7lc1UVf-VE', '**0:00** First.'),
+    f.store.appendTranscript(f.file, before, 'M7lc1UVf-VE', '**0:00** Second.'),
+  ]);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.equal((f.bytes().match(/## Transcript/gu) ?? []).length, 1);
+  assert.ok(f.bytes().startsWith(before));
+});
+
+for (const [playback, supported] of [
+  [null, false],
+  ['Input', false],
+  ['Number', true],
+]) {
+  test(`read exposes playbackSupported=${supported} for declaration ${playback} from one authoritative inspection`, async () => {
+    const f = fixture({ playback });
+    const before = f.bytes();
+    const explain = f.plugin().api.explain;
+    let inspections = 0;
+    f.plugin().api.explain = async (...args) => {
+      inspections++;
+      assert.equal(inspections, 1, 'read must not repeat the authoritative explanation');
+      return explain(...args);
+    };
+    assert.deepEqual(await f.store.read(f.file), {
+      snapshot: before,
+      seconds: 0,
+      bookmark: 'old',
+      playbackSupported: supported,
+    });
+    assert.equal(inspections, 1);
+    assert.equal(f.bytes(), before);
+  });
+}
+
+for (const playback of [null, 'Input']) {
+  test(`unsupported playback declaration ${playback} blocks only progress writes, without upgrading metadata or schema`, async () => {
+    const f = transcriptFixture({ playback });
+    const snapshot = await f.store.read(f.file);
+    assert.equal(snapshot.playbackSupported, false);
+    const schema = await f.plugin().api.explain(f.file.path);
+    await assert.rejects(
+      f.store.save(f.file, snapshot.snapshot, { playback_seconds: 5 }),
+      /playback_seconds.*Number/u,
+    );
+    assert.equal(f.bytes(), snapshot.snapshot);
+    const bookmarked = await f.store.save(f.file, snapshot.snapshot, {
+      bookmark: 'Human quotation',
+    });
+    assert.equal((await f.store.read(f.file)).bookmark, 'Human quotation');
+    assert.equal((await f.store.read(f.file)).playbackSupported, false);
+    const appended = await f.store.appendTranscript(
+      f.file,
+      bookmarked,
+      'M7lc1UVf-VE',
+      '0:12 · Caption.',
+    );
+    assert.equal(appended, bookmarked + '\n## Transcript\n\n0:12 · Caption.\n');
+    assert.equal((await f.store.read(f.file)).seconds, undefined);
+    assert.equal((await f.store.read(f.file)).playbackSupported, false);
+    assert.equal('playback_seconds' in f.values(), false);
+    assert.deepEqual(await f.plugin().api.explain(f.file.path), schema);
+  });
+}
+
+for (const playback of [null, 'Input', 'Number']) {
+  test(`read still rejects malformed saved playback with declaration ${playback}`, async () => {
+    const f = fixture({ playback });
+    const before = '---\nkind: article\nplayback_seconds: nope\n---\nHuman writing\n';
+    f.setBytes(before);
+    await assert.rejects(f.store.read(f.file), /Saved playback_seconds.*finite number/u);
+    assert.equal(f.bytes(), before);
+  });
+}
+
+test('read capability is observational and cannot authorize a later save after schema support disappears', async () => {
+  const f = fixture();
+  const snapshot = await f.store.read(f.file);
+  assert.equal(snapshot.playbackSupported, true);
+  f.plugin().api.explain = async () => ({ fileClasses: ['article'], fields: [] });
+  await assert.rejects(
+    f.store.save(f.file, snapshot.snapshot, { playback_seconds: 5 }),
+    /playback_seconds.*Number/u,
+  );
+  assert.equal(f.bytes(), snapshot.snapshot);
+});
 
 test('read permits missing playback, preserves zero, and save changes only requested fields and preserves body', async () => {
   const f = fixture();

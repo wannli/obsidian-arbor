@@ -31,15 +31,21 @@ See the [state-management contract and verification limits](specs/features/state
 **Watch** is a dedicated YouTube list between Inbox and Stream, not a new reading state.
 Saved article destinations using YouTube's regular/mobile/music/short-link, Shorts, live, embed and playlist forms appear there instead of prose queues. Legacy `source` is read only when `url` is missing or blank. Articles that merely mention YouTube stay in their normal queues. Notes are not renamed, moved or merged.
 
-Open a video for its saved text/transcript, timestamp seeking, **Keep clipping**, and explicit **Load video**. Loading uses YouTube's embedded player; **Open in YouTube** is always available as a fallback. Playlists and other YouTube pages use that external handoff. Nothing autoplays or downloads video for offline use.
+**The revised Watch flow is work in progress, approved on 2026-12-06.** The earlier native desktop pass covered explicit loading without autoplay; it does not validate the revisions below. Updated runtime integration and installation are not yet confirmed.
 
-Hostname-generated titles can be replaced with actual titles from YouTube's official oEmbed endpoint. Meaningful supplied titles remain unchanged. Lookup is bounded; failure keeps the saved item usable. No external transcript or AI service is used.
+The approved flow automatically loads and requests playback when a Watch video is active. Inactive restored tabs wait until activated. Leaving Watch pauses a ready player and destroys/cancels pending autoplay so a late iframe cannot start hidden audio. Activating a tab starts its unfinished initial load. Host autoplay restrictions may still require a play action. Pause/hide controls and a timestamped **Open in YouTube** fallback remain available; playlists and other YouTube pages use the external handoff. No video is downloaded for offline use.
 
-Playback resume uses optional Number `playback_seconds`; transcript reading uses the existing Input `bookmark`. Existing Fileclass article schemas need the optional Number field declared before playback can save. **Load Fileclass schemas** remains create-only and will not alter existing schemas automatically.
+When the active video has no saved transcript, Arbor should retrieve it using the existing Defuddle 0.19.7 dependency's asynchronous parser and actual `variables.transcript`, never the video description. A guarded append saves it once without replacing existing body text, title, or frontmatter. Failed retrieval offers explicit **Get transcript** retry and **Paste transcript** import for VTT, SRT, or plain text. Plain text does not acquire invented timestamps. No silent challenge bypass or retry loop is allowed. Saved transcripts remain readable and clippable offline.
 
-Inspecting a transcript time does not replace watching progress; **Continue from here** adopts it explicitly. Back to Watch restores device-local list context. Transcript clippings remain ordinary quotation notes with native source provenance and timestamped YouTube links, not media files.
+Hostname-generated titles can be replaced with actual titles from YouTube's official oEmbed endpoint. Meaningful supplied titles remain unchanged. Lookup is bounded; failure keeps the saved item usable. No Smry service, API key, backend, external transcription provider, or AI service is part of this flow.
 
-See [the Watch contract and validation boundaries](specs/features/youtube-watch.md). Physical-device and real Sync transport acceptance are not established by desktop or automated tests.
+Playback resume uses optional Number `playback_seconds`; transcript reading uses the existing Input `bookmark`. Existing Fileclass article schemas need the optional Number field declared before playback can save. The authoritative `playbackSupported` capability skips unsupported progress writes and shows guidance without blocking transcript append or independently valid bookmark writes. **Load Fileclass schemas** remains create-only and will not alter existing schemas automatically. Source validation and guarded-write checks still apply.
+
+Inspecting a transcript time does not replace watching progress; **Continue from here** adopts it explicitly. Native header **Open Markdown** and **Done** actions replace the custom Back control. Returning to Watch preserves device-local list context. **Keep clipping** creates ordinary quotation notes with native source provenance; timed passages carry timestamped YouTube links, not media files.
+
+Native HTTP `requestUrl` does not provide redirect control, request cancellation, or streamed response limits. Wait timeouts and post-response checks do not guarantee download cancellation or bounded network allocation. See [the Watch contract and validation boundaries](specs/features/youtube-watch.md) and [the single-video Defuddle CLI evidence](docs/research/261206-defuddle-youtube-validation.md).
+
+The revised full/native acceptance remains pending. `npm run test:watch:live:host` is a separate opt-in probe for the real video/transcript and autoplay iframe; it inspects actual video state when CDP exposes the frame. It is not the deterministic offline smoke, and no live result is claimed yet. Physical mobile/e-ink behavior and real Sync transport are not established by desktop tests.
 
 ## Start here
 

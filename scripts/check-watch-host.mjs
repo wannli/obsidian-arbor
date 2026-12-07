@@ -8,6 +8,7 @@ let result;
 let metricsChanged = false;
 try {
   result = await host.evaluate(String.raw`(async () => {
+    const originalOnline = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
     const plugin = app.plugins.plugins.arbor;
     const fileclass = app.plugins.plugins.fileclass;
     if (!plugin || !fileclass?.api) throw Error('Load Arbor and Fileclass in the synthetic vault first.');
@@ -60,6 +61,7 @@ try {
       row.click();
       return await wait(() => watchLeafFor(path), 'Watch detail for ' + path);
     };
+    Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => false });
     try {
       await wait(() => queueLeaf.view.containerEl.querySelectorAll('.arbor-queue-tabs button').length >= 2, 'native queue tabs');
       const tabs = [...queueLeaf.view.containerEl.querySelectorAll('.arbor-queue-tabs button')].map(b => b.getAttribute('aria-label'));
@@ -126,9 +128,10 @@ try {
       await wait(() => view.containerEl.querySelector('.arbor-watch-status')?.textContent.includes(clipping.file.path), 'clipping completion status');
       if (app.metadataCache.getFirstLinkpathDest(video.basename, clipping.file.path) !== video) throw Error('Native clipping origin does not resolve to the source note.');
 
-      const back = [...view.containerEl.querySelectorAll('button')].find(b => b.textContent === 'Back to Watch list');
-      if (!back) throw Error('Watch return control is missing.');
-      back.click();
+      if (view.containerEl.textContent.includes('Back to Watch list')) throw Error('The removed Back button is still rendered.');
+      if (!view.containerEl.querySelector('.view-header [aria-label="Done"]') || !view.containerEl.querySelector('.view-header [aria-label="Open Markdown"]')) throw Error('Watch actions are not in the native header.');
+      queueLeaf.view.containerEl.querySelector('.arbor-queue-tabs button[aria-label="Watch"]').click();
+      await app.workspace.revealLeaf(queueLeaf);
       await wait(() => queueLeaf.view.containerEl.querySelector('.arbor-queue-tabs button[aria-label="Watch"][aria-pressed="true"]'), 'selected Watch return');
       await wait(() => queueLeaf.view.containerEl.querySelector('.arbor-queue-row[aria-current="true"]')?.dataset.articlePath === video.path, 'selected source row on Watch return');
 
@@ -175,11 +178,15 @@ try {
         timestampLink: 'https://www.youtube.com/watch?v=' + videoId + '&t=0',
         returnedToSelectedWatchEntry: true,
         reopenedPlaybackSeconds: 123,
-        noPlayerNetworkOrAutoplay: true,
+        offlineReadingWithoutPlayer: true,
+        nativeHeaderActions: true,
+        noBackButton: true,
         offlineMissingTranscriptFallback: true,
         cleanupVerified: true,
       };
     } finally {
+      if (originalOnline) Object.defineProperty(Navigator.prototype, 'onLine', originalOnline);
+      else delete Navigator.prototype.onLine;
       if (clippingRef) app.vault.offref(clippingRef);
       document.getSelection()?.removeAllRanges();
       if (cleanupAllowed) {
@@ -193,7 +200,9 @@ try {
   assert.equal(result.autoRoutedFileOpen, true);
   assert.equal(result.transcriptParagraphs, 3);
   assert.equal(result.reopenedPlaybackSeconds, 123);
-  assert.equal(result.noPlayerNetworkOrAutoplay, true);
+  assert.equal(result.offlineReadingWithoutPlayer, true);
+  assert.equal(result.nativeHeaderActions, true);
+  assert.equal(result.noBackButton, true);
 
   await host.screenshot('watch-host-desktop.png');
   await host.evaluate(`(() => {
@@ -260,7 +269,7 @@ try {
     result,
     errors: host.errors,
     scope:
-      'Native synthetic-vault Watch acceptance; screenshots at desktop and 390px emulated viewport; no live player or external metadata/network requests.',
+      'Native synthetic-vault offline Watch acceptance; native header/sidebar navigation and clipping; desktop and 390px emulated viewport. Automatic playback is checked separately online.',
   };
   await host.save('watch-host.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));

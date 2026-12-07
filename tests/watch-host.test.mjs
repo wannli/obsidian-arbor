@@ -7,6 +7,7 @@ import { fakeFileclass } from './support/fileclass.mjs';
 const support = new URL('./support/queue-host.mjs', import.meta.url).href;
 const obsidianStub = `
   export {ItemView,TFile} from '${support}';
+  export class Modal {}
   export {Notice} from '${new URL('./support/obsidian.mjs', import.meta.url).href}';
   export async function requestUrl(options) { globalThis.__watchRequests.push(options); return {status: 200, text: '', headers: {}}; }
 `;
@@ -14,8 +15,10 @@ const {
   WatchHost,
   watchViewType,
   TFile: HostTFile,
+  transcriptParagraphs,
+  transcriptTime,
 } = await bundleTest(
-  "export {WatchHost} from './src/watch/host.ts'; export {watchViewType} from './src/watch/view.ts'; export {TFile} from 'obsidian';",
+  "export {WatchHost} from './src/watch/host.ts'; export {watchViewType} from './src/watch/view.ts'; export {TFile} from 'obsidian'; export {transcriptParagraphs} from './src/marking/transcript-selection.ts'; export {transcriptTime} from './src/watch/transcript.ts';",
   { obsidian: obsidianStub, external: ['file:*'] },
 );
 
@@ -138,11 +141,15 @@ function fixture({
       async done() {
         return 'Done';
       },
-      segments() {
+      segments(snapshot) {
         calls.segments++;
-        return [];
+        return transcriptParagraphs(snapshot).map((segment) => ({
+          ...segment,
+          seconds: transcriptTime(segment.text),
+        }));
       },
-      async clip() {
+      async clip(_file, _snapshot, parts) {
+        calls.clippingParts = parts;
         return { snapshot: bytes, message: 'Clipped' };
       },
     },
@@ -219,6 +226,75 @@ test('routes YouTube source alias to the registered WatchView; meaningful titles
   assert.equal(watchLeaf.view, view);
   assert.match(watchLeaf.contentEl.querySelector('.arbor-watch-controls a').href, /M7lc1UVf-VE/u);
   assert.equal(watchLeaf.contentEl.querySelector('h1').textContent, 'A changed human title');
+  await view.onClose();
+});
+
+for (const [heading, prefix] of [
+  ['## Transcript', ''],
+  ['## **Transcript**', ''],
+  ['## Transcript', '\n```markdown\n## Transcript\n\nExample only.\n```\n'],
+])
+  test(
+    'saved ' +
+      heading +
+      ' excludes descriptions, code examples and notes while clipping retains original indices: ' +
+      !!prefix,
+    async () => {
+      setOnline(false);
+      const f = fixture();
+      setOnline(false);
+      f.setBytes(
+        f.bytes() +
+          prefix +
+          '\n' +
+          heading +
+          '\n\n0:12 · Actual caption paragraph.\n\n## Notes\n\nThis is not transcript content.\n',
+      );
+      const leaf = {
+        app: f.app,
+        contentEl: f.document.createElement('div'),
+        async setViewState(state) {
+          this.view = f.factories.get(state.type)(this);
+        },
+      };
+      f.document.body.append(leaf.contentEl);
+      await f.host.route(leaf, f.file, () => true);
+      await leaf.view.onOpen();
+      await leaf.view.setState({ file: f.file.path }, {});
+      const transcript = leaf.contentEl.querySelector('.arbor-watch-transcript');
+      assert.match(transcript.textContent, /Actual caption paragraph/u);
+      assert.doesNotMatch(transcript.textContent, /Video body|not transcript content/u);
+      const node = transcript.querySelector('.arbor-watch-text').firstChild;
+      const range = f.document.createRange();
+      range.selectNodeContents(node);
+      f.document.getSelection().addRange(range);
+      transcript.dispatchEvent(new f.document.defaultView.Event('mouseup'));
+      [...leaf.contentEl.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Keep clipping')
+        .click();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(f.calls.clippingParts[0].index, 1);
+      await leaf.view.onClose();
+    },
+  );
+test('an empty saved Transcript section explains conservative Markdown recovery instead of a blank pane', async () => {
+  setOnline(false);
+  const f = fixture();
+  f.setBytes(f.bytes() + '\n## Transcript\n');
+  f.app.workspace.activeLeaf = null;
+  const view = f.factories.get(watchViewType)(f.leaf);
+  f.leaf.view = view;
+  await view.onOpen();
+  await view.setState({ file: f.file.path }, {});
+  assert.match(
+    f.leaf.contentEl.querySelector('.arbor-watch-transcript').textContent,
+    /empty.*Open Markdown/iu,
+  );
+  assert.ok(
+    [...f.leaf.contentEl.querySelectorAll('button')].some(
+      (button) => button.textContent === 'Reload source',
+    ),
+  );
   await view.onClose();
 });
 
