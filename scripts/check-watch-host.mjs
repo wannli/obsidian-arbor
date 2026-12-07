@@ -164,7 +164,8 @@ try {
         await wait(() => missing.view.containerEl.querySelectorAll('.arbor-watch-paragraph').length === 2, 'imported transcript rendering');
         const imported = await app.vault.read(noTranscript);
         const originalBody = beforeImport.slice(beforeImport.indexOf('\n---\n') + 5);
-        if (!imported.includes(originalBody + '\n## Transcript\n') || !imported.includes('0:02 · Synthetic imported caption one.') || !imported.includes('0:07 · Synthetic imported caption two.')) throw Error('Native VTT import did not preserve the source and timing.');
+        const renderedImport = [...missing.view.containerEl.querySelectorAll('.arbor-watch-text')].map(element => element.textContent).join('\n');
+        if (!imported.includes(originalBody + '\n## Transcript\n') || !renderedImport.includes('0:02 · Synthetic imported caption one.') || !renderedImport.includes('0:07 · Synthetic imported caption two.')) throw Error('Native VTT import did not preserve the source and timing.');
         if (new URL(missing.view.containerEl.querySelector('.arbor-watch-controls a').href).searchParams.get('t') !== '123') throw Error('Transcript import changed the independent saved watching position.');
       } finally {
         if (onlineDescriptor) Object.defineProperty(Navigator.prototype, 'onLine', onlineDescriptor);
