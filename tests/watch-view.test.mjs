@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { bundleTest } from './support/bundle.mjs';
+import { sameWatchFixture } from '../scripts/support/watch-fixture.mjs';
 import { documentFixture, Notice, TFile } from './support/queue-host.mjs';
 const host = new URL('./support/queue-host.mjs', import.meta.url).href;
 const { WatchView, WatchPlayer, watchViewType, decorateClippingParagraph, BaseItemView } =
@@ -155,6 +156,120 @@ function assertActiveCue(f, index) {
   for (const paragraph of paragraphs)
     if (Number(paragraph.dataset.index) !== index)
       assert.equal(paragraph.hasAttribute('aria-current'), false);
+}
+
+for (const fileAfterDetach of ['retained', 'cleared', 'rebound']) {
+  test(`live cleanup composes actual WatchView.onClose retaining its pinned file, with framework file ${fileAfterDetach} after detach`, async () => {
+    const f = setup({ active: false });
+    const stamp = 'owned-test';
+    const bytes = `---\nplayback_seconds: 12\nwatch_probe: ${stamp}\n---\n\n## Transcript\n\n0:04 · Transcript words here.\n`;
+    const read = f.services.read;
+    f.services.read = async (file) => ({ ...(await read(file)), snapshot: bytes });
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    const app = f.view.app;
+    const leaf = f.view.leaf;
+    leaf.view = f.view;
+    const originalLeaf = {
+      view: { getViewType: () => 'arbor-youtube-watch', getState: () => ({ file: 'Sam.md' }) },
+    };
+    const leaves = [originalLeaf, leaf];
+    app.workspace.activeLeaf = leaf;
+    app.workspace.iterateAllLeaves = (callback) => leaves.forEach(callback);
+    const events = [];
+    app.workspace.setActiveLeaf = (target, options) => {
+      assert.equal(
+        target,
+        originalLeaf,
+        'deferred original membership, not mounted DOM, permits restore',
+      );
+      assert.deepEqual(options, { focus: false });
+      app.workspace.activeLeaf = target;
+      events.push('restore');
+    };
+    const close = f.view.onClose.bind(f.view);
+    f.view.onClose = async () => {
+      await close(); // Exercise the actual WatchView, not a file=null cleanup double.
+      assert.equal(f.view.file, f.file);
+      assert.equal(f.view.getState().file, f.file.path);
+      events.push('close');
+    };
+    leaf.detach = () => {
+      assert.equal(f.view.file, f.file, 'before-detach ownership still pins the original file');
+      leaves.splice(leaves.indexOf(leaf), 1);
+      leaf.view = null; // Detached leaves need not retain their previous view.
+      if (fileAfterDetach === 'cleared') f.view.file = null;
+      if (fileAfterDetach === 'rebound') f.view.file = new TFile('Human navigation.md');
+      events.push('detach');
+    };
+    app.vault.read = async (file) => {
+      assert.equal(file, f.file);
+      return bytes;
+    };
+    app.vault.delete = async (file) => {
+      assert.equal(file, f.file);
+      f.files.delete(file.path);
+      events.push('delete');
+    };
+    const window = {
+      __arborWatchLiveProbe: {
+        stamp,
+        path: f.file.path,
+        file: f.file,
+        leaf,
+        watchView: f.view,
+        originalLeaf,
+        verified: true,
+        verifiedSnapshot: bytes,
+      },
+    };
+    const host = {
+      evaluate: (expression) => new Function('app', 'window', `return ${expression};`)(app, window),
+      save: async (name, source) => {
+        assert.equal(name, `watch-live-${stamp}-source.md`);
+        assert.equal(source, bytes);
+        events.push('evidence');
+      },
+    };
+    // Compile only the actual cleanup block; never import/run the live-host entrypoint.
+    const script = await readFile(
+      new URL('../scripts/check-watch-live-host.mjs', import.meta.url),
+      'utf8',
+    );
+    const start = script.indexOf('const cleanupGuards = ');
+    const end = script.indexOf('\ntry {\n  result = await host.evaluate', start);
+    assert.ok(start >= 0 && end > start);
+    const cleanup = new Function(
+      'host',
+      'assert',
+      'sameWatchFixture',
+      'stamp',
+      'fixturePath',
+      'result',
+      `${script.slice(start, end)}\nreturn cleanupFixture();`,
+    );
+    const completion = cleanup(host, assert, sameWatchFixture, stamp, f.file.path, {});
+    if (fileAfterDetach === 'rebound') {
+      await assert.rejects(completion, /Fixture changed before deletion/u);
+      assert.deepEqual(events, ['evidence', 'close', 'detach', 'restore']);
+      assert.equal(window.__arborWatchLiveProbe.cleanupPhase, 'detached');
+      assert.equal(
+        f.files.has(f.file.path),
+        true,
+        'an unexpected file binding retains the fixture and probe',
+      );
+    } else {
+      assert.equal(await completion, true);
+      assert.deepEqual(events, ['evidence', 'close', 'detach', 'restore', 'delete']);
+      assert.equal('__arborWatchLiveProbe' in window, false);
+      assert.equal(f.files.has(f.file.path), false);
+    }
+    assert.equal(app.workspace.activeLeaf, originalLeaf);
+    assert.equal(
+      f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+      false,
+    );
+  });
 }
 
 test('playback observation returns only frozen copied values and the current owned active cue without actions', async () => {
