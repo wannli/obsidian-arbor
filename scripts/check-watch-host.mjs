@@ -137,7 +137,9 @@ try {
       ownerPill.click();
       const editor = await wait(() => [...document.querySelectorAll('.modal')].find(modal => modal.querySelector('.modal-title')?.textContent === clipping.file.basename), 'shared captured-owner editor');
       await wait(() => [...editor.querySelectorAll('button')].some(button => button.textContent === 'Related to'), 'normal named relationship controls');
-      editor.querySelector('.modal-close-button').click();
+      const closeEditor = editor.querySelector('.modal-close-button,.modal-close') ?? [...editor.querySelectorAll('.modal-header-button')].find(control => control.querySelector('.lucide-x'));
+      if (!closeEditor) throw Error('Native captured-owner close control is unavailable.');
+      closeEditor.click();
       await wait(() => !editor.isConnected, 'closing the unchanged captured-owner editor');
       if ((await app.vault.read(clipping.file)) !== clipping.saved) throw Error('Merely opening the clipping editor changed the saved clipping.');
 
