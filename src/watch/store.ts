@@ -4,7 +4,11 @@ import { lexer, walkTokens } from 'marked';
 import type { Token } from 'marked';
 import type { App } from 'obsidian';
 import { guardedNoteStore, sameFile } from '../platform/note/guarded-store.ts';
-import { pinFileclass, fileclassMembership } from '../platform/fileclass.ts';
+import {
+  pinFileclass,
+  fileclassMembership,
+  waitForFileclassMembership,
+} from '../platform/fileclass.ts';
 import { MAX_BOOKMARK_LENGTH } from '../platform/limits.ts';
 import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontmatter.ts';
 import { youtubeFromProperties } from '../platform/youtube.ts';
@@ -77,10 +81,33 @@ export function createWatchStore(
     };
     return current
       .read(() => current.api.explain(path))
-      .then((explanation) => {
+      .then(async (explanation) => {
         check();
         if (!(file instanceof TFile) || file.extension !== 'md')
           throw new Error('Article file is unavailable.');
+        if (fileclassMembership(explanation, className) !== 'member') {
+          // An own write can temporarily evict Fileclass's cached explanation.
+          // Retry observation only, never the guarded mutation or its readback.
+          const deadline = Date.now() + 1000;
+          const membership = await waitForFileclassMembership(current, () => path, className, {
+            milliseconds: 1000,
+            interval: 50,
+            retryNonmember: true,
+            retryNull: true,
+            signal,
+            check,
+          });
+          check();
+          if (membership !== 'member')
+            throw new Error('Fileclass no longer recognises this article.');
+          // The helper reports membership, not fields. Require a fresh full
+          // explanation before trusting either membership or schema support.
+          explanation = await current.read(
+            () => current.api.explain(path),
+            Math.max(1, deadline - Date.now()),
+          );
+          check();
+        }
         if (fileclassMembership(explanation, className) !== 'member')
           throw new Error('Fileclass no longer recognises this article.');
         for (const name of required ?? []) {
