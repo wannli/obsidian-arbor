@@ -1,30 +1,69 @@
 import { TFile } from 'obsidian';
+import { lexer } from 'marked';
 import type { App, Plugin, WorkspaceLeaf } from 'obsidian';
 import { errorMessage } from '../platform/async.ts';
 import { notify } from '../platform/notice.ts';
 import { articleTitle } from '../platform/article-order.ts';
-import { frontmatterProperties } from '../platform/note/frontmatter.ts';
+import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontmatter.ts';
 import { guardedNoteStore } from '../platform/note/guarded-store.ts';
 import { httpGet } from '../platform/http.ts';
 import { youtubeFromProperties } from '../platform/youtube.ts';
 import { createWatchStore } from './store.ts';
 import { createWatchMetadata } from './metadata.ts';
+import { createCaptionLoader, parsePastedTranscript } from './captions.ts';
+import { promptTranscript } from './transcript-import.ts';
+import { captionFetch } from './http.ts';
 import { WatchView, watchViewType } from './view.ts';
 import type { WatchServices, WatchSegment } from './view.ts';
 
 interface Actions {
   flush(): Promise<void>;
-  back(): Promise<void>;
   markdown(file: TFile, leaf: WorkspaceLeaf): Promise<void>;
   done(file: TFile): Promise<string>;
   segments(snapshot: string): WatchSegment[];
   clip: WatchServices['clip'];
 }
 
-/** Owns host routing only; main composes the existing state and marking operations. */
+function transcriptSection(snapshot: string, segments: WatchSegment[]) {
+  const body = splitFrontmatter(snapshot).body;
+  const offset = snapshot.slice(0, snapshot.length - body.length).split('\n').length - 1;
+  let start = -1,
+    level = 0,
+    line = 0,
+    end = body.split('\n').length;
+  // Parse actual top-level headings: code examples and formatted heading labels
+  // must not turn descriptions/notes into transcript content.
+  for (const token of lexer(body.replace(/\r\n?/gu, '\n'))) {
+    if (token.type === 'heading') {
+      if (start < 0 && /^transcript\b/iu.test(token.text.replace(/[*_`]/gu, '').trim())) {
+        start = line;
+        level = token.depth;
+      } else if (start >= 0 && token.depth <= level) {
+        end = line;
+        break;
+      }
+    }
+    line += token.raw.split('\n').length - 1;
+  }
+  const indexed = segments.map((segment, sourceIndex) => ({ ...segment, sourceIndex }));
+  if (start < 0)
+    return {
+      segments: indexed,
+      present: segments.some((segment) => segment.seconds !== undefined),
+    };
+  return {
+    segments: indexed.filter(
+      (segment) => segment.lineStart > offset + start && segment.lineEnd < offset + end,
+    ),
+    present: true,
+  };
+}
+
+/** Owns host routing and caption transport; main composes state and marking operations. */
 export class WatchHost {
   private readonly store;
   private readonly metadata;
+  private readonly captions;
   constructor(
     private readonly app: App,
     getFileclass: () => unknown,
@@ -33,6 +72,7 @@ export class WatchHost {
     private readonly actions: Actions,
   ) {
     this.store = createWatchStore(app, getFileclass, articleClass, signal);
+    this.captions = createCaptionLoader({ fetch: captionFetch, signal });
     this.metadata = createWatchMetadata({
       get: async (url, accept) => {
         const response = await httpGet(url, accept ?? 'application/json');
@@ -80,17 +120,37 @@ export class WatchHost {
               if (!destination)
                 throw new Error('The source destination changed. Open Markdown to inspect it.');
             }
+            const transcript = transcriptSection(
+              saved.snapshot,
+              this.actions.segments(saved.snapshot),
+            );
             return {
               ...saved,
               seconds: saved.seconds ?? destination.seconds,
               title: articleTitle(file.path, properties.title),
               destination,
-              segments: this.actions.segments(saved.snapshot),
+              segments: transcript.segments,
+              hasTranscript: transcript.present,
             };
           },
           save: (file, snapshot, patch) => this.store.save(file, snapshot, patch),
           clip: this.actions.clip,
-          back: this.actions.back,
+          fetchTranscript: async (file, retry) => {
+            if (navigator.onLine === false)
+              throw new Error('You are offline. Saved transcripts remain readable.');
+            const saved = await this.store.read(file);
+            const destination = youtubeFromProperties(frontmatterProperties(saved.snapshot));
+            if (destination?.kind !== 'video' || !destination.videoId)
+              throw new Error('This YouTube destination has no single-video captions.');
+            return {
+              ...(await this.captions.load(destination.videoId, { retry })),
+              videoId: destination.videoId,
+            };
+          },
+          saveTranscript: (file, snapshot, markdown, videoId) =>
+            this.store.appendTranscript(file, snapshot, videoId, markdown),
+          pasteTranscript: () => promptTranscript(this.app),
+          parseTranscript: parsePastedTranscript,
           markdown: this.actions.markdown,
           done: this.actions.done,
         }),

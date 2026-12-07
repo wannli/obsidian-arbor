@@ -9,6 +9,20 @@ export class ItemView {
     this.scope = null;
   }
   registerEvent() {}
+  addAction(icon, label, callback) {
+    if (!this.actionsEl) {
+      this.actionsEl = this.contentEl.ownerDocument.createElement('div');
+      this.actionsEl.className = 'view-actions';
+      this.contentEl.before(this.actionsEl);
+    }
+    const action = this.contentEl.ownerDocument.createElement('button');
+    action.textContent = label;
+    action.setAttribute('aria-label', label);
+    action.dataset.icon = icon;
+    action.addEventListener('click', callback);
+    this.actionsEl.append(action);
+    return action;
+  }
   async open(parent) {
     parent.append(this.contentEl);
     this._loaded = true;

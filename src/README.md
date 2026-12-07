@@ -9,7 +9,7 @@
 | `feeds/`              | Offline subscriptions, explicit RSS/Atom import and retention-safe manual deletion | `host.ts`, `commands.ts`                                   |
 | `reading/`            | Native reading, routing, screenful controls, bookmarks and dog-ear                 | `router.ts`, `position-view.ts`                            |
 | `states/`             | Reading-state transitions, queue sessions and native-preview queue controls        | `host.ts`, `navigation.ts`, `session.ts`, `article-bar.ts` |
-| `watch/`              | YouTube detail view, explicit embedded playback, metadata and independent resume   | `host.ts`, `view.ts`, `player.ts`, `store.ts`              |
+| `watch/`              | YouTube playback, Defuddle transcripts, metadata and independent resume            | `host.ts`, `view.ts`, `player.ts`, `store.ts`              |
 | `marking/`            | Clipping, typed creation/classification, source references and contextual edits    | `host.ts`, `typed-note-service.ts`, `typed-note-ui.ts`     |
 | `marking/highlights/` | Ephemeral reverse index, derived highlights and note-owned pill presentation       | `host.ts`, `index.ts`, `note-pills.ts`                     |
 | `schemas/`            | Trusted bundled assets and create-only Fileclass schema loading                    | `commands.ts`, `loading.ts`                                |
@@ -24,7 +24,8 @@
 - `platform/note/filenames.ts` and `offsets.ts` own portable names, candidate paths and source-line arithmetic.
 - `platform/urls.ts` distinguishes article identity from content links: only identity discards fragments.
 - `platform/youtube.ts` recognizes saved YouTube destinations and safe playback/time links without redefining capture identity.
-- `watch/store.ts` guards the approved numeric playback position, transcript bookmark and existing title fields. `watch/host.ts` connects the native view and title lookup without importing peer features.
+- `watch/store.ts` guards playback position, transcript bookmark, title and append-only transcript saves. Missing Number schema disables only playback writes, not transcript retrieval/import.
+- `watch/host.ts` connects the native view, title lookup and transcript sections without importing peer features. `watch/captions.ts` wraps the existing asynchronous Defuddle extractor and literal-safe transcript import; `watch/http.ts` bridges its bounded public requests to native HTTP.
 - `marking/transcript-selection.ts` maps selectable transcript projections to exact saved paragraph offsets; `transcript-capture.ts` invokes the existing clipping writer.
 - `platform/sync.ts` is a narrow read-only Obsidian Sync readiness adapter; unknown enabled-provider shapes fail closed.
 - `feeds/import-safety.ts` owns bounded settling and revision-checked create permits; feed commands own advisory post-Sync duplicate notices and review.

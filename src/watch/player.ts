@@ -272,13 +272,19 @@ export class WatchPlayer {
           playerVars: {
             ...(origin ? { origin } : {}),
             playsinline: 1,
-            autoplay: 0,
+            autoplay: 1,
             start: startSeconds,
           },
           events: {
             onReady: () => events.ready(),
             onStateChange: (event: YTEvent) => events.state(event.data),
             onError: (event: YTEvent) => events.error(event.data),
+            onAutoplayBlocked: () => {
+              if (!this.destroyed)
+                this.callbacks.error(
+                  'Your device blocked automatic playback. Press Play in the video to start; the transcript is still available.',
+                );
+            },
           },
         });
       } else {
@@ -307,8 +313,8 @@ export class WatchPlayer {
           this.timeoutMs,
         );
       }
-      // The start parameter cues resume without seeking an unstarted video, which
-      // YouTube treats as a request to begin playing even when autoplay is zero.
+      // Resume through the initial start parameter, not a second seek/play request.
+      // Autoplay policy remains with the device; onAutoplayBlocked exposes its fallback.
       await readyPromise;
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error(String(cause));
