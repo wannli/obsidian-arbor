@@ -143,9 +143,18 @@ test('offline Watch uses the actual local player without an iframe or remote API
   delete f.services.player;
   Object.defineProperty(f.document.defaultView.navigator, 'onLine', { value: false });
   const media = f.document.defaultView.HTMLMediaElement.prototype;
+  let paused = true,
+    playCalls = 0;
+  Object.defineProperty(media, 'paused', { configurable: true, get: () => paused });
   media.load = () => {};
-  media.pause = () => {};
-  media.play = () => Promise.resolve();
+  media.pause = () => {
+    paused = true;
+  }; // Native state precedes its queued pause event.
+  media.play = () => {
+    paused = false;
+    playCalls++;
+    return Promise.resolve();
+  };
   await f.view.onOpen();
   await f.view.setState({ file: f.file.path }, {});
   const video = f.contentEl.querySelector('video');
@@ -167,6 +176,17 @@ test('offline Watch uses the actual local player without an iframe or remote API
     false,
     'inspection does not adopt progress',
   );
+  video.dispatchEvent(new f.document.defaultView.Event('playing'));
+  f.deactivate();
+  video.dispatchEvent(new f.document.defaultView.Event('pause'));
+  f.activate();
+  assert.equal(playCalls, 2, 'actual local adapter resumes after its background pause');
+  assert.equal(video.currentTime, 4, 'resume does not seek or adopt the inspected point');
+  video.pause(); // Intentional native pause; its callback is still queued.
+  f.deactivate();
+  video.dispatchEvent(new f.document.defaultView.Event('pause'));
+  f.activate();
+  assert.equal(playCalls, 2, 'authoritative native pause survives a stale playing callback');
   await f.view.onClose();
   assert.equal(video.hasAttribute('src'), false);
 });
@@ -215,6 +235,52 @@ test('a Done readback cannot hide a newly synced source from the next Watch rese
     'compare against initialized playback, not a fresh unrelated readback',
   );
   await f.view.onClose();
+});
+
+test('returning to a background-paused Watch player resumes exactly once, preserving an intentional pause', async () => {
+  const f = setup();
+  const factory = f.services.player;
+  f.services.player = (...args) => {
+    const player = factory(...args);
+    return {
+      ...player,
+      play() {
+        f.calls.push(['play']);
+        args[2].state('playing');
+      },
+    };
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  await tick();
+  f.callbacks.state('playing');
+  f.deactivate();
+  f.callbacks.state('paused');
+  f.deactivate();
+  f.activate();
+  f.activate();
+  assert.equal(f.calls.filter((call) => call[0] === 'play').length, 1);
+  f.callbacks.state('paused');
+  f.deactivate();
+  f.activate();
+  assert.equal(
+    f.calls.filter((call) => call[0] === 'play').length,
+    1,
+    'a deliberate pause is not overridden',
+  );
+  assert.equal(
+    f.calls.filter((call) => call[0] === 'player').length,
+    1,
+    'resume does not recreate the media or seek',
+  );
+  await f.view.onClose();
+});
+
+test('dark-mode current passage uses a theme-accent background without a frame', () => {
+  const rule = css.match(/\.theme-dark \.arbor-watch-paragraph\.is-active\s*\{([^}]+)\}/u)?.[1];
+  assert.ok(rule);
+  assert.match(rule, /background-color:.*color-mix.*--interactive-accent/u);
+  assert.doesNotMatch(rule, /(?:border|outline|box-shadow|border-radius)\s*:/u);
 });
 
 function activeCueFixture(options) {

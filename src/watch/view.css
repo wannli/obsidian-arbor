@@ -49,6 +49,9 @@
 .arbor-watch-paragraph.is-active {
   background-color: var(--background-modifier-hover);
 }
+.theme-dark .arbor-watch-paragraph.is-active {
+  background-color: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+}
 .arbor-watch-return-playback {
   position: absolute;
   bottom: 0.75rem;
