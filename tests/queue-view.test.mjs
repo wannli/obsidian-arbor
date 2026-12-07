@@ -520,6 +520,52 @@ test('native move menu and unconfirmed write feedback never claim success or nav
   await f.view.onClose();
 });
 
+test('Watch rows expose their normal actions menu and route Trash clicks and x through the shared service', async () => {
+  for (const allowed of [false, true]) {
+    const watchOpens = [];
+    const f = fixture({
+        activePath: () => undefined,
+        open: async (...args) => {
+          watchOpens.push(args);
+        },
+      }),
+      calls = [];
+    f.setActivePath('Unrelated.md');
+    f.queues.watchEntries = async () => [
+      { path: 'Video.md', title: 'Video', url: 'https://youtu.be/CUNVluN4aXo', state: 'later' },
+    ];
+    if (allowed)
+      f.navigation.deletePort = {
+        async delete(path) {
+          calls.push(path);
+          return { outcome: 'blocked', message: 'Inspect the note before retrying.' };
+        },
+      };
+    await f.view.setState({ queue: 'watch', watchPath: 'Video.md' }, {});
+    await f.view.onOpen();
+    await settle();
+    const menu = f.button('Article actions');
+    assert.ok(menu, 'Watch must expose the same overflow menu as ordinary rows');
+    menu.click();
+    assert.equal(
+      Menu.latest.items.find((item) => item.title === 'Later').checked,
+      true,
+      'use the video actual state, not the Watch list placeholder',
+    );
+    assert.equal(Menu.latest.items.at(-1).disabled, !allowed);
+    assert.equal(f.button('Trash').disabled, !allowed);
+    f.button('Trash').click();
+    await settle();
+    f.key('x');
+    await settle();
+    assert.deepEqual(calls, allowed ? ['Video.md', 'Video.md'] : []);
+    assert.deepEqual(f.opened, []);
+    assert.deepEqual(watchOpens, [], 'Watch actions must not also open the video');
+    if (allowed) assert.match(f.contentEl.textContent, /Inspect the note before retrying/);
+    await f.view.onClose();
+  }
+});
+
 test('sidebar trash uses only the supplied safe-delete service and never opens the row', async () => {
   for (const allowed of [false, true]) {
     const f = fixture(),

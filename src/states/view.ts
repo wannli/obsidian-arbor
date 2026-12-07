@@ -389,7 +389,7 @@ export class QueueView extends ItemView {
           action('Done', queueIcons.done, () => {
             void this.move(entry.path, 'done');
           });
-        if (watching) continue;
+        const entryState = watching ? (entry as WatchEntry).state : state;
         const trash = action(
           'Trash',
           'trash-2',
@@ -407,8 +407,8 @@ export class QueueView extends ItemView {
               item
                 .setTitle(queueLabels[target])
                 .setIcon(queueIcons[target])
-                .setChecked(target === state)
-                .setDisabled(target === state || this.moving)
+                .setChecked(target === entryState)
+                .setDisabled(target === entryState || this.moving)
                 .onClick(() => this.move(entry.path, target)),
             );
           menu.addItem((item) =>
