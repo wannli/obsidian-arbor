@@ -1,3 +1,8 @@
+export type WatchPlayback = Pick<
+  WatchPlayer,
+  'load' | 'seek' | 'pause' | 'currentTime' | 'observeTime' | 'destroy'
+>;
+
 export type WatchPlayerState = 'ready' | 'playing' | 'paused' | 'ended';
 
 export interface WatchPlayerCallbacks {
