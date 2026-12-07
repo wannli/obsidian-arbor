@@ -33,12 +33,26 @@
   width: 100%;
   max-width: 56rem;
   margin: 0 auto;
-  padding: 0.5rem 1rem 4rem;
+  padding: 0 1rem;
   box-sizing: border-box;
   overflow: auto;
   overscroll-behavior: contain;
   line-height: 1.65;
   overflow-wrap: anywhere;
+}
+/* Empty scroll space lets even short first/last cues reach the viewport midpoint. */
+.arbor-watch-transcript:has(.arbor-watch-paragraph)::before,
+.arbor-watch-transcript:has(.arbor-watch-paragraph)::after {
+  content: '';
+  display: block;
+  height: 50%;
+}
+.arbor-watch-heading {
+  margin: 1.4em 0 0.6em;
+  font-size: 1.05em;
+  font-weight: var(--font-semibold, 600);
+  line-height: 1.35;
+  color: var(--text-normal);
 }
 .arbor-watch-paragraph {
   margin: 0 -0.4rem 1rem;

@@ -489,6 +489,84 @@ test('routes YouTube source alias to the registered WatchView; meaningful titles
   await view.onClose();
 });
 
+for (const newline of ['\n', '\r\n']) {
+  test(`saved chapter headings stay inside Transcript bounds without changing clipping indices (${JSON.stringify(newline)})`, async (t) => {
+    setOnline(false);
+    const f = fixture();
+    const source = (
+      f.bytes() +
+      [
+        '',
+        '# **Transcript**',
+        '',
+        '### **Opening &amp; _context_**',
+        '',
+        '0:12 · First caption.',
+        '',
+        '```markdown',
+        '# Notes',
+        '### Not a chapter',
+        '```',
+        '',
+        'Second chapter',
+        '--------------',
+        '',
+        '0:24 · Second caption.',
+        '',
+        '# Notes',
+        '',
+        '### Private notes heading',
+        '',
+        'Not transcript prose.',
+        '',
+      ].join('\n')
+    ).replace(/\r?\n/gu, newline);
+    f.setBytes(source);
+    f.app.workspace.activeLeaf = null;
+    const view = f.factories.get(watchViewType)(f.leaf);
+    f.leaf.view = view;
+    t.after(() => view.onClose());
+    await view.onOpen();
+    await view.setState({ file: f.file.path }, {});
+    const transcript = f.leaf.contentEl.querySelector('.arbor-watch-transcript');
+    const headings = [...transcript.querySelectorAll('.arbor-watch-heading')];
+    assert.deepEqual(
+      headings.map((heading) => [heading.tagName, heading.textContent]),
+      [
+        ['H3', 'Opening & context'],
+        ['H2', 'Second chapter'],
+      ],
+    );
+    assert.deepEqual(
+      [...transcript.children].map((element) => element.tagName),
+      ['H3', 'P', 'H2', 'P'],
+    );
+    assert.doesNotMatch(transcript.textContent, /Not a chapter|Private notes|Video body|0:12|0:24/);
+    const spans = transcript.querySelectorAll('.arbor-watch-text');
+    const range = f.document.createRange();
+    range.selectNodeContents(spans[1]);
+    f.document.getSelection().addRange(range);
+    transcript.dispatchEvent(new f.document.defaultView.Event('mouseup'));
+    view.keepClipping();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(f.calls.clippingParts, [{ index: 2, from: 0, to: 15 }]);
+    assert.equal(
+      f.bytes(),
+      source,
+      'rendering and clipping projection do not rewrite source bytes',
+    );
+    assert.throws(
+      () =>
+        transcriptClipping(source, [
+          { index: 1, from: 0, to: 14 },
+          { index: 2, from: 0, to: 15 },
+        ]),
+      /continuous|adjacent|unsupported/i,
+      'chapter boundaries stay uncapturable through the existing source service',
+    );
+  });
+}
+
 for (const [heading, prefix] of [
   ['## Transcript', ''],
   ['## **Transcript**', ''],
@@ -540,6 +618,44 @@ for (const [heading, prefix] of [
       await leaf.view.onClose();
     },
   );
+test('chapter labels remain inert and their source boundaries still reject cross-heading clipping', async (t) => {
+  setOnline(false);
+  const f = fixture();
+  const source =
+    f.bytes() +
+    '\n## Transcript\n\n0:12 · First caption.\n\n### [*Chapter*](https://example.com) `&amp;` &amp; <img src=x>\n\n0:24 · Second caption.\n\n## Notes\n';
+  f.setBytes(source);
+  f.app.workspace.activeLeaf = null;
+  const view = f.factories.get(watchViewType)(f.leaf);
+  f.leaf.view = view;
+  t.after(() => view.onClose());
+  await view.onOpen();
+  await view.setState({ file: f.file.path }, {});
+  const transcript = f.leaf.contentEl.querySelector('.arbor-watch-transcript');
+  const heading = transcript.querySelector('.arbor-watch-heading');
+  assert.equal(heading.textContent, 'Chapter &amp; &');
+  assert.equal(heading.querySelector('a, img, code, button, [tabindex]'), null);
+  const paragraphs = transcript.querySelectorAll('.arbor-watch-text');
+  const range = f.document.createRange();
+  range.setStart(paragraphs[0].firstChild, 0);
+  range.setEnd(paragraphs[1].firstChild, 15);
+  f.document.getSelection().addRange(range);
+  transcript.dispatchEvent(new f.document.defaultView.Event('mouseup'));
+  assert.equal(f.document.querySelector('[aria-label="Keep clipping"]').hidden, true);
+  view.keepClipping();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(f.calls.clippingParts, undefined);
+  assert.throws(
+    () =>
+      transcriptClipping(source, [
+        { index: 1, from: 0, to: 14 },
+        { index: 2, from: 0, to: 15 },
+      ]),
+    /continuous|adjacent|unsupported/i,
+  );
+  assert.equal(f.bytes(), source);
+});
+
 test('an empty saved Transcript section explains conservative Markdown recovery instead of a blank pane', async () => {
   setOnline(false);
   const f = fixture();

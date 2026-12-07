@@ -16,6 +16,12 @@ export interface WatchSegment {
   seconds?: number;
   sourceIndex?: number;
 }
+export interface WatchHeading {
+  text: string;
+  level: number;
+  lineStart: number;
+  lineEnd: number;
+}
 export interface WatchDocument {
   snapshot: string;
   title: string;
@@ -23,6 +29,7 @@ export interface WatchDocument {
   seconds?: number;
   bookmark?: string;
   segments: WatchSegment[];
+  headings?: WatchHeading[];
   hasTranscript?: boolean;
   playbackSupported?: boolean;
   localVideoUrl?: string;
@@ -610,7 +617,17 @@ export class WatchView extends ItemView {
         );
       return;
     }
+    const headings = [...(this.doc.headings ?? [])].sort((a, b) => a.lineStart - b.lineStart);
+    let nextHeading = 0;
+    const renderHeadingsBefore = (line: number) => {
+      while (nextHeading < headings.length && headings[nextHeading]!.lineStart < line) {
+        const heading = headings[nextHeading++]!;
+        const tag = (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const)[heading.level - 1] ?? 'h6';
+        this.transcript!.createEl(tag, { text: heading.text, cls: 'arbor-watch-heading' });
+      }
+    };
     if (!this.doc.segments.length) {
+      renderHeadingsBefore(Infinity);
       this.transcript.createEl('p', {
         text: 'The saved Transcript section is empty. Open Markdown to fill or remove its heading, then reload the source.',
         attr: { role: 'status' },
@@ -620,6 +637,7 @@ export class WatchView extends ItemView {
     }
     const paragraphs: { element: HTMLElement; lineStart: number; lineEnd: number }[] = [];
     this.doc.segments.forEach((seg, index) => {
+      renderHeadingsBefore(seg.lineStart);
       const p = this.transcript!.createEl('p', { cls: 'arbor-watch-paragraph' });
       p.dataset.index = String(index);
       if (seg.seconds !== undefined) {
@@ -650,6 +668,7 @@ export class WatchView extends ItemView {
       const element = p.createSpan({ text: seg.text, cls: 'arbor-watch-text' });
       paragraphs.push({ element, lineStart: seg.lineStart, lineEnd: seg.lineEnd });
     });
+    renderHeadingsBefore(Infinity);
     if (this.file)
       this.disposeClippings = this.services.decorateClippings?.(
         this.file,

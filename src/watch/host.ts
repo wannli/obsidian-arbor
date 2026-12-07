@@ -1,5 +1,7 @@
 import { TFile } from 'obsidian';
 import { lexer } from 'marked';
+import type { Token } from 'marked';
+import { decodeHTML } from 'entities';
 import type { App, Plugin, WorkspaceLeaf } from 'obsidian';
 import { errorMessage } from '../platform/async.ts';
 import { notify } from '../platform/notice.ts';
@@ -15,7 +17,12 @@ import { promptTranscript } from './transcript-import.ts';
 import { captionFetch } from './http.ts';
 import { localVideoPath, MAX_LOCAL_VIDEO_BYTES } from './local-video.ts';
 import { WatchView, watchViewType } from './view.ts';
-import type { WatchServices, WatchSegment, WatchPlaybackObservation } from './view.ts';
+import type {
+  WatchServices,
+  WatchSegment,
+  WatchHeading,
+  WatchPlaybackObservation,
+} from './view.ts';
 
 interface Actions {
   flush(): Promise<void>;
@@ -28,6 +35,19 @@ interface Actions {
   clip: WatchServices['clip'];
 }
 
+/** Project parser-proven heading labels to inert text, never links or raw HTML. */
+function headingText(tokens: readonly Token[]): string {
+  return tokens
+    .map((token) => {
+      if (token.type === 'html') return '';
+      if (token.type === 'br') return ' ';
+      if ('tokens' in token && token.tokens) return headingText(token.tokens);
+      if ('text' in token) return token.type === 'codespan' ? token.text : decodeHTML(token.text);
+      return '';
+    })
+    .join('');
+}
+
 function transcriptSection(snapshot: string, segments: WatchSegment[]) {
   const body = splitFrontmatter(snapshot).body;
   const offset = snapshot.slice(0, snapshot.length - body.length).split('\n').length - 1;
@@ -35,6 +55,7 @@ function transcriptSection(snapshot: string, segments: WatchSegment[]) {
     level = 0,
     line = 0,
     end = body.split('\n').length;
+  const headings: WatchHeading[] = [];
   // Parse actual top-level headings: code examples and formatted heading labels
   // must not turn descriptions/notes into transcript content.
   for (const token of lexer(body.replace(/\r\n?/gu, '\n'))) {
@@ -45,6 +66,15 @@ function transcriptSection(snapshot: string, segments: WatchSegment[]) {
       } else if (start >= 0 && token.depth <= level) {
         end = line;
         break;
+      } else if (start >= 0) {
+        const text = headingText(token.tokens ?? []).trim();
+        if (text)
+          headings.push({
+            text,
+            level: token.depth,
+            lineStart: offset + line,
+            lineEnd: offset + line + token.raw.trimEnd().split('\n').length - 1,
+          });
       }
     }
     line += token.raw.split('\n').length - 1;
@@ -53,12 +83,14 @@ function transcriptSection(snapshot: string, segments: WatchSegment[]) {
   if (start < 0)
     return {
       segments: indexed,
+      headings,
       present: segments.some((segment) => segment.seconds !== undefined),
     };
   return {
     segments: indexed.filter(
       (segment) => segment.lineStart > offset + start && segment.lineEnd < offset + end,
     ),
+    headings,
     present: true,
   };
 }
@@ -135,6 +167,7 @@ export class WatchHost {
               title: articleTitle(file.path, properties.title),
               destination,
               segments: transcript.segments,
+              headings: transcript.headings,
               hasTranscript: transcript.present,
               localVideoUrl: this.localVideoUrl(destination.videoId),
             };

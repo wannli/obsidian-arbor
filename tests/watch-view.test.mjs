@@ -1741,7 +1741,7 @@ test('active emphasis and floating Return use theme paint without layout or padd
   };
   const before = metrics(),
     padding = computed(f.transcript).paddingBottom;
-  assert.equal(padding, '64px');
+  assert.equal(padding, '0px', 'viewport-relative endpoint spacers replace fixed bottom padding');
   f.callbacks.time(20);
   assert.deepEqual(metrics(), before);
   const emphasis = [...style.sheet.cssRules].find(
@@ -2144,6 +2144,94 @@ for (const action of ['clear', 'change']) {
     await f.view.onClose();
   });
 }
+
+test('saved chapter headings render between original transcript paragraphs without seek controls or source writes', async (t) => {
+  const f = setup();
+  t.after(() => f.view.onClose());
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    headings: [
+      { text: 'Opening chapter', level: 3, lineStart: 2, lineEnd: 2 },
+      { text: '0:45 is a chapter label', level: 4, lineStart: 6, lineEnd: 6 },
+    ],
+    segments: [
+      { text: 'First passage.', seconds: 4, sourceIndex: 3, lineStart: 4, lineEnd: 4 },
+      { text: 'Second passage.', seconds: 8, sourceIndex: 5, lineStart: 8, lineEnd: 8 },
+    ],
+  });
+  let decorated;
+  f.services.decorateClippings = (_file, _snapshot, paragraphs) => {
+    decorated = paragraphs;
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const blocks = [...f.transcript.children];
+  assert.deepEqual(
+    blocks.map((element) => element.tagName),
+    ['H3', 'P', 'H4', 'P'],
+  );
+  assert.deepEqual(
+    blocks
+      .filter((element) => element.matches('.arbor-watch-heading'))
+      .map((element) => element.textContent),
+    ['Opening chapter', '0:45 is a chapter label'],
+  );
+  assert.deepEqual(
+    decorated.map(({ lineStart, lineEnd }) => [lineStart, lineEnd]),
+    [
+      [4, 4],
+      [8, 8],
+    ],
+  );
+  for (const heading of f.transcript.querySelectorAll('.arbor-watch-heading')) {
+    assert.equal(heading.hasAttribute('data-index'), false);
+    assert.equal(heading.hasAttribute('tabindex'), false);
+    assert.equal(heading.querySelector('a, button, [role="button"]'), null);
+    heading.click();
+    heading.dispatchEvent(
+      new f.document.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+  }
+  assert.equal(
+    f.calls.some(([action]) => action === 'seek' || action === 'save'),
+    false,
+  );
+  const paragraphs = f.transcript.querySelectorAll('.arbor-watch-paragraph');
+  assert.deepEqual(
+    [...paragraphs].map((element) => element.dataset.index),
+    ['0', '1'],
+  );
+  paragraphs[1].click();
+  assert.deepEqual(
+    f.calls.filter(([action]) => action === 'seek'),
+    [['seek', 8]],
+  );
+});
+
+test('a saved chapter heading without caption prose remains visible beside empty-transcript recovery', async (t) => {
+  const f = setup();
+  t.after(() => f.view.onClose());
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    hasTranscript: true,
+    headings: [{ text: 'Unfilled chapter', level: 3, lineStart: 2, lineEnd: 2 }],
+    segments: [],
+  });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  assert.equal(
+    f.transcript.querySelector('h3.arbor-watch-heading')?.textContent,
+    'Unfilled chapter',
+  );
+  assert.match(f.transcript.textContent, /empty.*Open Markdown/);
+  assert.equal(f.transcript.querySelector('[data-index]'), null);
+  assert.equal(
+    f.calls.some(([action]) => action === 'seek' || action === 'save'),
+    false,
+  );
+});
 
 test('unsupported source gaps never enable clipping or poison later valid clipping and progress', async () => {
   const f = setup();
