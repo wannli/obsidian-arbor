@@ -324,6 +324,11 @@ try {
     if (back && !back.hidden && getComputedStyle(back).display !== 'none') throw Error('Returning to playback left the browse action visible.');
     if (transcript.scrollTop >= ${browsing.parked / 2}) throw Error('Returning did not restore the current playback passage.');
     if (root.querySelectorAll('.arbor-watch-paragraph.is-active[aria-current="true"]').length !== 1) throw Error('Returning lost current-paragraph emphasis.');
+    const current = root.querySelector('.arbor-watch-paragraph.is-active');
+    const passage = current.getBoundingClientRect(), viewport = transcript.getBoundingClientRect();
+    if (Math.abs((passage.top + passage.bottom - viewport.top - viewport.bottom) / 2) > 2) throw Error('The current paragraph was not centered in the visible transcript.');
+    const style = getComputedStyle(current);
+    if (style.boxShadow !== 'none' || parseFloat(style.borderRadius) !== 0 || (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) !== 0)) throw Error('Current-paragraph emphasis must be background only, not an outlined card.');
   })()`);
   result.playerAfterReturn = await samplePlayer();
   assert.equal(
@@ -340,6 +345,8 @@ try {
     Math.abs(result.cueAfterReturn.apiTime - result.playerAfterReturn.currentTime) < 2.5,
     'Returning must retain the real media/API clock relationship',
   );
+  result.activeParagraphCentered = true;
+  result.backgroundOnlyEmphasis = true;
   result.activeParagraphEmphasis = true;
   result.activeParagraphTracksPlayback = true;
   result.manualScrollPausesFollow = true;
@@ -350,6 +357,31 @@ try {
   await host.call('Emulation.clearDeviceMetricsOverride');
   metricsChanged = false;
   await restoreSidebars();
+  await host.evaluate(`(async () => {
+    const state = window.__arborWatchLiveProbe, leaf = state.leaf;
+    const wait = async (check, label) => {
+      for (let i = 0; i < 300; i++) {
+        if (check()) return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw Error('Timed out waiting for ' + label);
+    };
+    const root = leaf.view.containerEl;
+    const markdown = root.querySelector('.view-actions [aria-label="Open Markdown"]');
+    if (!markdown) throw Error('The deliberate Markdown escape is unavailable.');
+    markdown.click();
+    await wait(() => leaf.view.getViewType() === 'markdown' && leaf.view.file === state.file && leaf.view.getMode() === 'source', 'deliberate Markdown escape');
+    if (leaf.view.editor.getValue() !== await app.vault.read(state.file)) throw Error('The source editor is not clean; preserve it rather than navigating.');
+    await app.workspace.openLinkText(state.file.path, '', false);
+    await wait(() => app.workspace.activeLeaf === leaf && leaf.view.getViewType() === 'arbor-youtube-watch' && leaf.view.file === state.file, 'native link returning to Watch after an explicit Markdown visit');
+    state.watchView = leaf.view;
+    await wait(() => leaf.view.containerEl.querySelectorAll('.arbor-watch-text').length > 20, 'saved transcript presentation after link navigation');
+    const prose = [...leaf.view.containerEl.querySelectorAll('.arbor-watch-text')].map(node => node.textContent);
+    if (prose.some(text => /&#(?:[0-9]+|x[0-9a-f]+);/iu.test(text) || /^[0-9]+:[0-9]{2}\\s*·/u.test(text))) throw Error('Native link navigation exposed raw transcript timestamps or HTML entities.');
+  })()`);
+  result.explicitMarkdownEscape = true;
+  result.nativeLinkReopensWatch = true;
+  result.cleanDecodedTranscript = true;
 } catch (error) {
   failure = error;
 } finally {
