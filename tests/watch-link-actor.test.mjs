@@ -20,15 +20,32 @@ function deferred() {
   return { promise, resolve };
 }
 
-function fixture() {
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function fixture({ notifyOnEmpty = true } = {}) {
   const file = { path: 'Arbor Watch Live actor.md' };
   const saved = '---\nplayback_seconds: 12\n---\n\nFixture transcript.\n';
   let editor = saved;
   const read = deferred(),
     readStarted = deferred(),
     empty = deferred(),
-    emptyStarted = deferred();
-  const calls = { escape: 0, read: [], editor: [], empty: [], links: [] };
+    emptyStarted = deferred(),
+    emptyFinished = deferred();
+  const calls = {
+    escape: 0,
+    read: [],
+    editor: [],
+    empty: [],
+    links: [],
+    on: [],
+    offref: [],
+    polls: [],
+  };
+  const listeners = new Map();
+  const timers = [];
+  const emitFileOpen = (opened) => {
+    for (const callback of listeners.values()) callback(opened);
+  };
   const sourceView = {
     file,
     getViewType: () => 'markdown',
@@ -48,6 +65,8 @@ function fixture() {
       this.view = { getViewType: () => 'empty' };
       emptyStarted.resolve();
       await empty.promise;
+      if (notifyOnEmpty) emitFileOpen(null);
+      emptyFinished.resolve();
     },
   };
   const root = {
@@ -81,10 +100,22 @@ function fixture() {
     workspace: {
       activeLeaf: leaf,
       iterateAllLeaves: (callback) => leaves.forEach(callback),
+      on(event, callback) {
+        assert.equal(event, 'file-open');
+        const ref = { event };
+        listeners.set(ref, callback);
+        calls.on.push(ref);
+        return ref;
+      },
+      offref(ref) {
+        assert.equal(listeners.delete(ref), true, 'only the registered event reference is removed');
+        calls.offref.push(ref);
+      },
       async openLinkText(...args) {
         calls.links.push(args);
         leaf.view = watch();
         this.activeLeaf = leaf;
+        emitFileOpen(file);
       },
     },
   };
@@ -92,13 +123,15 @@ function fixture() {
   const window = { __arborWatchLiveProbe: state };
   const host = {
     evaluate(expression) {
-      // This public workspace double routes immediately; unexpected polling fails
-      // locally rather than using real timers or connecting to an application.
+      // Advance the actor's bounded native wait explicitly: no wall-clock polling
+      // or application connection is needed to test notification ordering.
       return new Function('app', 'window', 'setTimeout', `return ${expression};`)(
         app,
         window,
-        () => {
-          throw new Error('Unexpected actor readiness polling');
+        (callback, delay) => {
+          calls.polls.push(delay);
+          timers.push(callback);
+          return calls.polls.length;
         },
       );
     },
@@ -123,6 +156,26 @@ function fixture() {
     readStarted,
     empty,
     emptyStarted,
+    emptyFinished,
+    listeners,
+    emitFileOpen,
+    advanceWait() {
+      const callback = timers.shift();
+      assert.equal(
+        typeof callback,
+        'function',
+        'the actor must actually be waiting before it is advanced',
+      );
+      callback();
+    },
+    async drainWaits() {
+      for (let step = 0; step < 1000; step++) {
+        await tick();
+        if (!timers.length) return;
+        timers.shift()();
+      }
+      throw new Error('The actor did not finish its bounded notification wait');
+    },
     humanView,
     setEditor(value) {
       editor = value;
@@ -152,6 +205,67 @@ test('actual native link actor routes a clean unchanged source through owned emp
   assert.equal(f.app.workspace.activeLeaf, f.leaf);
   assert.equal(f.state.watchView, f.leaf.view);
   assert.equal(f.leaf.view.getViewType(), 'arbor-youtube-watch');
+  assert.equal(f.calls.on.length, 1);
+  assert.deepEqual(f.calls.offref, f.calls.on);
+  assert.equal(f.listeners.size, 0);
+});
+
+test('actual native link actor waits for a genuine owned-empty file-open notification before reopening the link', async () => {
+  const f = fixture({ notifyOnEmpty: false });
+  f.read.resolve(f.saved);
+  const running = f.run();
+  await f.emptyStarted.promise;
+  assert.equal(f.calls.on.length, 1, 'subscribe before beginning the empty transition');
+  f.empty.resolve();
+  await f.emptyFinished.promise;
+  await tick();
+  assert.deepEqual(
+    f.calls.links,
+    [],
+    'a completed empty transition alone cannot defeat native event coalescing',
+  );
+  f.emitFileOpen(f.file);
+  f.advanceWait();
+  await tick();
+  assert.deepEqual(f.calls.links, [], 'a nonempty file-open event is not the leave-Source signal');
+  f.app.workspace.activeLeaf = { view: f.humanView() };
+  f.emitFileOpen(null);
+  f.app.workspace.activeLeaf = f.leaf;
+  f.advanceWait();
+  await tick();
+  assert.deepEqual(
+    f.calls.links,
+    [],
+    'null observed under another active leaf must not satisfy this actor',
+  );
+  f.emitFileOpen(undefined);
+  f.advanceWait();
+  await running;
+  assert.deepEqual(f.calls.links, [[f.file.path, '', false]]);
+  assert.equal(f.editor(), f.saved);
+  assert.deepEqual(f.calls.offref, f.calls.on);
+  assert.equal(f.listeners.size, 0);
+});
+
+test('actual native link actor times out without an empty notification, never opens a link, and removes its listener', async () => {
+  const f = fixture({ notifyOnEmpty: false });
+  f.read.resolve(f.saved);
+  const running = f.run();
+  await f.emptyStarted.promise;
+  f.empty.resolve();
+  await Promise.all([
+    assert.rejects(running, /Timed out waiting for native navigation away from Markdown/u),
+    f.drainWaits(),
+  ]);
+  assert.deepEqual(f.calls.links, []);
+  assert.equal(f.calls.on.length, 1);
+  assert.ok(
+    f.calls.polls.length > 0,
+    'the actual bounded wait, not a test-only failure, must reject',
+  );
+  assert.deepEqual(f.calls.offref, f.calls.on);
+  assert.equal(f.listeners.size, 0);
+  assert.equal(f.editor(), f.saved);
 });
 
 for (const change of ['dirty current editor', 'rebound Human.md']) {
@@ -169,6 +283,7 @@ for (const change of ['dirty current editor', 'rebound Human.md']) {
     assert.deepEqual(beforeReadSettled, [], 'The editor comparison must happen after the await.');
     assert.deepEqual(f.calls.empty, [], 'No destructive empty navigation may start.');
     assert.deepEqual(f.calls.links, []);
+    assert.equal(f.listeners.size, 0);
     if (change === 'dirty current editor') {
       assert.equal(f.leaf.view, f.sourceView);
       assert.equal(f.editor(), f.saved + 'A new human edit.\n');
@@ -195,7 +310,13 @@ for (const change of [
     const active = f.app.workspace.activeLeaf;
     const probe = f.window.__arborWatchLiveProbe;
     f.empty.resolve();
-    await assert.rejects(running, /owned navigation context changed/u);
+    await Promise.all([
+      assert.rejects(
+        running,
+        /owned navigation context changed|Timed out waiting for native navigation away from Markdown/u,
+      ),
+      f.drainWaits(),
+    ]);
     assert.deepEqual(f.calls.empty, [{ type: 'empty' }]);
     assert.deepEqual(
       f.calls.links,
@@ -204,6 +325,9 @@ for (const change of [
     );
     assert.equal(f.app.workspace.activeLeaf, active);
     assert.equal(f.window.__arborWatchLiveProbe, probe);
+    assert.equal(f.calls.on.length, 1);
+    assert.deepEqual(f.calls.offref, f.calls.on);
+    assert.equal(f.listeners.size, 0);
     if (change === 'actual empty view') assert.equal(f.leaf.view, human);
   });
 }
