@@ -46,15 +46,19 @@ Playback resume requires optional Number `playback_seconds` declared in the arti
 
 See [the Watch contract and proof limits](specs/features/youtube-watch.md), [centered-cue and native-link validation](docs/research/261207-watch-centered-links-validation.md), and [the extraction/native validation record](docs/research/261206-defuddle-youtube-validation.md) for transport limitations and technical evidence.
 
-### Optional local video for iPhone
+### Automatic local video for iPhone
 
-The desktop cache command downloads one permitted YouTube video and creates a compatible MP4 attachment; Watch prefers it over the YouTube iframe, including offline:
+While desktop Obsidian is open, Arbor automatically caches single videos in Watch as compatible MP4 attachments. It checks at startup, when notes change, after reconnection, and periodically after Sync settles. Downloads run one at a time; failures retry independently without blocking other videos. There is no per-video offline button or cache-status UI. Watch prefers a present local file over the YouTube iframe, including offline.
+
+Moving a video to **Done** removes its unchanged managed MP4 only when every Watch reference to the same video is Done. An unfinished or unknown-state reference keeps the shared file. Removed/reclassified notes alone do not authorize deletion; source notes, transcripts and clippings remain intact.
+
+The explicit desktop command remains available:
 
 ```sh
 npm run cache:watch -- --vault /absolute/path/to/vault --url 'https://www.youtube.com/watch?v=VIDEO_ID' --max-mb 190
 ```
 
-Requires `yt-dlp`, `ffmpeg`, and `ffprobe` on PATH. The command writes only `attachments/arbor-videos/VIDEO_ID.mp4`, never edits article notes, and does not overwrite an existing attachment. It encodes H.264/AAC at up to 720p and rejects—not truncates—output exceeding its budget. Large or restricted videos may fail; this is not a background download manager.
+Requires current `yt-dlp`, `ffmpeg`, and `ffprobe` on the Mac. Common Mac installation directories are included in tool discovery; `ARBOR_WATCH_TOOL_PATH` optionally supplies an additional tool directory. Media goes to `attachments/arbor-videos/VIDEO_ID.mp4`; the downloader never edits article notes or overwrites an existing attachment. It encodes H.264/AAC at up to 720p and rejects—not truncates—output exceeding 190 MB. Large or restricted videos may fail. Mobile never runs download tools; the Mac must stay open for downloads and Done cleanup.
 
 **Obsidian Sync Plus:** enable **Videos** under Sync → Selective sync on both devices, and do not exclude the attachment folder. The 190 MB cap leaves headroom below the 200 MB per-file limit; total Sync storage still applies. Wait for the MP4 to arrive, then reselect the article in Watch. Native Play controls remain available if iPhone blocks autoplay. Missing attachments retain the existing YouTube/offline-transcript fallback. Physical iPhone playback and actual Sync transfer require human verification; desktop emulation is not evidence for them. See [the local-video contract](specs/features/local-watch-video.md).
 

@@ -1,10 +1,19 @@
-# Local Watch video: first desktop-to-iPhone slice
+# Automatic local Watch video: desktop to iPhone
 
 ## Approved scope
 
 The user reports YouTube Error 153 on iPhone and approves desktop `yt-dlp` downloads into ordinary vault attachments, transferred by Obsidian Sync Plus, with Watch preferring local playback. This adds an optional path to the existing Watch feature; it does not fix YouTube's iframe identity requirements.
 
-The first slice is one explicit desktop cache command and one native local-video player, not a background downloader or cache-management system. No server, provider key, cookie extraction, DRM/access-control bypass, personal-vault test, or new release/push is authorized by this request.
+The user subsequently approves automatic desktop caching of every single video in Watch, with no per-video Keep offline control or cache-status UI. Moving a video to Done removes its managed cache only when no unfinished Watch entry still references that video. This supersedes the original command-only/no-deletion first slice. The public desktop command remains available for diagnostics. No server, provider key, cookie extraction, DRM/access-control bypass, personal-vault test, or new release/push is authorized by this request.
+
+## Automatic lifecycle
+
+- Only desktop Obsidian starts download processes; mobile never initializes the Node downloader. Mac Obsidian must remain open, with current `yt-dlp`, `ffmpeg`, and `ffprobe` available. Common Mac tool directories are considered; `ARBOR_WATCH_TOOL_PATH` optionally supplies an additional tool directory without a plugin setting.
+- Reconcile on layout readiness, metadata/vault changes, reconnection, configuration changes, and a 30-second fallback poll. Defer while offline or while Sync is unsettled/unknown. One serialized queue coalesces requests and retries failures with a five-minute per-video backoff; one unavailable video must not starve other videos.
+- Use the configured Fileclass article inventory and the existing Watch classifier: canonical single-video IDs only, `url` with `source` fallback only when blank/absent. Any reference not positively Done keeps the shared ID wanted, including missing/unknown reading states. Channel/playlist entries are not downloads.
+- Before publication and deletion, reread readiness and the current inventory. A disappeared/reclassified note is not authorization to delete; every remaining reference to an ID must positively be Done. Abort on plugin unload and do not publish a stale in-flight download.
+- A private, hidden local ownership ledger records size and SHA-256 for validated downloaded or adopted compatible files. Delete only an unchanged managed attachment after fresh authorization. Preserve unknown/replaced files, unsafe paths, unsupported ledgers, and uncertain cleanup; restoration never overwrites a concurrent writer. Media deletion propagates through Sync, while source notes, transcripts, clips and unrelated attachments remain intact.
+- Downloads use no notices, cache badges or per-video controls. Tool/provider failures are logged to the developer console and retried within the bounded policy.
 
 ## Download and attachment contract
 
@@ -14,7 +23,7 @@ The first slice is one explicit desktop cache command and one native local-video
 - Download up to 720p and transcode to H.264/yuv420p video, AAC audio when present, and fast-start MP4. Preserve the complete video: never truncate it to satisfy a size budget.
 - The default and maximum output budget is 190 decimal MB, below Sync Plus's documented 200 MB per-file limit. A lower integer budget is allowed. Validate the final file size and codecs before publication; oversize/invalid output must not become the cached attachment.
 - Stage in a uniquely owned hidden directory under the destination folder. Refuse symlinked vault/attachment directories. Publish atomically without replacing any existing target. Reuse an existing compatible in-budget MP4 without downloading again; preserve an incompatible/uncertain existing target and report failure.
-- Remove only the command's owned staging directory. There is no automatic eviction, deletion on Done, or overwrite: attachment deletion would sync to other devices.
+- Remove only owned staging directories. Automatic Done cleanup follows the positive membership/ownership checks above; there is no quota-based eviction or overwrite. A standalone CLI download does not independently authorize deletion; automatic reconciliation may adopt the validated file while its video is wanted.
 - yt-dlp's size selection and the post-encode budget are not a hard bound on network bytes, temporary disk use, or encoder memory. Missing tools, YouTube restrictions, unsupported formats, and an oversize result are actionable failures, not permission to bypass restrictions.
 
 ## Watch playback contract
@@ -29,7 +38,9 @@ The first slice is one explicit desktop cache command and one native local-video
 
 ## Acceptance and human gate
 
-Automated checks exercise the public cache command, local-player callbacks/lifecycle, actual WatchView offline integration, and host attachment resolution, including unsafe paths, oversize/invalid media, publication races, cancellation, and independent progress.
+Automated checks exercise the coordinator, desktop host wiring, actual CJS mobile Node-isolation guard, shared cache core/public command, local-player callbacks/lifecycle, actual WatchView offline integration, and host attachment resolution, including deduplication, shared-reference retention, per-video failure isolation, unsafe paths, oversize/invalid media, publication/deletion/restoration races, unload cancellation, and independent progress. Desktop acceptance must additionally exercise automatic real-media download and shared-reference Done deletion in the synthetic vault.
+
+Returning to a background-paused player resumes exactly once only if authoritative media state showed playback before leaving. A native intentional pause whose event is still queued must remain paused. Native controls remain usable if autoplay is rejected; audible iPhone autoplay cannot be guaranteed.
 
 Desktop native acceptance must use the repository-owned synthetic vault with a real downloaded/transcoded MP4, actual HTML video playback/seek, no iframe, and guarded source/fixture cleanup. Runtime sandbox artifacts must be generated only after integration into main-worktree `dev`.
 
