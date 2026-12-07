@@ -283,6 +283,14 @@ test('dark-mode current passage uses a theme-accent background without a frame',
   assert.doesNotMatch(rule, /(?:border|outline|box-shadow|border-radius)\s*:/u);
 });
 
+test('current-passage padding is reserved for every paragraph without moving text when cues change', () => {
+  const base = css.match(/\.arbor-watch-paragraph\s*\{([^}]+)\}/u)?.[1];
+  assert.match(base, /padding:\s*0\.25rem\s+0\.4rem/u);
+  assert.match(base, /margin:\s*0\s+-0\.4rem\s+1rem/u);
+  for (const active of css.matchAll(/\.arbor-watch-paragraph\.is-active\s*\{([^}]+)\}/gu))
+    assert.doesNotMatch(active[1], /(?:padding|margin|border|outline|box-shadow)\s*:/u);
+});
+
 function activeCueFixture(options) {
   const f = setup(options);
   const read = f.services.read;

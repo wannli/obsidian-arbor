@@ -41,7 +41,8 @@
   overflow-wrap: anywhere;
 }
 .arbor-watch-paragraph {
-  margin: 0 0 1rem;
+  margin: 0 -0.4rem 1rem;
+  padding: 0.25rem 0.4rem;
 }
 .arbor-watch-timed {
   cursor: pointer;
