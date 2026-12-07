@@ -428,7 +428,7 @@ export class WatchView extends ItemView {
       this.browsePaused = false;
       this.manualScroll = false;
       this.returnPlayback!.hidden = true;
-      this.scrollPassage(paragraph);
+      this.centerPassage(paragraph);
     });
     const ownerDocument = this.contentEl.ownerDocument;
     this.listen(this.transcript, 'pointerdown', (event) => {
@@ -839,6 +839,19 @@ export class WatchView extends ItemView {
     // new input, and must not be mistaken for a fresh manual movement.
     this.transcriptScrollTop = this.transcript.scrollTop;
   }
+  private centerPassage(passage: HTMLElement): void {
+    if (!this.transcript) return;
+    const viewport = this.transcript.getBoundingClientRect();
+    const rect = passage.getBoundingClientRect();
+    // The same midpoint calculation converges for ordinary and oversized prose.
+    // The browser owns the upper scroll bound; the first paragraph cannot go negative.
+    this.setTranscriptScrollTop(
+      Math.max(
+        0,
+        this.transcript.scrollTop + (rect.top + rect.bottom - viewport.top - viewport.bottom) / 2,
+      ),
+    );
+  }
   private scrollPassage(passage: HTMLElement): void {
     if (!this.transcript) return;
     const viewport = this.transcript.getBoundingClientRect();
@@ -884,7 +897,7 @@ export class WatchView extends ItemView {
     this.observeTranscriptScroll();
     const best = this.updateActiveCue(seconds);
     if (best && !this.browsePaused && !this.selecting && !this.hasActiveSelection())
-      this.scrollPassage(best);
+      this.centerPassage(best);
   }
   private renderInspectionControls(): void {
     const update = (action: HTMLElement | undefined, visible: boolean, enabled = true) => {

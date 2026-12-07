@@ -46,8 +46,6 @@
 }
 .arbor-watch-paragraph.is-active {
   background-color: var(--background-modifier-hover);
-  box-shadow: inset 2px 0 0 var(--interactive-accent);
-  border-radius: var(--radius-s);
 }
 .arbor-watch-return-playback {
   position: absolute;
@@ -61,9 +59,14 @@
 .arbor-watch-return-playback[hidden] {
   display: none;
 }
-.arbor-watch-timed:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 3px;
+.arbor-watch-timed:focus {
+  outline: none;
+  box-shadow: none;
+}
+.arbor-watch-timed:focus-visible > .arbor-watch-text {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 0.2em;
 }
 .arbor-watch-text {
   user-select: text;
