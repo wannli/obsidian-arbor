@@ -188,6 +188,70 @@ function setOnline(value) {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: value } });
 }
 
+test('playback observation delegates only for this host live WatchView and returns a frozen value snapshot without actions', async () => {
+  setOnline(false);
+  const f = fixture({
+    frontmatter: `kind: article\nsource: ${url}\ntitle: A meaningful title\nplayback_seconds: 5\n`,
+  });
+  f.app.workspace.activeLeaf = null;
+  f.setBytes(f.bytes() + '\n## Transcript\n\n0:01 · First cue.\n\n0:03 · Second cue.\n');
+  assert.equal(
+    f.host.playbackObservation(f.leaf),
+    undefined,
+    'ordinary views are not Watch instances',
+  );
+  const view = f.factories.get(watchViewType)(f.leaf);
+  f.leaf.view = view;
+  assert.equal(
+    f.host.playbackObservation(f.leaf),
+    undefined,
+    'a Watch instance without an open document has no observation',
+  );
+  await view.onOpen();
+  await view.setState({ file: f.file.path }, {});
+  let queries = 0;
+  const observe = view.playbackObservation.bind(view);
+  view.playbackObservation = () => {
+    queries++;
+    return observe();
+  };
+  const before = { bytes: f.bytes(), calls: structuredClone(f.calls) };
+  const observation = f.host.playbackObservation(f.leaf);
+  assert.deepEqual(observation, {
+    ready: false,
+    seconds: undefined,
+    activeCueSeconds: 3,
+    cueStarts: [1, 3],
+  });
+  assert.equal(Object.isFrozen(observation), true);
+  assert.equal(Object.isFrozen(observation.cueStarts), true);
+  assert.deepEqual({ bytes: f.bytes(), calls: f.calls }, before);
+  assert.equal(queries, 1);
+  assert.equal(
+    f.host.playbackObservation({ view: { getViewType: () => watchViewType } }),
+    undefined,
+    'a matching type name alone is not an instance',
+  );
+  assert.equal(
+    f.host.playbackObservation({ view }),
+    undefined,
+    'another leaf cannot borrow this view',
+  );
+  const foreign = fixture();
+  foreign.leaf.view = foreign.factories.get(watchViewType)(foreign.leaf);
+  foreign.leaf.view.playbackObservation = () => {
+    throw new Error('Foreign app must not be queried');
+  };
+  assert.equal(f.host.playbackObservation(foreign.leaf), undefined);
+  assert.equal(queries, 1);
+  await view.onClose();
+  assert.equal(f.host.playbackObservation(f.leaf), undefined);
+  const closedQueries = queries;
+  f.signal.abort();
+  assert.equal(f.host.playbackObservation(f.leaf), undefined);
+  assert.equal(queries, closedQueries, 'an ended host never delegates');
+});
+
 test('routes YouTube source alias to the registered WatchView; meaningful titles do not fetch metadata', async () => {
   setOnline(true);
   globalThis.__watchRequests = [];
