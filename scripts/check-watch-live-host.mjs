@@ -5,6 +5,17 @@ import { connect, safe } from './support/host.mjs';
 await safe(new URL('../.sandbox/vault/Arbor Watch Live preflight.md', import.meta.url));
 const host = await connect({ timeout: 90_000 });
 let result;
+let metricsChanged = false;
+let sidebars;
+const restoreSidebars = async () => {
+  if (!sidebars) return;
+  await host.evaluate(`(() => {
+    const before = ${JSON.stringify(sidebars)};
+    if (before.left) app.workspace.leftSplit.collapse(); else app.workspace.leftSplit.expand();
+    if (before.right) app.workspace.rightSplit.collapse(); else app.workspace.rightSplit.expand();
+  })()`);
+  sidebars = undefined;
+};
 try {
   result = await host.evaluate(String.raw`(async () => {
     const plugin = app.plugins.plugins.arbor, fileclass = app.plugins.plugins.fileclass;
@@ -30,25 +41,36 @@ try {
     await leaf.openFile(file, { state: { mode: 'preview' }, active: true });
     await wait(() => leaf.view.getViewType() === 'arbor-youtube-watch' && leaf.view.containerEl.querySelector('.arbor-watch-transcript'), 'Watch routing');
     const root = leaf.view.containerEl;
+    window.__arborWatchLiveProbe.watchView = leaf.view;
     await wait(() => root.querySelectorAll('.arbor-watch-paragraph').length > 20, 'live timestamped transcript; current feedback: ' + root.textContent.slice(-800));
     const saved = await app.vault.read(file);
     const props = app.metadataCache.getFileCache(file)?.frontmatter;
     if (!saved.includes(body + '\n## Transcript\n')) throw Error('Transcript append did not preserve the original body.');
     if (!saved.includes('watch_probe: ' + stamp)) throw Error('Unknown property changed.');
-    if (root.querySelector('h1')?.textContent !== 'Arbor live Defuddle acceptance') throw Error('Human title was replaced.');
+    if (leaf.view.getDisplayText() !== 'Arbor live Defuddle acceptance') throw Error('Human title was replaced.');
+    if (root.querySelector('.arbor-watch-controls, .arbor-watch-seek')) throw Error('Removed player/follow/timestamp controls are still rendered.');
+    const visibleText = [...root.querySelectorAll('.arbor-watch-text')].map(element => element.textContent);
+    if (visibleText.some(text => /^[0-9]+:[0-9]+[ ]*·/u.test(text))) throw Error('Time metadata is still displayed as transcript prose.');
     if (!root.querySelector('.view-header [aria-label="Done"]') || !root.querySelector('.view-header [aria-label="Open Markdown"]')) throw Error('Native header actions unavailable.');
     if (root.textContent.includes('Back to Watch list')) throw Error('Removed Back button returned.');
     const iframe = await wait(() => root.querySelector('iframe'), 'automatic player iframe');
     if (new URL(iframe.src).searchParams.get('autoplay') !== '1') throw Error('Player was not configured for automatic playback.');
+    const transcript = root.querySelector('.arbor-watch-transcript');
+    transcript.scrollTop = transcript.scrollHeight;
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const playerRect = iframe.getBoundingClientRect(), viewport = root.getBoundingClientRect();
+    if (playerRect.top < viewport.top - 1 || playerRect.bottom > viewport.bottom + 1 || playerRect.height <= 0) throw Error('The video left the viewport when scrolling the transcript.');
     window.__arborWatchLiveProbe.verified = true;
     window.__arborWatchLiveProbe.verifiedSnapshot = saved;
     return { path, videoId: 'oXqDllZfe5g', transcriptParagraphs: root.querySelectorAll('.arbor-watch-paragraph').length,
-      seekControls: root.querySelectorAll('.arbor-watch-seek').length, sourceBodyPreserved: true,
+      clickablePassages: root.querySelectorAll('.arbor-watch-timed').length,
+      videoVisibleAfterTranscriptScroll: true, noManualPlayerOrFollowControls: true, noVisibleTimeButtons: true, sourceBodyPreserved: true,
       unknownPropertyPreserved: true, humanTitlePreserved: true, nativeHeaderActions: true, noBackButton: true,
       automaticPlayerLoaded: true, autoplayRequested: true, status: root.querySelector('.arbor-watch-status')?.textContent,
       playbackSecondsAtReadback: props?.playback_seconds };
   })()`);
-  assert.ok(result.seekControls > 20);
+  assert.ok(result.clickablePassages > 20);
+  assert.equal(result.videoVisibleAfterTranscriptScroll, true);
   await host.screenshot('watch-live-defuddle-desktop.png');
   // Bind playback inspection to THIS fixture's iframe, not another open tab for
   // the same video. DOM's frame-owner ID identifies its out-of-process target.
@@ -88,6 +110,50 @@ try {
       reason: 'No fixture frame ID exposed; autoplay request is not playback proof.',
     };
   }
+  assert.equal(
+    result.player.paused,
+    false,
+    'The actual fixture video must be playing, not merely configured for autoplay',
+  );
+  assert.ok(
+    result.player.currentTime > 12 && result.player.readyState >= 2,
+    'The actual fixture video must advance beyond its saved 12-second position',
+  );
+  assert.ok(!result.player.error, 'The fixture video must not report a media error');
+  sidebars = await host.evaluate(`(() => {
+    const before = {left: app.workspace.leftSplit.collapsed, right: app.workspace.rightSplit.collapsed};
+    app.workspace.leftSplit.collapse(); app.workspace.rightSplit.collapse(); return before;
+  })()`);
+  metricsChanged = true;
+  await host.call('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await host.evaluate(
+    `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`,
+  );
+  const narrow = await host.evaluate(`(() => {
+    const root = window.__arborWatchLiveProbe.leaf.view.containerEl.querySelector('.arbor-watch');
+    const transcript = root.querySelector('.arbor-watch-transcript'); transcript.scrollTop = transcript.scrollHeight;
+    const player = root.querySelector('iframe').getBoundingClientRect();
+    return {width:innerWidth,rootWidth:root.clientWidth,scrollWidth:root.scrollWidth,videoTop:player.top,videoBottom:player.bottom,height:innerHeight};
+  })()`);
+  assert.equal(narrow.width, 390);
+  assert.ok(
+    narrow.scrollWidth <= narrow.rootWidth + 1,
+    'The live transcript must not overflow the narrow viewport',
+  );
+  assert.ok(
+    narrow.videoTop >= 0 && narrow.videoBottom <= narrow.height,
+    'The live video must remain visible while the narrow transcript scrolls',
+  );
+  result.liveVideoVisibleAt390px = true;
+  await host.screenshot('watch-live-defuddle-narrow-390.png');
+  await host.call('Emulation.clearDeviceMetricsOverride');
+  metricsChanged = false;
+  await restoreSidebars();
   result.errors = host.errors;
   await host.save(
     'watch-live-defuddle.json',
@@ -95,16 +161,32 @@ try {
   );
   console.log(JSON.stringify(result, null, 2));
 } finally {
+  if (metricsChanged) await host.call('Emulation.clearDeviceMetricsOverride').catch(() => {});
+  await restoreSidebars().catch(() => {});
   await host
     .evaluate(
       `(async () => {
     const state=window.__arborWatchLiveProbe; if(!state)return;
-    const restore = app.workspace.activeLeaf === state.leaf;
-    state.leaf?.detach();
-    if(state.verified && app.vault.getAbstractFileByPath(state.file.path)===state.file) {
+    const currentFile = () => app.vault.getAbstractFileByPath(state.file.path) === state.file;
+    const hasDirtyEditor = bytes => {
+      let dirty = false;
+      app.workspace.iterateAllLeaves(leaf => {
+        if (leaf.view.file === state.file && leaf.view.getViewType() === 'markdown' && leaf.view.getMode() === 'source' && leaf.view.editor.getValue() !== bytes) dirty = true;
+      });
+      return dirty;
+    };
+    const beforeClose = currentFile() ? await app.vault.read(state.file) : undefined;
+    const dirty = beforeClose !== undefined && hasDirtyEditor(beforeClose);
+    const ownsLeaf = state.watchView && state.leaf?.view === state.watchView && state.watchView.file === state.file;
+    const restore = ownsLeaf && !dirty && app.workspace.activeLeaf === state.leaf;
+    if (ownsLeaf && !dirty) {
+      await state.watchView.onClose();
+      if (state.leaf.view === state.watchView && state.watchView.file === state.file) state.leaf.detach();
+    }
+    if(state.verified && !dirty && currentFile()) {
       const bytes=await app.vault.read(state.file);
-      const bodyOf = text => text.replace(/^---\\r?\\n[\\s\\S]*?\\r?\\n---/, '');
-      if(bodyOf(bytes) === bodyOf(state.verifiedSnapshot) && bytes.includes('watch_probe: '+state.stamp)) await app.vault.delete(state.file);
+      const withoutPlayback = text => text.replace(/^playback_seconds: [0-9]+(?:[.][0-9]+)?$/mu, 'playback_seconds: <position>');
+      if (!hasDirtyEditor(bytes) && withoutPlayback(bytes) === withoutPlayback(state.verifiedSnapshot) && bytes.includes('watch_probe: '+state.stamp)) await app.vault.delete(state.file);
     }
     if(restore && state.originalLeaf?.view?.containerEl?.isConnected) app.workspace.setActiveLeaf(state.originalLeaf,{focus:true});
     delete window.__arborWatchLiveProbe;

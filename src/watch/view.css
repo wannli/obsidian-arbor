@@ -1,59 +1,62 @@
 .arbor-watch {
-  height: 100%;
-  overflow: auto;
-  padding: 1rem;
-  box-sizing: border-box;
-  container-type: inline-size;
-}
-.arbor-watch-header,
-.arbor-watch-controls,
-.arbor-watch-inspection {
   display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-}
-.arbor-watch-header h1 {
-  flex: 1 1 100%;
-  margin: 0.25rem 0;
-  font-size: 1.25rem;
-  overflow-wrap: anywhere;
-}
-.arbor-watch button,
-.arbor-watch a {
-  min-height: 44px;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  gap: 0.5rem;
+  padding: 0;
   box-sizing: border-box;
-  padding: 0.45rem 0.7rem;
-  flex: 0 1 auto;
+  container-type: size;
 }
 .arbor-watch-player {
-  width: min(100%, 56rem);
+  flex: 0 0 auto;
+  width: min(100%, 80cqh, 56rem);
+  max-height: 45%;
+  min-height: 0;
   aspect-ratio: 16/9;
-  margin: 0.75rem auto;
+  margin: 0 auto;
 }
 .arbor-watch-player iframe {
+  display: block;
   width: 100%;
   height: 100%;
   border: 0;
 }
 .arbor-watch-transcript {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
   max-width: 56rem;
-  margin: 1rem auto;
+  margin: 0 auto;
+  padding: 0.5rem 1rem 1rem;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
 .arbor-watch-paragraph {
   margin: 0 0 1rem;
 }
+.arbor-watch-timed {
+  cursor: pointer;
+}
+.arbor-watch-timed:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 3px;
+}
 .arbor-watch-text {
   user-select: text;
+  -webkit-user-select: text;
 }
-.arbor-watch-seek {
-  margin-right: 0.55rem;
-}
-.arbor-watch-status {
-  min-height: 1.5em;
-  margin: 0.5rem 0;
+.arbor-watch-status,
+.arbor-watch-schema {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  font-size: var(--font-ui-small);
 }
 .arbor-watch-status:empty {
   display: none;
@@ -63,32 +66,18 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
-.arbor-watch a {
-  display: inline-flex;
-  align-items: center;
+.arbor-watch-fallback {
+  min-height: 44px;
 }
-@container (max-width:480px) {
-  .arbor-watch {
-    padding: 0.6rem;
-  }
-  .arbor-watch-header,
-  .arbor-watch-controls,
-  .arbor-watch-inspection {
-    gap: 0.35rem;
-  }
-  .arbor-watch-header h1 {
-    margin: 0.15rem 0;
-  }
-  .arbor-watch button,
-  .arbor-watch a {
-    flex: 1 1 calc(50% - 0.35rem);
-    padding: 0.4rem 0.45rem;
-    justify-content: center;
-  }
-  .arbor-watch-player {
-    width: 100%;
-  }
+.arbor-watch-action[hidden] {
+  display: none !important;
+}
+.arbor-watch-action[aria-disabled='true'] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+@container (max-width: 480px) {
   .arbor-watch-transcript {
-    margin: 0.65rem 0;
+    padding-inline: 0.6rem;
   }
 }

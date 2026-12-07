@@ -21,6 +21,8 @@ interface Actions {
   markdown(file: TFile, leaf: WorkspaceLeaf): Promise<void>;
   done(file: TFile): Promise<string>;
   segments(snapshot: string): WatchSegment[];
+  canClip: WatchServices['canClip'];
+  decorateClippings?: WatchServices['decorateClippings'];
   clip: WatchServices['clip'];
 }
 
@@ -135,6 +137,8 @@ export class WatchHost {
           },
           save: (file, snapshot, patch) => this.store.save(file, snapshot, patch),
           clip: this.actions.clip,
+          canClip: this.actions.canClip,
+          decorateClippings: this.actions.decorateClippings,
           fetchTranscript: async (file, retry) => {
             if (navigator.onLine === false)
               throw new Error('You are offline. Saved transcripts remain readable.');
@@ -164,6 +168,18 @@ export class WatchHost {
         }
       }),
     );
+  }
+  activeFile(): TFile | undefined {
+    if (this.signal.aborted) return undefined;
+    const view = this.app.workspace.activeLeaf?.view;
+    return view instanceof WatchView ? (view.file ?? undefined) : undefined;
+  }
+  keepClipping(): boolean {
+    if (this.signal.aborted) return false;
+    const view = this.app.workspace.activeLeaf?.view;
+    if (!(view instanceof WatchView)) return false;
+    view.keepClipping();
+    return true;
   }
   readonly activePath = (): string | undefined => {
     const active = this.app.workspace.activeLeaf;

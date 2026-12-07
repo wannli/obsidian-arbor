@@ -229,7 +229,8 @@ button.arbor-relationship-remove:focus-visible {
     height: 32px;
   }
 }
-.markdown-preview-view .arbor-clipped {
+.markdown-preview-view .arbor-clipped,
+.arbor-watch .arbor-clipped {
   background-color: var(--highlight-background, var(--text-highlight-bg, rgba(255, 208, 0, 0.25)));
   text-decoration: underline;
   text-decoration-color: var(--text-accent);
@@ -237,7 +238,8 @@ button.arbor-relationship-remove:focus-visible {
   cursor: pointer;
 }
 
-.markdown-preview-view .arbor-clipped:focus-visible {
+.markdown-preview-view .arbor-clipped:focus-visible,
+.arbor-watch .arbor-clipped:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }

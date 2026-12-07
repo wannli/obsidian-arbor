@@ -3,6 +3,9 @@ import { keepClipping } from './clipping.ts';
 import { clippingFileclass } from './fileclass.ts';
 import { createClippingStore } from './store.ts';
 import { transcriptClipping } from './transcript-selection.ts';
+import { clippingTimeLink } from './highlights/derive.ts';
+import { tryFrontmatterProperties } from '../platform/note/frontmatter.ts';
+import { youtubeFromProperties } from '../platform/youtube.ts';
 
 /** Watch supplies exact projection offsets; all durable capture uses the existing writer. */
 export function createTranscriptCapture(
@@ -50,15 +53,13 @@ export function createTranscriptCapture(
       if ((await plugin.app.vault.read(source)) !== snapshot)
         throw new Error('The saved transcript changed. Reload the source and select again.');
       const store = createClippingStore(plugin, source, provider, check, articleClass, retain);
+      let context: { footer: string } | undefined;
       if (timeLink) {
-        const url = new URL(timeLink.url);
-        if (
-          url.protocol !== 'https:' ||
-          url.hostname !== 'www.youtube.com' ||
-          !/^\d+(?::\d{2}){1,2}$/u.test(timeLink.label)
-        )
-          throw new Error('The video-time link is invalid.');
-        selection.markdown += `\n\n[${timeLink.label}](${url.href})`;
+        const link = clippingTimeLink(timeLink.label, timeLink.url);
+        const destination = youtubeFromProperties(tryFrontmatterProperties(snapshot) ?? {});
+        if (!link || destination?.kind !== 'video' || destination.videoId !== link.videoId)
+          throw new Error('The video-time link does not match the saved source.');
+        context = { footer: `[${timeLink.label}](${timeLink.url})` };
       }
       attempted.add(key);
       attempts.set(source, attempted);
@@ -67,6 +68,7 @@ export function createTranscriptCapture(
         { property: provider.bindingProperty, className: name },
         store,
         () => `arbor-${crypto.randomUUID().replace(/-/gu, '').slice(0, 12)}`,
+        context,
       );
       if (result.outcome !== 'complete')
         throw new Error(

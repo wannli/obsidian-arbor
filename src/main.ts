@@ -30,9 +30,9 @@ import { SchemaCommands } from './schemas/commands.ts';
 import { getFileclassPlugin, readFileclassConfiguration } from './platform/fileclass.ts';
 import { ArborConfiguration, ArborSettings } from './settings.ts';
 import { WatchHost } from './watch/host.ts';
-import { transcriptTime, formatTime } from './watch/transcript.ts';
+import { formatTime } from './watch/transcript.ts';
 import { createTranscriptCapture } from './marking/transcript-capture.ts';
-import { transcriptParagraphs } from './marking/transcript-selection.ts';
+import { transcriptClipping, transcriptParagraphs } from './marking/transcript-selection.ts';
 import { frontmatterProperties } from './platform/note/frontmatter.ts';
 import { youtubeFromProperties, youtubeTimeUrl } from './platform/youtube.ts';
 
@@ -81,11 +81,17 @@ export default class ArborPlugin extends Plugin {
         if (result.outcome !== 'saved') throw new Error(result.message);
         return 'Marked done.';
       },
-      segments: (snapshot) =>
-        transcriptParagraphs(snapshot).map((segment) => ({
-          ...segment,
-          seconds: transcriptTime(segment.text),
-        })),
+      segments: transcriptParagraphs,
+      canClip: (snapshot, parts) => {
+        try {
+          transcriptClipping(snapshot, parts);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      decorateClippings: (file, snapshot, paragraphs) =>
+        this.clippingHighlights?.decorateTranscript(file, snapshot, paragraphs) ?? (() => {}),
       clip: (file, snapshot, parts) => {
         const paragraphs = transcriptParagraphs(snapshot);
         const first = parts[0]?.index;
@@ -94,7 +100,7 @@ export default class ArborPlugin extends Plugin {
             ? undefined
             : paragraphs
                 .slice(0, first + 1)
-                .map((paragraph) => transcriptTime(paragraph.text))
+                .map((paragraph) => paragraph.seconds)
                 .filter((time) => time !== undefined)
                 .pop();
         const destination = youtubeFromProperties(frontmatterProperties(snapshot));
@@ -245,6 +251,7 @@ export default class ArborPlugin extends Plugin {
       (path) => {
         void notes.edit(path);
       },
+      () => this.watch.activeFile(),
     );
     registerClipping(
       this,
@@ -253,6 +260,7 @@ export default class ArborPlugin extends Plugin {
       () => this.articleClass,
       (file) => retainClippedArticle(this.app, this.queues, file),
       this.lifetime.signal,
+      () => this.watch.keepClipping(),
     );
     this.feedCommands.register(this);
     this.schemaCommands.register(this);

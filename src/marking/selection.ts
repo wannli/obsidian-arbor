@@ -79,7 +79,7 @@ export function clippingParagraphs(
 }
 
 /** Join only adjacent ordinary paragraphs. Unsupported intervening blocks are never silently omitted. */
-function joinClippingParagraphs(parts: ClippingSelection[]): ClippingSelection {
+export function joinClippingParagraphs(parts: ClippingSelection[]): ClippingSelection {
   if (!parts.length) throw new Error('Select a passage first.');
   const first = parts[0];
   for (let at = 1; at < parts.length; at++) {
