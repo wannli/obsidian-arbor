@@ -15,6 +15,7 @@ const { Arbor, Notice, TFile, flushPositionBeforeNavigation } = await bundleTest
       export {parse as parseYaml, stringify as stringifyYaml} from ${JSON.stringify(new URL('../node_modules/yaml/dist/index.js', import.meta.url).href)};
       export {TFile, MarkdownView, Notice, parseLinktext} from ${JSON.stringify(new URL('./support/obsidian.mjs', import.meta.url).href)};
       export class TFolder {}
+      export const Platform = {isDesktopApp: false};
 
       export class MarkdownRenderChild {}
       export class SuggestModal {}

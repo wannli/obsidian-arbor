@@ -30,6 +30,8 @@ import { SchemaCommands } from './schemas/commands.ts';
 import { getFileclassPlugin, readFileclassConfiguration } from './platform/fileclass.ts';
 import { ArborConfiguration, ArborSettings } from './settings.ts';
 import { WatchHost } from './watch/host.ts';
+import { registerWatchVideoCache } from './watch/cache-host.ts';
+import type { WatchCacheCoordinator } from './watch/cache.ts';
 import { formatTime } from './watch/transcript.ts';
 import { createTranscriptCapture } from './marking/transcript-capture.ts';
 import { transcriptClipping, transcriptParagraphs } from './marking/transcript-selection.ts';
@@ -47,6 +49,7 @@ export default class ArborPlugin extends Plugin {
       }
       this.queueNavigation.reset();
       this.router.articleClassChanged();
+      this.videoCache?.request();
     },
     clippingClassChanged: () => this.clippingHighlights?.refresh(),
   });
@@ -138,6 +141,7 @@ export default class ArborPlugin extends Plugin {
         readingStates.find((state) => state === queue),
       ),
   );
+  private videoCache?: WatchCacheCoordinator;
   private pendingExtraction?: PendingArticleExtractor;
   private readonly extractionJobs = new Map<TFile, Promise<unknown>>();
   private clippingHighlights?: ReturnType<typeof registerClippingHighlights>;
@@ -194,6 +198,10 @@ export default class ArborPlugin extends Plugin {
     refreshFeed: (file: TFile) => this.feeds.refresh(file),
     hasRouted: (leaf: WorkspaceLeaf, file: TFile): boolean => this.router.hasSeen(leaf, file),
     inspectWatchPlayback: (leaf: WorkspaceLeaf) => this.watch.playbackObservation(leaf),
+    flushWatchVideoCache: async (): Promise<void> => {
+      this.videoCache?.request();
+      await this.videoCache?.whenIdle();
+    },
     isExtractionPending: (file: TFile): boolean => this.extractionJobs.has(file),
     highlightsReady: (): boolean => !!this.clippingHighlights,
     refreshClippingHighlights: (): void => {
@@ -269,6 +277,11 @@ export default class ArborPlugin extends Plugin {
       void this.extractPending(file, true);
     });
     this.addSettingTab(new ArborSettings(this.app, this));
+    this.videoCache = await registerWatchVideoCache(
+      this,
+      () => this.queues.watchEntries(),
+      this.lifetime.signal,
+    );
   }
 
   onunload(): void {
