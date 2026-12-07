@@ -53,7 +53,7 @@ try {
       createdSources.push(file);
       return file;
     };
-    const watchLeafFor = (path) => app.workspace.getLeavesOfType(watchType).find(l => l.view.file?.path === path && l.view.containerEl.querySelector('.arbor-watch-header'));
+    const watchLeafFor = (path) => app.workspace.getLeavesOfType(watchType).find(l => l.view.file?.path === path && l.view.containerEl.querySelector('.arbor-watch-transcript'));
     const chooseWatchAndOpen = async (path) => {
       await wait(() => queueLeaf.view.containerEl.querySelector('.arbor-queue-tabs button[aria-label="Watch"]'), 'Watch tab');
       queueLeaf.view.containerEl.querySelector('.arbor-queue-tabs button[aria-label="Watch"]').click();
@@ -84,7 +84,7 @@ try {
       await routeLeaf.openFile(video, { state: { mode: 'preview' }, active: true });
       const routedLeaf = await wait(() => watchLeafFor(video.path), 'automatic file-open route to Watch');
       if (routedLeaf.view.getViewType() !== watchType) throw Error('Opening a YouTube article did not route to arbor-youtube-watch.');
-      if (routedLeaf.view.containerEl.querySelector('.arbor-watch-header h1')?.textContent !== title) throw Error('The meaningful synthetic title was not preserved.');
+      if (routedLeaf.view.getDisplayText() !== title) throw Error('The meaningful synthetic title was not preserved.');
       const routedTranscript = routedLeaf.view.containerEl.querySelector('.arbor-watch-transcript');
       if (!routedTranscript || routedTranscript.querySelectorAll('.arbor-watch-paragraph').length !== 3) throw Error('Automatic Watch routing did not display the saved transcript.');
 
@@ -92,25 +92,27 @@ try {
       const watchLeaf = await chooseWatchAndOpen(video.path);
       const view = watchLeaf.view;
       if (view.getViewType() !== watchType) throw Error('Watch queue did not open the registered Watch view.');
-      if (view.containerEl.querySelector('.arbor-watch-header h1')?.textContent !== title) throw Error('Queue-open title was not preserved.');
+      if (view.getDisplayText() !== title) throw Error('Queue-open title was not preserved.');
       const transcript = view.containerEl.querySelector('.arbor-watch-transcript');
       if (!transcript || transcript.querySelectorAll('.arbor-watch-paragraph').length !== 3 || !transcript.textContent.includes('opening passage')) throw Error('Saved transcript was not displayed as selectable Watch text.');
-      if (view.containerEl.querySelector('iframe') || view.containerEl.querySelector('script[src*="youtube.com/iframe_api"]')) throw Error('The explicit-load player unexpectedly loaded the IFrame API.');
+      if (view.containerEl.querySelector('iframe') || view.containerEl.querySelector('script[src*="youtube.com/iframe_api"]')) throw Error('Offline Watch unexpectedly loaded the IFrame API.');
 
-      // Inspect the first transcript timestamp; its clipping link must be t=0, independent of saved resume_seconds=123.
-      transcript.querySelector('.arbor-watch-seek')?.click();
+      // Click prose at the first cue; clipping time is t=0, independent of playback_seconds=123.
+      document.getSelection()?.removeAllRanges();
+      transcript.querySelector('.arbor-watch-paragraph')?.click();
       const spans = [...transcript.querySelectorAll('.arbor-watch-text')];
       const range = document.createRange();
       range.setStart(spans[0].firstChild, 0);
-      range.setEnd(spans[1].firstChild, spans[1].textContent.length);
+      range.setEnd(spans[2].firstChild, spans[2].textContent.length);
       const selection = document.getSelection(); selection.removeAllRanges(); selection.addRange(range);
       transcript.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      const keep = [...view.containerEl.querySelectorAll('.arbor-watch-inspection button')].find(b => b.textContent === 'Keep clipping');
-      if (!keep || keep.disabled) throw Error('A DOM Range selection did not enable Keep clipping.');
-      keep.click();
+      const keep = view.containerEl.querySelector('.view-header [aria-label="Keep clipping"]');
+      if (!keep || keep.hidden || keep.getAttribute('aria-disabled') === 'true') throw Error('A DOM Range selection did not enable the native Keep clipping action.');
+      app.commands.executeCommandById('arbor:keep-clipping');
 
       const quoteStart = 'The opening passage is synthetic and exists for Watch acceptance.';
       const quoteNext = 'A second synthetic transcript passage supports selecting a native range.';
+      const quoteLast = 'A final synthetic passage verifies transcript rendering.';
       const clipping = await wait(async () => {
         for (const candidate of clippingCandidates) {
           if (app.vault.getAbstractFileByPath(candidate.path) !== candidate) continue;
@@ -119,14 +121,43 @@ try {
           const saved = await app.vault.read(candidate);
           const originValue = app.metadataCache.getFileCache(candidate)?.frontmatter?.origin;
           if (typeof originValue !== 'string' || app.metadataCache.getFirstLinkpathDest(video.basename, candidate.path) !== video) continue;
-          if (!saved.includes(quoteStart) || !saved.includes(quoteNext) || !saved.includes('[0:00](https://www.youtube.com/watch?v=' + videoId + '&t=0)')) continue;
+          if (!saved.includes(quoteStart) || !saved.includes(quoteNext) || !saved.includes(quoteLast) || !saved.includes('[0:00](https://www.youtube.com/watch?v=' + videoId + '&t=0)')) continue;
+          if (/> (?:0:00|0:12|0:45) ·/u.test(saved)) throw Error('A hidden source timestamp leaked into the clipping quotation.');
+          if (!saved.split(String.fromCharCode(10)).some(line => line.startsWith('[0:00]('))) throw Error('The video-time context was included in the source quotation.');
           verifiedClippings.push(candidate);
           return { file: candidate, saved, origin: originValue };
         }
         return undefined;
       }, 'verified native Watch transcript clipping');
-      await wait(() => view.containerEl.querySelector('.arbor-watch-status')?.textContent.includes(clipping.file.path), 'clipping completion status');
+      await wait(() => [...document.querySelectorAll('.notice')].some(notice => notice.textContent.includes(clipping.file.path)), 'native clipping completion notice');
       if (app.metadataCache.getFirstLinkpathDest(video.basename, clipping.file.path) !== video) throw Error('Native clipping origin does not resolve to the source note.');
+      const hasClippingMark = (path) => [...view.containerEl.querySelectorAll('.arbor-clipped')].some(mark => JSON.parse(mark.dataset.arborClippings).includes(path));
+      await wait(() => hasClippingMark(clipping.file.path) && view.containerEl.querySelectorAll('.arbor-clipped').length >= 3, 'normal article clipping highlights across all three transcript paragraphs');
+      const ownerPill = await wait(() => [...view.containerEl.querySelectorAll('.arbor-note-group')].find(group => group.dataset.notePath === clipping.file.path)?.querySelector('.arbor-note-type'), 'normal captured-owner type pill');
+      ownerPill.click();
+      const editor = await wait(() => [...document.querySelectorAll('.modal')].find(modal => modal.querySelector('.modal-title')?.textContent === clipping.file.basename), 'shared captured-owner editor');
+      await wait(() => [...editor.querySelectorAll('button')].some(button => button.textContent === 'Related to'), 'normal named relationship controls');
+      editor.querySelector('.modal-close-button').click();
+      await wait(() => !editor.isConnected, 'closing the unchanged captured-owner editor');
+      if ((await app.vault.read(clipping.file)) !== clipping.saved) throw Error('Merely opening the clipping editor changed the saved clipping.');
+
+      // Old Watch captures placed the timestamp inside the quote. Recognise them without migration.
+      const legacyPath = 'Arbor Watch Acceptance Legacy Clipping ' + stamp + '.md';
+      if (app.vault.getAbstractFileByPath(legacyPath)) throw Error('Legacy fixture path already exists.');
+      const legacyBytes = '---\n' + JSON.stringify(alias) + ': ' + JSON.stringify(plugin.clippingClass) + '\norigin: ' + JSON.stringify(clipping.origin) + '\n---\n\n> opening\n> \n> [0:00](https://www.youtube.com/watch?v=' + videoId + '&t=0)\n';
+      const legacy = await app.vault.create(legacyPath, legacyBytes);
+      verifiedClippings.push(legacy);
+      await wait(() => hasClippingMark(legacy.path), 'unchanged legacy quoted-time clipping highlight');
+      if ((await app.vault.read(legacy)) !== legacyBytes) throw Error('Legacy clipping compatibility rewrote the saved note.');
+
+      // Existing marks split text nodes and pills insert controls. The same prose must remain selectable.
+      const markedTranscript = view.containerEl.querySelector('.arbor-watch-transcript');
+      const decoratedRange = document.createRange(); decoratedRange.selectNodeContents(markedTranscript);
+      document.getSelection().removeAllRanges(); document.getSelection().addRange(decoratedRange);
+      markedTranscript.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      const decoratedKeep = view.containerEl.querySelector('.view-header [aria-label="Keep clipping"]');
+      if (!decoratedKeep || decoratedKeep.hidden || decoratedKeep.getAttribute('aria-disabled') === 'true') throw Error('Native clipping marks/pills broke exact text selection.');
+      document.getSelection().removeAllRanges();
 
       if (view.containerEl.textContent.includes('Back to Watch list')) throw Error('The removed Back button is still rendered.');
       if (!view.containerEl.querySelector('.view-header [aria-label="Done"]') || !view.containerEl.querySelector('.view-header [aria-label="Open Markdown"]')) throw Error('Watch actions are not in the native header.');
@@ -135,13 +166,14 @@ try {
       await wait(() => queueLeaf.view.containerEl.querySelector('.arbor-queue-tabs button[aria-label="Watch"][aria-pressed="true"]'), 'selected Watch return');
       await wait(() => queueLeaf.view.containerEl.querySelector('.arbor-queue-row[aria-current="true"]')?.dataset.articlePath === video.path, 'selected source row on Watch return');
 
-      // Close and reopen the Watch file via its queue entry; never activate Load video.
+      // Close and reopen the Watch file via its queue entry while offline.
       watchLeaf.detach();
       await wait(() => !watchLeafFor(video.path), 'closing Watch file');
       const reopened = await chooseWatchAndOpen(video.path);
-      const timeLink = reopened.view.containerEl.querySelector('.arbor-watch-controls a[href*="youtube"]');
-      if (!timeLink || new URL(timeLink.href).searchParams.get('t') !== '123') throw Error('Reopened Watch note did not restore playback_seconds 123.');
-      if (reopened.view.containerEl.querySelector('iframe') || reopened.view.containerEl.querySelector('script[src*="youtube.com/iframe_api"]')) throw Error('Reopening the note loaded the player without explicit user action.');
+      if (!/^playback_seconds: 123$/mu.test(await app.vault.read(video))) throw Error('Reopening Watch changed the independent playback_seconds 123.');
+      const external = reopened.view.containerEl.querySelector('.view-header [aria-label="Open in YouTube"]');
+      if (!external || new URL(external.dataset.url).searchParams.get('t') !== '123') throw Error('Native external playback fallback did not restore the saved position.');
+      if (reopened.view.containerEl.querySelector('iframe') || reopened.view.containerEl.querySelector('script[src*="youtube.com/iframe_api"]')) throw Error('Offline reopening unexpectedly loaded a network player.');
 
       const onlineDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
       Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => false });
@@ -150,7 +182,7 @@ try {
         await wait(async () => (await fileclass.api.explain(noTranscript.path))?.fileClasses.includes(articleClass), 'offline fallback note indexing');
         const missing = await chooseWatchAndOpen(noTranscript.path);
         const empty = missing.view.containerEl.querySelector('.arbor-watch-transcript');
-        if (missing.view.containerEl.querySelector('.arbor-watch-header h1')?.textContent !== 'Arbor Synthetic Offline Video ' + stamp) throw Error('Offline fallback did not preserve the supplied title.');
+        if (missing.view.getDisplayText() !== 'Arbor Synthetic Offline Video ' + stamp) throw Error('Offline fallback did not preserve the supplied title.');
         if (!empty?.textContent.includes('No transcript is saved')) throw Error('Missing transcript did not show the actionable fallback state.');
         if (missing.view.containerEl.querySelector('iframe')) throw Error('Offline rendering unexpectedly loaded the player.');
         const beforeImport = await app.vault.read(noTranscript);
@@ -165,8 +197,8 @@ try {
         const imported = await app.vault.read(noTranscript);
         const originalBody = beforeImport.slice(beforeImport.indexOf('\n---\n') + 5);
         const renderedImport = [...missing.view.containerEl.querySelectorAll('.arbor-watch-text')].map(element => element.textContent).join('\n');
-        if (!imported.includes(originalBody + '\n## Transcript\n') || !renderedImport.includes('0:02 · Synthetic imported caption one.') || !renderedImport.includes('0:07 · Synthetic imported caption two.')) throw Error('Native VTT import did not preserve the source and timing.');
-        if (new URL(missing.view.containerEl.querySelector('.arbor-watch-controls a').href).searchParams.get('t') !== '123') throw Error('Transcript import changed the independent saved watching position.');
+        if (!imported.includes(originalBody + '\n## Transcript\n') || !renderedImport.includes('Synthetic imported caption one.') || !renderedImport.includes('Synthetic imported caption two.') || /0:02|0:07/u.test(renderedImport)) throw Error('Native VTT import did not preserve source text and hide only time metadata.');
+        if (!/^playback_seconds: 123$/mu.test(imported) || new URL(missing.view.containerEl.querySelector('.view-header [aria-label="Open in YouTube"]').dataset.url).searchParams.get('t') !== '123') throw Error('Transcript import changed the independent saved watching position.');
       } finally {
         if (onlineDescriptor) Object.defineProperty(Navigator.prototype, 'onLine', onlineDescriptor);
         else delete Navigator.prototype.onLine;
@@ -175,12 +207,13 @@ try {
       if (!watchLeafFor(video.path)?.view.containerEl.querySelector('.arbor-watch-text')) throw Error('Transcript Watch view was not restored for viewport screenshots.');
 
       document.getSelection()?.removeAllRanges();
+      const verifiedBodies = new Map();
       for (const file of [...createdSources, ...verifiedClippings]) {
         if (app.vault.getAbstractFileByPath(file.path) !== file) throw Error('Owned fixture identity changed before readback: ' + file.path);
-        await app.vault.read(file);
+        verifiedBodies.set(file, await app.vault.read(file));
       }
       cleanupAllowed = true;
-      window.__arborWatchAcceptance = { createdSources, verifiedClippings, originalLeaf, watchType };
+      window.__arborWatchAcceptance = { createdSources, verifiedClippings, verifiedBodies, originalLeaf, watchType };
       return {
         queueTabs: tabs,
         watchViewType: watchType,
@@ -198,6 +231,14 @@ try {
         offlineMissingTranscriptFallback: true,
         nativeVttImport: true,
         importPreservesWatchingPosition: true,
+        noManualPlayerOrFollowControls: !view.containerEl.querySelector('.arbor-watch-controls'),
+        noTranscriptTimeButtons: !view.containerEl.querySelector('.arbor-watch-seek'),
+        threeParagraphClippingWithoutTimePrefixes: true,
+        sharedKeepClippingCommand: true,
+        normalArticleClippingHighlights: true,
+        sharedCapturedOwnerEditor: true,
+        legacyClippingWithoutMigration: true,
+        decoratedTranscriptSelection: true,
         cleanupVerified: true,
       };
     } finally {
@@ -267,15 +308,23 @@ try {
   const cleaned = await host.evaluate(`(async () => {
     const state = window.__arborWatchAcceptance;
     if (!state?.cleanupReady) throw Error('Acceptance fixtures were not verified for cleanup.');
-    for (const file of [...state.verifiedClippings, ...state.createdSources].reverse()) {
+    const fixtures = [...state.verifiedClippings, ...state.createdSources];
+    const restoreFocus = fixtures.some(file => app.workspace.activeLeaf?.view?.file === file);
+    for (const file of [...fixtures].reverse()) {
       if (app.vault.getAbstractFileByPath(file.path) !== file) throw Error('Fixture identity changed; refusing cleanup: ' + file.path);
-      await app.vault.read(file);
+      const expected = state.verifiedBodies.get(file);
+      if (typeof expected !== 'string' || (await app.vault.read(file)) !== expected) throw Error('Fixture body changed; refusing cleanup: ' + file.path);
+      let dirty = false;
+      app.workspace.iterateAllLeaves(leaf => {
+        if (leaf.view.file === file && leaf.view.getViewType() === 'markdown' && leaf.view.getMode() === 'source' && leaf.view.editor.getValue() !== expected) dirty = true;
+      });
+      if (dirty) throw Error('Fixture has unsaved edits; refusing cleanup: ' + file.path);
       await app.vault.delete(file);
     }
     for (const leaf of app.workspace.getLeavesOfType(state.watchType)) {
       if ([...state.createdSources].some(file => leaf.view.file === file)) leaf.detach();
     }
-    if (state.originalLeaf?.view?.containerEl?.isConnected) app.workspace.setActiveLeaf(state.originalLeaf, { focus: true });
+    if (restoreFocus && state.originalLeaf?.view?.containerEl?.isConnected) app.workspace.setActiveLeaf(state.originalLeaf, { focus: true });
     delete window.__arborWatchAcceptance;
     return true;
   })()`);

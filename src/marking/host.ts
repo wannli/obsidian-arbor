@@ -22,6 +22,7 @@ export function registerClipping(
   articleClass: () => string,
   retain: (file: TFile) => Promise<void>,
   signal: AbortSignal,
+  captureActive?: () => boolean,
 ): void {
   const sections = new Set<Section>();
   const controls = new Map<MarkdownView, HTMLElement[]>();
@@ -130,6 +131,7 @@ export function registerClipping(
     id: 'keep-clipping',
     name: 'Keep clipping',
     callback: () => {
+      if (captureActive?.()) return;
       const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
       if (view) capture(view);
       else notify('Open a Markdown note and select a passage first.');

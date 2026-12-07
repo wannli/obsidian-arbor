@@ -3,6 +3,7 @@ import { MarkdownRenderChild, MarkdownView, SuggestModal, editorInfoField } from
 import { errorMessage as describeError } from '../../platform/async.ts';
 import { frontmatterProperties, splitFrontmatter } from '../../platform/note/frontmatter.ts';
 import { lineOffset } from '../../platform/note/offsets.ts';
+import { transcriptPresentation } from '../../platform/transcript.ts';
 import {
   pinFileclass,
   fileclassMembership,
@@ -32,6 +33,22 @@ interface Section {
   stopWatching?: () => void;
 }
 
+interface TranscriptParagraph {
+  element: HTMLElement;
+  lineStart: number;
+  lineEnd: number;
+}
+interface TranscriptMount {
+  file: TFile;
+  path: string;
+  snapshot: string;
+  paragraphs: readonly TranscriptParagraph[];
+  clean: (() => void)[];
+  turn: number;
+  pendingSelection: boolean;
+  dispose(): void;
+}
+
 /** Only reading-position metadata may change without invalidating source passages or link resolution. */
 function sameClippingSource(previous: string, next: string): boolean {
   if (previous === next) return true;
@@ -52,7 +69,7 @@ function sameClippingSource(previous: string, next: string): boolean {
       return false;
     const entries = (value: object) =>
       Object.entries(value)
-        .filter(([key]) => key !== 'bookmark' && key !== 'dog_ear')
+        .filter(([key]) => !['bookmark', 'dog_ear', 'playback_seconds'].includes(key))
         .sort(([a], [b]) => a.localeCompare(b));
     return JSON.stringify(entries(a)) === JSON.stringify(entries(b));
   } catch {
@@ -60,18 +77,28 @@ function sameClippingSource(previous: string, next: string): boolean {
   }
 }
 
-/** Compose a read-only reverse index with the two native presentation adapters. */
+/** Compose a read-only reverse index with native editors, previews and trusted text projections. */
 export function registerClippingHighlights(
   plugin: Plugin,
   getFileclass: () => unknown,
   getClass: () => string,
   signal: AbortSignal,
   edit?: (path: string) => void,
-): { refresh(): void; dispose(): void } {
+  activeSource?: () => TFile | undefined,
+): {
+  refresh(): void;
+  dispose(): void;
+  decorateTranscript(
+    file: TFile,
+    snapshot: string,
+    paragraphs: readonly TranscriptParagraph[],
+  ): () => void;
+} {
   const index = new ClippingHighlightIndex(plugin.app, getFileclass, getClass, signal);
   const sections = new Set<Section>();
+  const transcripts = new Set<TranscriptMount>();
   const editorSubscribers = new Set<() => void>();
-  const documents = new Map<Document, () => void>();
+  const documents = new Map<Document, { dispose(): void; users: number }>();
   let stopped = false,
     revision = 0;
   let errorMessage = '';
@@ -195,12 +222,111 @@ export function registerClippingHighlights(
       /* Stale/missing source contexts have no indicators; never recover by global text search. */
     }
   };
+  const transcriptSelected = (mount: TranscriptMount) =>
+    mount.paragraphs.some(({ element }) => hasClippingSelection(element));
+  const paintTranscript = async (mount: TranscriptMount) => {
+    const turn = ++mount.turn,
+      currentRevision = revision;
+    if (!valid() || !transcripts.has(mount)) return;
+    if (transcriptSelected(mount)) {
+      mount.pendingSelection = true;
+      return;
+    }
+    mount.pendingSelection = false;
+    mount.clean.splice(0).forEach((clean) => clean());
+    const references = index.forSource(mount.path);
+    if (!references.length) return;
+    try {
+      if (
+        mount.file.path !== mount.path ||
+        plugin.app.vault.getFileByPath(mount.path) !== mount.file
+      )
+        return;
+      const saved = await plugin.app.vault.read(mount.file);
+      if (
+        !valid() ||
+        !transcripts.has(mount) ||
+        mount.turn !== turn ||
+        revision !== currentRevision ||
+        !sameClippingSource(mount.snapshot, saved) ||
+        mount.file.path !== mount.path ||
+        plugin.app.vault.getFileByPath(mount.path) !== mount.file
+      )
+        return;
+      if (transcriptSelected(mount)) {
+        mount.pendingSelection = true;
+        return;
+      }
+      cache.positionUpdated(mount.path, saved);
+      const ranges = clippingHighlights(mount.snapshot, references);
+      const byLines = new Map<string, typeof ranges>();
+      for (const range of ranges) {
+        const start = mount.snapshot.slice(0, range.paragraphFrom).split('\n').length - 1,
+          end = mount.snapshot.slice(0, range.paragraphTo).split('\n').length - 1,
+          key = `${start}:${end}`;
+        const group = byLines.get(key) ?? [];
+        group.push(range);
+        byLines.set(key, group);
+      }
+      const elements = new Map<HTMLElement, number>(),
+        bounds = new Map<string, number>();
+      for (const { element, lineStart, lineEnd } of mount.paragraphs) {
+        const key = `${lineStart}:${lineEnd}`;
+        elements.set(element, (elements.get(element) ?? 0) + 1);
+        bounds.set(key, (bounds.get(key) ?? 0) + 1);
+      }
+      for (const { element, lineStart, lineEnd } of mount.paragraphs) {
+        const key = `${lineStart}:${lineEnd}`;
+        if (!element.isConnected || elements.get(element) !== 1 || bounds.get(key) !== 1) continue;
+        const matches = (byLines.get(key) ?? []).flatMap((range) => {
+          const presentation = transcriptPresentation(range.paragraphText);
+          if (element.textContent !== presentation.text) return [];
+          const textFrom = Math.max(0, range.textFrom - presentation.prefixLength),
+            textTo = Math.min(presentation.text.length, range.textTo - presentation.prefixLength);
+          return textTo > textFrom
+            ? [{ ...range, paragraphText: presentation.text, textFrom, textTo }]
+            : [];
+        });
+        if (new Set(matches.map((range) => range.paragraphFrom)).size !== 1) continue;
+        const mounted = () =>
+          valid() &&
+          transcripts.has(mount) &&
+          mount.file.path === mount.path &&
+          plugin.app.vault.getFileByPath(mount.path) === mount.file;
+        mount.clean.push(
+          decorateClippingParagraph(
+            element,
+            matches,
+            (paths, newTab) => {
+              if (mounted()) open(paths, newTab);
+            },
+            pills && {
+              note: pills.note,
+              edit: (path) => {
+                if (mounted()) pills.edit(path);
+              },
+              open: (path, newTab) => {
+                if (mounted()) pills.open(path, newTab);
+              },
+            },
+          ),
+        );
+      }
+    } catch {
+      // A failed current paint owns only its annotations, not a newer turn's DOM.
+      // Never unwrap a live Range or recover through global text matching.
+      if (mount.turn !== turn || !transcripts.has(mount)) return;
+      if (transcriptSelected(mount)) mount.pendingSelection = true;
+      else mount.clean.splice(0).forEach((clean) => clean());
+    }
+  };
   const notify = () => {
     if (!valid()) return;
     revision++;
     cache.clear();
     for (const update of editorSubscribers) update();
     for (const section of sections) void paint(section);
+    for (const mount of transcripts) void paintTranscript(mount);
   };
   const scheduler = new HighlightScheduler({
     valid,
@@ -213,6 +339,9 @@ export function registerClippingHighlights(
       // Inspection fails closed temporarily. Newly mounted views still need a paint
       // when an identical index becomes usable again; leave existing marks intact.
       for (const update of editorSubscribers) update();
+      for (const mount of transcripts)
+        if (!mount.paragraphs.some(({ element }) => element.querySelector('.arbor-clipped')))
+          void paintTranscript(mount);
       for (const section of sections)
         if (section.element.isConnected && !section.element.querySelector('.arbor-clipped'))
           void paint(section);
@@ -289,7 +418,13 @@ export function registerClippingHighlights(
     }
   };
   const installDocument = (doc: Document) => {
-    if (documents.has(doc)) return;
+    const existing = documents.get(doc);
+    if (existing) {
+      existing.users++;
+      return () => {
+        if (--existing.users === 0) existing.dispose();
+      };
+    }
     const style = doc.createElement('style');
     style.dataset.arborNotePills = '';
     style.textContent = notePillCss;
@@ -297,21 +432,81 @@ export function registerClippingHighlights(
     let wasSelecting = !!doc.getSelection() && !doc.getSelection()!.isCollapsed;
     const selected = () => {
       const selecting = !!doc.getSelection() && !doc.getSelection()!.isCollapsed;
-      if (!selecting)
+      if (!selecting) {
         for (const section of sections)
           if (section.element.ownerDocument === doc && (wasSelecting || section.pendingSelection))
             void paint(section);
+        for (const mount of transcripts)
+          if (
+            mount.paragraphs.some(({ element }) => element.ownerDocument === doc) &&
+            mount.pendingSelection
+          )
+            void paintTranscript(mount);
+      }
       wasSelecting = selecting;
     };
+    let cleaned = false;
     const clean = () => {
+      if (cleaned) return;
+      cleaned = true;
       style.remove();
       doc.removeEventListener('selectionchange', selected);
       doc.defaultView?.removeEventListener('pagehide', clean);
-      documents.delete(doc);
+      if (documents.get(doc) === installed) documents.delete(doc);
     };
     doc.addEventListener('selectionchange', selected);
     doc.defaultView?.addEventListener('pagehide', clean);
-    documents.set(doc, clean);
+    const installed = { dispose: clean, users: 1 };
+    documents.set(doc, installed);
+    return () => {
+      if (--installed.users === 0) installed.dispose();
+    };
+  };
+  const decorateTranscript = (
+    file: TFile,
+    snapshot: string,
+    paragraphs: readonly TranscriptParagraph[],
+  ): (() => void) => {
+    if (!valid()) return () => {};
+    const mount: TranscriptMount = {
+      file,
+      path: file.path,
+      snapshot,
+      paragraphs: [...paragraphs],
+      clean: [],
+      turn: 0,
+      pendingSelection: false,
+      dispose: () => {},
+    };
+    const ownerDocuments = [...new Set(paragraphs.map(({ element }) => element.ownerDocument))];
+    const releaseDocuments = ownerDocuments.map(installDocument);
+    transcripts.add(mount);
+    void paintTranscript(mount);
+    mount.dispose = () => {
+      if (!transcripts.delete(mount)) return;
+      mount.turn++;
+      // Retiring a projection must not unwrap nodes under a live native Range.
+      // Remove its subscription now; finish DOM teardown on collapse or page exit.
+      const finish = () => {
+        if (transcriptSelected(mount)) return;
+        forceFinish();
+      };
+      const forceFinish = () => {
+        ownerDocuments.forEach((doc) => {
+          doc.removeEventListener('selectionchange', finish);
+          doc.defaultView?.removeEventListener('pagehide', forceFinish);
+        });
+        mount.clean.splice(0).forEach((clean) => clean());
+        releaseDocuments.forEach((release) => release());
+      };
+      if (!transcriptSelected(mount)) forceFinish();
+      else
+        ownerDocuments.forEach((doc) => {
+          doc.addEventListener('selectionchange', finish);
+          doc.defaultView?.addEventListener('pagehide', forceFinish, { once: true });
+        });
+    };
+    return mount.dispose;
   };
   plugin.registerEditorExtension(
     clippingEditorExtension({
@@ -328,7 +523,7 @@ export function registerClippingHighlights(
   );
   plugin.registerMarkdownPostProcessor((element, context) => {
     if (!valid()) return;
-    installDocument(element.ownerDocument);
+    const releaseDocument = installDocument(element.ownerDocument);
     const section: Section = {
       element,
       context,
@@ -344,6 +539,7 @@ export function registerClippingHighlights(
       section.turn++;
       section.stopWatching?.();
       for (const clean of section.clean) clean();
+      releaseDocument();
     });
     context.addChild(child);
     // Native preview can replace inline controls without rebuilding its section or the index.
@@ -411,13 +607,36 @@ export function registerClippingHighlights(
     name: 'Open clippings in current note',
     callback: () => {
       const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-      if (!view?.file) return;
-      open(
-        clippingHighlights(view.getViewData(), index.forSource(view.file.path)).flatMap(
-          (range) => range.paths,
-        ),
-        false,
-      );
+      if (view?.file) {
+        open(
+          clippingHighlights(view.getViewData(), index.forSource(view.file.path)).flatMap(
+            (range) => range.paths,
+          ),
+          false,
+        );
+        return;
+      }
+      const file = activeSource?.();
+      if (!file || !valid()) return;
+      const path = file.path;
+      void plugin.app.vault
+        .read(file)
+        .then((snapshot) => {
+          if (
+            !valid() ||
+            activeSource?.() !== file ||
+            file.path !== path ||
+            plugin.app.vault.getFileByPath(path) !== file
+          )
+            return;
+          open(
+            clippingHighlights(snapshot, index.forSource(path)).flatMap((range) => range.paths),
+            false,
+          );
+        })
+        .catch((error) => {
+          if (valid()) notifyUser(describeError(error));
+        });
     },
   });
   const poll = setInterval(() => {
@@ -443,9 +662,10 @@ export function registerClippingHighlights(
       for (const clean of section.clean) clean();
     }
     sections.clear();
+    for (const mount of transcripts) mount.dispose();
     cache.clear();
     changes.clear();
-    for (const clean of documents.values()) clean();
+    for (const installed of documents.values()) installed.dispose();
     documents.clear();
     for (const picker of pickers) picker.close();
     pickers.clear();
@@ -456,7 +676,7 @@ export function registerClippingHighlights(
   plugin.app.workspace.onLayoutReady(() => {
     if (valid()) request();
   });
-  return { refresh: request, dispose };
+  return { refresh: request, dispose, decorateTranscript };
 }
 
 class ClippingPicker extends SuggestModal<TFile> {

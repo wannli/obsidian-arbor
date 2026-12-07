@@ -21,10 +21,12 @@ const {
   clippingOriginLink,
   clippingEditorExtension,
   registerClippingHighlights,
+  transcriptParagraphs,
+  transcriptPresentation,
   Notice,
   SuggestModal,
 } = await bundleTest(
-  `export * from './src/marking/highlights/index.ts'; export * from './src/marking/highlights/editor.ts'; export * from './src/marking/highlights/host.ts'; export {Notice,SuggestModal} from 'obsidian';`,
+  `export * from './src/marking/highlights/index.ts'; export * from './src/marking/highlights/editor.ts'; export * from './src/marking/highlights/host.ts'; export {Notice,SuggestModal} from 'obsidian'; export {transcriptParagraphs} from './src/marking/transcript-selection.ts'; export {transcriptPresentation} from './src/platform/transcript.ts';`,
   {
     platform: 'browser',
     external: ['file:*'],
@@ -338,6 +340,494 @@ function hostFixture(trailing = '', withPills = false) {
     },
   };
 }
+
+function transcriptHostFixture() {
+  const f = fixture();
+  f.source.content =
+    '---\nkind: article\nurl: https://youtu.be/abcdefghijk\ntitle: Human title\ncustom: keep\n---\n\n## Transcript\n\n0:12 · Before **rich words** after. ^arbor-a\n\n1:00 · Before **rich words** after. ^other\n';
+  const root = document.createElement('div');
+  root.className = 'arbor-watch';
+  document.body.append(root);
+  const paragraphs = transcriptParagraphs(f.source.content).map((paragraph) => {
+    const element = document.createElement('span');
+    element.className = 'arbor-watch-text';
+    element.textContent = transcriptPresentation(paragraph.text).text;
+    root.append(element);
+    return { element, lineStart: paragraph.lineStart, lineEnd: paragraph.lineEnd };
+  });
+  let active = f.source;
+  const edited = [];
+  f.app.workspace.getActiveViewOfType = () => undefined;
+  const host = registerClippingHighlights(
+    f.plugin,
+    f.get,
+    () => 'clipping',
+    f.controller.signal,
+    (path) => edited.push(path),
+    () => active,
+  );
+  const stop = host.decorateTranscript(f.source, f.source.content, paragraphs);
+  return {
+    ...f,
+    root,
+    paragraphs,
+    host,
+    stop,
+    edited,
+    setActive(file) {
+      active = file;
+    },
+    dispose() {
+      document.getSelection().removeAllRanges();
+      document.dispatchEvent(new dom.window.Event('selectionchange'));
+      stop();
+      host.dispose();
+      root.remove();
+    },
+  };
+}
+
+test('projected transcript mounts reuse native marks, owner pills, editing and source-bound offsets', async () => {
+  const f = transcriptHostFixture();
+  const sourceBefore = f.source.content;
+  try {
+    await wait();
+    const first = f.paragraphs[0].element,
+      second = f.paragraphs[1].element;
+    const mark = first.querySelector('.arbor-clipped');
+    assert.equal(mark?.textContent, 'rich words');
+    assert.equal(
+      second.querySelector('.arbor-clipped'),
+      null,
+      'equal prose at another line is not matched',
+    );
+    assert.equal(first.querySelectorAll('.arbor-note-pills').length, 1);
+    mark.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    assert.equal(f.opened[0].file, f.one);
+    first.querySelector('.arbor-note-type').click();
+    assert.deepEqual(f.edited, [f.one.path]);
+    assert.equal(f.source.content, sourceBefore);
+    assert.equal(document.querySelectorAll('style[data-arbor-note-pills]').length, 1);
+    const staleMark = mark;
+    f.stop();
+    staleMark.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    assert.equal(f.opened.length, 1, 'disposed annotation callbacks cannot navigate');
+    assert.equal(first.textContent, 'Before rich words after.');
+    assert.equal(f.root.querySelector('.arbor-clipped, .arbor-note-pills'), null);
+    assert.equal(document.querySelector('style[data-arbor-note-pills]'), null);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('legacy timestamp-bearing quotations decorate only the visible transcript intersection', async () => {
+  const f = transcriptHostFixture();
+  f.one.content = f.one.content.replace(
+    '> **rich words**',
+    '> 0:12 · Before **rich words** after.',
+  );
+  try {
+    await wait();
+    const element = f.paragraphs[0].element;
+    assert.equal(element.querySelector('.arbor-clipped')?.textContent, 'Before rich words after.');
+    assert.equal(element.querySelectorAll('.arbor-note-pills').length, 1);
+    assert.doesNotMatch(element.textContent, /0:12/u);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('projected owner relationship links use the native provider and never bubble to seek controls', async () => {
+  const f = transcriptHostFixture();
+  const related = { path: 'Topic.md', basename: 'Topic', extension: 'md', content: 'Topic' };
+  f.files.set(related.path, related);
+  const resolve = f.app.metadataCache.getFirstLinkpathDest;
+  f.app.metadataCache.getFirstLinkpathDest = (path, from) =>
+    path === 'Topic' ? related : resolve(path, from);
+  f.token.api.explain = async (path) => ({
+    fileClasses: [path === f.one.path ? 'clipping' : 'article'],
+    fields:
+      path === f.one.path ? [{ name: 'topics', type: 'MultiFile', value: ['[[Topic]]'] }] : [],
+  });
+  let bubbled = 0;
+  f.root.addEventListener('click', () => bubbled++);
+  try {
+    await wait();
+    const link = f.root.querySelector('.arbor-note-relationship');
+    assert.ok(link);
+    link.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    await settle();
+    assert.equal(f.opened[0].file, related);
+    assert.equal(f.opened[0].newTab, true);
+    assert.equal(bubbled, 0);
+    f.root.querySelector('.arbor-note-type').click();
+    assert.equal(bubbled, 0);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('mounted transcript annotations refresh without replacing prose containers and dispose independently', async () => {
+  const f = transcriptHostFixture();
+  try {
+    await wait();
+    const element = f.paragraphs[0].element;
+    assert.ok(element.querySelector('.arbor-clipped'));
+    f.files.delete(f.one.path);
+    f.notify('vault', 'delete', f.one);
+    await wait();
+    assert.equal(element.querySelector('.arbor-clipped'), null);
+    assert.equal(f.root.firstChild, element);
+    f.files.set(f.one.path, f.one);
+    f.notify('vault', 'create', f.one);
+    await wait();
+    assert.ok(element.querySelector('.arbor-note-pills'));
+    f.stop();
+    f.notify('metadata', 'resolved');
+    await wait();
+    assert.equal(element.querySelector('.arbor-clipped'), null);
+    assert.equal(element.textContent, 'Before rich words after.');
+  } finally {
+    f.dispose();
+  }
+});
+
+test('projected repaint and disposal preserve active native ranges until selection collapses', async () => {
+  const f = transcriptHostFixture();
+  try {
+    await wait();
+    const element = f.paragraphs[0].element,
+      mark = element.querySelector('.arbor-clipped');
+    const range = document.createRange();
+    range.selectNodeContents(mark);
+    const selection = document.getSelection();
+    selection.addRange(range);
+    // No selection-start notification: invalidation must inspect the live Range itself.
+    f.files.delete(f.one.path);
+    f.notify('vault', 'delete', f.one);
+    await wait();
+    assert.equal(selection.toString(), 'rich words');
+    assert.equal(element.querySelector('.arbor-clipped'), mark);
+    selection.removeAllRanges();
+    document.dispatchEvent(new dom.window.Event('selectionchange'));
+    await settle();
+    assert.equal(element.querySelector('.arbor-clipped'), null);
+    f.files.set(f.one.path, f.one);
+    f.notify('vault', 'create', f.one);
+    await wait();
+    const nextMark = element.querySelector('.arbor-clipped');
+    const nextRange = document.createRange();
+    nextRange.selectNodeContents(nextMark);
+    selection.addRange(nextRange);
+    f.stop();
+    assert.equal(element.querySelector('.arbor-clipped'), nextMark);
+    assert.equal(selection.toString(), 'rich words');
+    selection.removeAllRanges();
+    document.dispatchEvent(new dom.window.Event('selectionchange'));
+    await settle();
+    assert.equal(element.querySelector('.arbor-clipped'), null);
+    assert.equal(document.querySelector('style[data-arbor-note-pills]'), null);
+  } finally {
+    f.dispose();
+  }
+});
+
+for (const fault of ['snapshot', 'identity', 'path', 'line bounds', 'prose'])
+  test(`projected annotations fail closed on stale ${fault}`, async () => {
+    const f = transcriptHostFixture();
+    try {
+      f.stop();
+      const snapshot = f.source.content;
+      if (fault === 'snapshot') f.source.content += '\nChanged source.\n';
+      if (fault === 'identity') f.files.set(f.source.path, { ...f.source });
+      if (fault === 'path') f.source.path = 'Moved.md';
+      if (fault === 'prose') f.paragraphs[0].element.textContent += ' changed';
+      const paragraphs =
+        fault === 'line bounds'
+          ? f.paragraphs.map((paragraph) => ({ ...paragraph, lineStart: paragraph.lineStart + 1 }))
+          : f.paragraphs;
+      const stop = f.host.decorateTranscript(f.source, snapshot, paragraphs);
+      await wait();
+      assert.equal(f.root.querySelector('.arbor-clipped, .arbor-note-pills'), null);
+      stop();
+    } finally {
+      f.dispose();
+    }
+  });
+
+test('position-only saves retain exact mounted annotations and active ranges across frontmatter line shifts', async () => {
+  const f = transcriptHostFixture();
+  try {
+    await wait();
+    const element = f.paragraphs[0].element,
+      mark = element.querySelector('.arbor-clipped');
+    const pills = element.querySelector('.arbor-note-pills');
+    const range = document.createRange();
+    range.selectNodeContents(mark);
+    const selection = document.getSelection();
+    selection.addRange(range);
+    f.source.content = f.source.content.replace(
+      'kind: article',
+      'kind: article\nplayback_seconds: 24\nbookmark: new\ndog_ear: true',
+    );
+    f.notify('vault', 'modify', f.source);
+    f.notify('metadata', 'changed', f.source);
+    f.notify('metadata', 'resolved');
+    await wait();
+    assert.equal(selection.toString(), 'rich words');
+    assert.equal(element.querySelector('.arbor-clipped'), mark);
+    assert.equal(element.querySelector('.arbor-note-pills'), pills);
+    selection.removeAllRanges();
+    // Do not dispatch selectionchange: position-only updates do not need a repaint to stay valid.
+    f.source.content = f.source.content.replace('playback_seconds: 24', 'playback_seconds: 36');
+    f.notify('vault', 'modify', f.source);
+    f.notify('metadata', 'changed', f.source);
+    f.notify('metadata', 'resolved');
+    await wait();
+    assert.equal(element.querySelector('.arbor-clipped'), mark);
+    assert.equal(element.querySelector('.arbor-note-pills'), pills);
+    // A later changed index still uses the pinned render snapshot's canonical line bounds.
+    f.files.set('Clippings/Two.md', { ...f.one, path: 'Clippings/Two.md', basename: 'Two' });
+    f.notify('vault', 'create');
+    await wait();
+    assert.equal(element.querySelectorAll('.arbor-note-group').length, 2);
+    assert.equal(element.querySelector('.arbor-clipped').textContent, 'rich words');
+  } finally {
+    f.dispose();
+  }
+});
+
+for (const property of ['url', 'title', 'custom', 'body'])
+  test(`projected source ${property} edits cannot retain or republish old annotations`, async () => {
+    const f = transcriptHostFixture();
+    try {
+      await wait();
+      assert.ok(f.root.querySelector('.arbor-clipped'));
+      if (property === 'url')
+        f.source.content = f.source.content.replace('abcdefghijk', '12345678901');
+      if (property === 'title')
+        f.source.content = f.source.content.replace('Human title', 'Changed title');
+      if (property === 'custom')
+        f.source.content = f.source.content.replace('custom: keep', 'custom: changed');
+      if (property === 'body') f.source.content += '\nHuman writing.\n';
+      f.notify('vault', 'modify', f.source);
+      f.notify('metadata', 'changed', f.source);
+      await wait();
+      assert.equal(f.root.querySelector('.arbor-clipped, .arbor-note-pills'), null);
+    } finally {
+      f.dispose();
+    }
+  });
+
+test('a native range started during a delayed mount read defers the initial annotation paint', async () => {
+  const f = transcriptHostFixture();
+  try {
+    await wait();
+    f.stop();
+    const read = f.app.vault.read;
+    let release;
+    f.app.vault.read = (file) =>
+      file === f.source
+        ? new Promise((resolve) => {
+            release = resolve;
+          })
+        : read(file);
+    const stop = f.host.decorateTranscript(f.source, f.source.content, f.paragraphs);
+    const range = document.createRange();
+    range.selectNodeContents(f.paragraphs[0].element);
+    document.getSelection().addRange(range);
+    release(f.source.content);
+    await settle();
+    assert.equal(f.root.querySelector('.arbor-clipped'), null);
+    assert.equal(document.getSelection().toString(), 'Before rich words after.');
+    document.getSelection().removeAllRanges();
+    f.app.vault.read = read;
+    document.dispatchEvent(new dom.window.Event('selectionchange'));
+    await settle();
+    assert.ok(f.root.querySelector('.arbor-clipped'));
+    stop();
+  } finally {
+    f.dispose();
+  }
+});
+
+test('projected mount disposal during a source read cannot paint late annotations', async () => {
+  const f = transcriptHostFixture();
+  try {
+    await wait();
+    f.stop();
+    let release;
+    f.app.vault.read = () =>
+      new Promise((resolve) => {
+        release = resolve;
+      });
+    const stop = f.host.decorateTranscript(f.source, f.source.content, f.paragraphs);
+    stop();
+    release(f.source.content);
+    await settle();
+    assert.equal(f.root.querySelector('.arbor-clipped, .arbor-note-pills'), null);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('failed projected-source reads clear only owned annotations, can recover, and dispose without leaking controls', async () => {
+  const f = transcriptHostFixture();
+  const read = f.app.vault.read;
+  try {
+    await wait();
+    assert.ok(f.root.querySelector('.arbor-clipped'));
+    const elements = f.paragraphs.map(({ element }) => element);
+    f.app.vault.read = async (file) => {
+      if (file === f.source) throw new Error('Source read unavailable');
+      return read(file);
+    };
+    f.notify('vault', 'modify', f.source);
+    await wait();
+    assert.equal(f.root.querySelector('.arbor-clipped, .arbor-note-pills'), null);
+    assert.deepEqual([...f.root.children], elements);
+    assert.ok(elements.every((element) => element.textContent === 'Before rich words after.'));
+    f.app.vault.read = read;
+    f.notify('metadata', 'resolved');
+    await wait();
+    assert.ok(f.root.querySelector('.arbor-clipped'));
+    f.stop();
+    assert.equal(f.root.querySelector('.arbor-clipped, .arbor-note-pills'), null);
+    assert.equal(document.querySelector('style[data-arbor-note-pills]'), null);
+  } finally {
+    f.app.vault.read = read;
+    f.dispose();
+  }
+});
+
+test('a rejected pending source paint after disposal cannot republish annotations or leave document styles', async () => {
+  const f = transcriptHostFixture();
+  try {
+    await wait();
+    f.stop();
+    let reject;
+    f.app.vault.read = () =>
+      new Promise((_resolve, fail) => {
+        reject = fail;
+      });
+    const stop = f.host.decorateTranscript(f.source, f.source.content, f.paragraphs);
+    stop();
+    reject(new Error('The source disappeared during inspection'));
+    await settle();
+    assert.equal(f.root.querySelector('.arbor-clipped, .arbor-note-pills'), null);
+    assert.equal(document.querySelector('style[data-arbor-note-pills]'), null);
+    assert.equal(f.opened.length, 0);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('native preview and projected mounts share their document stylesheet until the final owner disposes', async () => {
+  const f = transcriptHostFixture();
+  const native = document.createElement('div');
+  native.innerHTML = '<p>0:12 · Before <strong>rich words</strong> after.</p>';
+  document.body.append(native);
+  try {
+    f.postprocessors[0](native, {
+      sourcePath: f.source.path,
+      getSectionInfo: () => ({ text: f.source.content, ...f.paragraphs[0] }),
+      addChild: (child) => f.children.push(child),
+    });
+    await wait();
+    assert.ok(native.querySelector('.arbor-clipped'));
+    assert.equal(document.querySelectorAll('style[data-arbor-note-pills]').length, 1);
+    f.stop();
+    assert.equal(document.querySelectorAll('style[data-arbor-note-pills]').length, 1);
+    f.children[0].clean();
+    assert.equal(document.querySelector('style[data-arbor-note-pills]'), null);
+  } finally {
+    f.dispose();
+    native.remove();
+  }
+});
+
+test('projected mounts install styles in their own document and clean on plugin unload', async () => {
+  const f = transcriptHostFixture();
+  const other = new JSDOM(
+    '<html><head></head><body><span>Before rich words after.</span></body></html>',
+  );
+  try {
+    const element = other.window.document.querySelector('span');
+    f.host.decorateTranscript(f.source, f.source.content, [{ ...f.paragraphs[0], element }]);
+    await wait();
+    assert.ok(element.querySelector('.arbor-note-pills'));
+    assert.equal(other.window.document.querySelectorAll('style[data-arbor-note-pills]').length, 1);
+    f.host.dispose();
+    assert.equal(element.querySelector('.arbor-clipped, .arbor-note-pills'), null);
+    assert.equal(other.window.document.querySelector('style[data-arbor-note-pills]'), null);
+  } finally {
+    f.dispose();
+    other.window.close();
+  }
+});
+
+test('the shared command retains the native MarkdownView path ahead of its projected-source fallback', async () => {
+  const f = transcriptHostFixture();
+  try {
+    await wait();
+    f.setActive(undefined);
+    f.app.workspace.getActiveViewOfType = () => ({
+      file: f.source,
+      getViewData: () => f.source.content,
+    });
+    f.app.vault.read = () => {
+      throw new Error('the MarkdownView branch does not reread saved bytes');
+    };
+    f.commands.find((command) => command.id === 'open-clippings-in-note').callback();
+    await settle();
+    assert.equal(f.opened[0].file, f.one);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('the shared open-clippings command uses an active projected source and the existing picker', async () => {
+  const f = transcriptHostFixture();
+  try {
+    f.files.set('Clippings/Two.md', { ...f.one, path: 'Clippings/Two.md', basename: 'Two' });
+    await wait();
+    const command = f.commands.find((command) => command.id === 'open-clippings-in-note');
+    command.callback();
+    await settle();
+    const picker = SuggestModal.latest;
+    assert.equal(picker.opened, true);
+    assert.equal(picker.getSuggestions('').length, 2);
+    picker.onChooseSuggestion(picker.getSuggestions('Two')[0]);
+    await settle();
+    assert.equal(f.opened[0].file.path, 'Clippings/Two.md');
+  } finally {
+    f.dispose();
+  }
+});
+
+for (const fault of ['active source', 'identity', 'unload'])
+  test(`the shared projected-source command ignores a delayed read after changed ${fault}`, async () => {
+    const f = transcriptHostFixture();
+    try {
+      await wait();
+      let release;
+      f.app.vault.read = () =>
+        new Promise((resolve) => {
+          release = resolve;
+        });
+      f.commands.find((command) => command.id === 'open-clippings-in-note').callback();
+      if (fault === 'active source') f.setActive(undefined);
+      if (fault === 'identity') f.files.set(f.source.path, { ...f.source });
+      if (fault === 'unload') f.host.dispose();
+      release(f.source.content);
+      await settle();
+      assert.equal(f.opened.length, 0);
+    } finally {
+      f.dispose();
+    }
+  });
 
 test('native preview host paints saved clippings, opens them, and removes indicators immediately on deletion', async () => {
   const f = hostFixture();

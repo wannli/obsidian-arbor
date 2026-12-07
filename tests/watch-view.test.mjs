@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { bundleTest } from './support/bundle.mjs';
-import { documentFixture, TFile } from './support/queue-host.mjs';
+import { documentFixture, Notice, TFile } from './support/queue-host.mjs';
 const host = new URL('./support/queue-host.mjs', import.meta.url).href;
-const { WatchView, watchViewType } = await bundleTest(
-  "export {WatchView,watchViewType} from './src/watch/view.ts';",
-  { obsidian: `export {ItemView,TFile} from '${host}';` },
+const { WatchView, watchViewType, decorateClippingParagraph } = await bundleTest(
+  "export {WatchView,watchViewType} from './src/watch/view.ts'; export {decorateClippingParagraph} from './src/marking/highlights/preview.ts';",
+  { obsidian: `export {ItemView,TFile,Notice} from '${host}';` },
 );
+const css = await readFile(new URL('../src/watch/view.css', import.meta.url), 'utf8');
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-function setup({ active = false } = {}) {
+function setup({ active = true } = {}) {
   const document = documentFixture();
   const proto = document.defaultView.HTMLElement.prototype;
   proto.createSpan = function (opts = {}) {
@@ -51,6 +53,9 @@ function setup({ active = false } = {}) {
       calls.push(['save', f.path, snapshot, patch]);
       snapshots.set(f.path, 'saved');
       return 'saved';
+    },
+    canClip() {
+      return true;
     },
     async clip(f, snapshot, parts, seconds) {
       calls.push(['clip', f.path, snapshot, parts, seconds]);
@@ -96,6 +101,9 @@ function setup({ active = false } = {}) {
     files,
     calls,
     services,
+    get transcript() {
+      return contentEl.querySelector('.arbor-watch-transcript');
+    },
     activate() {
       app.workspace.activeLeaf = leaf;
       workspaceEvents['active-leaf-change']?.(leaf);
@@ -122,32 +130,597 @@ test('active Watch automatically loads at saved progress with native queue-style
   assert.equal(f.calls.filter((c) => c[0] === 'player').length, 1);
   assert.ok(f.document.querySelector('.view-actions [aria-label="Done"]'));
   assert.ok(f.document.querySelector('.view-actions [aria-label="Open Markdown"]'));
-  assert.doesNotMatch(f.contentEl.textContent, /Back to Watch list/u);
+  assert.ok(f.document.querySelector('.view-actions [aria-label="Open in YouTube"]'));
+  assert.doesNotMatch(
+    f.contentEl.textContent,
+    /Back to Watch list|Load video|Hide player|Follow:|Inspecting|Saved playback/u,
+  );
+  assert.equal(f.contentEl.querySelector('.arbor-watch-controls'), null);
+  assert.equal(f.contentEl.querySelector('.arbor-watch-inspection'), null);
+  assert.equal(f.contentEl.querySelector('.arbor-watch-seek'), null);
+  assert.equal(f.contentEl.querySelector('.arbor-watch-transcript button'), null);
+  assert.equal(f.contentEl.querySelector('.arbor-watch-player').hidden, false);
+  assert.equal(f.document.querySelector('.view-actions [aria-label="Keep clipping"]').hidden, true);
+  assert.equal(
+    f.document.querySelector('.view-actions [aria-label="Continue from here"]').hidden,
+    true,
+  );
   await tick();
   assert.equal(f.calls.find((c) => c[0] === 'load')[1], 12);
+  await f.view.onClose();
+});
+test('video stays outside the independent flex transcript scroller', async () => {
+  const f = setup({ active: true });
+  const style = f.document.createElement('style');
+  style.textContent = css;
+  f.document.head.append(style);
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  const player = f.contentEl.querySelector('.arbor-watch-player');
+  const transcript = f.contentEl.querySelector('.arbor-watch-transcript');
+  const computed = (el) => f.document.defaultView.getComputedStyle(el);
+  assert.equal(player.parentElement, f.contentEl);
+  assert.equal(transcript.parentElement, f.contentEl);
+  assert.equal(transcript.contains(player), false);
+  assert.equal(computed(f.contentEl).display, 'flex');
+  assert.equal(computed(f.contentEl).flexDirection, 'column');
+  assert.equal(computed(f.contentEl).overflow, 'hidden');
+  assert.equal(computed(transcript).minHeight, '0px');
+  assert.equal(computed(transcript).overflow, 'auto');
+  assert.equal(computed(player).maxHeight, '45%');
+  assert.equal(computed(player).aspectRatio, '16 / 9');
+  await f.view.onClose();
+});
+
+test('transcript prose is the accessible seek target for pointer clicks and Enter', async () => {
+  const f = setup();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  const passage = f.contentEl.querySelector('.arbor-watch-paragraph');
   assert.equal(
-    [...f.contentEl.querySelectorAll('button')].some((b) => b.textContent === 'Hide player'),
-    true,
+    passage.getAttribute('role'),
+    null,
+    'paragraph semantics do not nest links around native clipped links',
+  );
+  assert.equal(passage.tabIndex, 0);
+  assert.equal(
+    passage.getAttribute('aria-label'),
+    null,
+    'visible prose supplies the accessible name',
+  );
+  assert.equal(passage.querySelector('.arbor-watch-text').childNodes.length, 1);
+  passage.click();
+  assert.deepEqual(f.calls.filter((call) => call[0] === 'seek').at(-1), ['seek', 4]);
+  f.document.querySelector('.view-actions [aria-label="Return to saved position"]').click();
+  passage.dispatchEvent(
+    new f.document.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+  );
+  assert.deepEqual(f.calls.filter((call) => call[0] === 'seek').at(-1), ['seek', 4]);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'save'),
+    false,
   );
   await f.view.onClose();
 });
+
+test('selection dragging never seeks, suspends follow, and clearing the quote resumes follow automatically', async () => {
+  const f = setup();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  const passage = f.contentEl.querySelector('.arbor-watch-paragraph');
+  f.transcript.getBoundingClientRect = () => ({ top: 0, bottom: 100 });
+  passage.getBoundingClientRect = () => ({ top: 100, bottom: 120 });
+  const pointer = (type, x = 0) =>
+    new f.document.defaultView.MouseEvent(type, { button: 0, clientX: x, bubbles: true });
+  passage.dispatchEvent(pointer('pointerdown'));
+  f.callbacks.time(5);
+  assert.equal(f.transcript.scrollTop, 0, 'even a collapsed range is protected during a drag');
+  const node = passage.querySelector('.arbor-watch-text').firstChild;
+  const range = f.document.createRange();
+  range.setStart(node, 2);
+  range.setEnd(node, 10);
+  f.document.getSelection().addRange(range);
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  f.document.dispatchEvent(pointer('pointermove', 30));
+  f.document.dispatchEvent(pointer('pointerup', 30));
+  const clip = f.document.querySelector('.view-actions [aria-label="Keep clipping"]');
+  assert.equal(clip.hidden, false);
+  assert.equal(clip.disabled, false);
+  passage.click();
+  passage.dispatchEvent(
+    new f.document.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+  );
+  f.callbacks.time(6);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek'),
+    false,
+  );
+  assert.equal(f.transcript.scrollTop, 0);
+  f.document.getSelection().removeAllRanges();
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  assert.equal(clip.hidden, true);
+  assert.equal(clip.disabled, true);
+  assert.equal(f.transcript.scrollTop, 20, 'clearing a quote resumes follow without a toggle');
+  passage.click();
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek'),
+    false,
+    'the trailing drag click is still suppressed',
+  );
+  passage.dispatchEvent(
+    new f.document.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+  );
+  assert.deepEqual(f.calls.filter((call) => call[0] === 'seek').at(-1), ['seek', 4]);
+  await f.view.onClose();
+});
+
+for (const action of ['clear', 'change']) {
+  test(`Keep clipping rereads DOM selection on invocation after an undelivered ${action} event`, async () => {
+    const f = setup();
+    await f.view.onOpen();
+    await f.view.setState({ file: 'Video.md' }, {});
+    const node = f.contentEl.querySelector('.arbor-watch-text').firstChild;
+    const range = f.document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, 5);
+    const selection = f.document.getSelection();
+    selection.addRange(range);
+    f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+    const clip = f.document.querySelector('.view-actions [aria-label="Keep clipping"]');
+    assert.equal(clip.hidden, false);
+    selection.removeAllRanges();
+    if (action === 'change') {
+      const changed = f.document.createRange();
+      changed.setStart(node, 11);
+      changed.setEnd(node, 16);
+      selection.addRange(changed);
+    }
+    // Deliberately do not dispatch selectionchange before invoking the header action.
+    clip.click();
+    await tick();
+    const captures = f.calls.filter((call) => call[0] === 'clip');
+    if (action === 'clear') {
+      assert.equal(captures.length, 0);
+      assert.equal(clip.hidden, true);
+    } else {
+      assert.deepEqual(
+        captures.map((call) => call[3]),
+        [[{ index: 0, from: 11, to: 16 }]],
+      );
+    }
+    await f.view.onClose();
+  });
+}
+
+test('unsupported source gaps never enable clipping or poison later valid clipping and progress', async () => {
+  const f = setup();
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    segments: [
+      { text: 'First passage.', seconds: 4, sourceIndex: 3, lineStart: 1, lineEnd: 1 },
+      { text: 'Second passage.', seconds: 8, sourceIndex: 5, lineStart: 5, lineEnd: 5 },
+    ],
+  });
+  f.services.canClip = (_snapshot, parts) => parts.length === 1;
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  const spans = f.transcript.querySelectorAll('.arbor-watch-text');
+  const range = f.document.createRange();
+  range.setStart(spans[0].firstChild, 0);
+  range.setEnd(spans[1].firstChild, 6);
+  const selection = f.document.getSelection();
+  selection.addRange(range);
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  const clip = f.document.querySelector('.view-actions [aria-label="Keep clipping"]');
+  assert.equal(clip.hidden, true);
+  assert.equal(clip.disabled, true);
+  Notice.messages.length = 0;
+  f.view.keepClipping();
+  await tick();
+  assert.equal(
+    f.calls.some((call) => call[0] === 'clip'),
+    false,
+  );
+  assert.match(Notice.messages.at(-1), /select.*prose|select.*passage/iu);
+  assert.equal(f.contentEl.querySelector('[role="alert"]'), null);
+  selection.removeAllRanges();
+  range.setEnd(spans[0].firstChild, 5);
+  selection.addRange(range);
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  assert.equal(clip.hidden, false);
+  assert.equal(clip.disabled, false);
+  f.view.keepClipping();
+  await tick();
+  await tick();
+  assert.deepEqual(f.calls.find((call) => call[0] === 'clip')[3], [{ index: 3, from: 0, to: 5 }]);
+  f.callbacks.time(18);
+  f.callbacks.state('paused');
+  await tick();
+  assert.equal(f.calls.filter((call) => call[0] === 'save').length, 1);
+  await f.view.onClose();
+});
+
+test('shared clipping decorations retain UTF-16 source offsets across split prose and inline note pills', async () => {
+  const f = setup();
+  const text = 'A 😀 bold words end.';
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    segments: [{ text, seconds: 4, sourceIndex: 7, lineStart: 12, lineEnd: 14 }],
+  });
+  let mounted;
+  f.services.decorateClippings = (file, snapshot, paragraphs) => {
+    mounted = { file, snapshot, paragraphs };
+    return decorateClippingParagraph(
+      paragraphs[0].element,
+      [
+        {
+          paragraphText: text,
+          textFrom: 2,
+          textTo: 9,
+          paths: ['Clippings/One.md'],
+          pillPaths: ['Clippings/One.md'],
+        },
+      ],
+      () => {},
+      {
+        note: () => ({
+          path: 'Clippings/One.md',
+          name: 'One',
+          type: 'clipping',
+          relationships: [],
+        }),
+        open() {},
+        edit() {},
+      },
+    );
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  assert.equal(mounted.file, f.file);
+  assert.equal(mounted.snapshot, 'source-Video.md');
+  assert.deepEqual(
+    mounted.paragraphs.map(({ lineStart, lineEnd }) => ({ lineStart, lineEnd })),
+    [{ lineStart: 12, lineEnd: 14 }],
+  );
+  const span = f.transcript.querySelector('.arbor-watch-text');
+  assert.ok(span.querySelector('.arbor-clipped'));
+  assert.ok(span.querySelector('.arbor-note-pills button'));
+  const mark = span.querySelector('.arbor-clipped');
+  const after = span.lastChild;
+  const range = f.document.createRange();
+  range.setStart(mark.firstChild, 0);
+  range.setEnd(after, 6);
+  f.document.getSelection().addRange(range);
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  assert.equal(
+    f.document.querySelector('.view-actions [aria-label="Keep clipping"]').hidden,
+    false,
+  );
+  f.view.keepClipping();
+  await tick();
+  await tick();
+  assert.deepEqual(f.calls.find((call) => call[0] === 'clip')[3], [{ index: 7, from: 2, to: 15 }]);
+  await f.view.onClose();
+});
+
+test('shared clipping marks and note-pill actions open native controls without also seeking or inflating pills', async () => {
+  const f = setup();
+  const opened = [],
+    edited = [];
+  const style = f.document.createElement('style');
+  style.textContent = css;
+  f.document.head.append(style);
+  f.services.decorateClippings = (_file, _snapshot, paragraphs) =>
+    decorateClippingParagraph(
+      paragraphs[0].element,
+      [
+        {
+          paragraphText: 'Transcript words here.',
+          textFrom: 0,
+          textTo: 10,
+          paths: ['Clip.md'],
+          pillPaths: ['Clip.md'],
+        },
+      ],
+      (paths) => opened.push(paths),
+      {
+        note: () => ({ path: 'Clip.md', name: 'Clip', type: 'clipping', relationships: [] }),
+        open() {},
+        edit: (path) => edited.push(path),
+      },
+    );
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  const mark = f.transcript.querySelector('.arbor-clipped');
+  const pill = f.transcript.querySelector('.arbor-note-pills button');
+  mark.click();
+  mark.dispatchEvent(
+    new f.document.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+  );
+  pill.click();
+  assert.deepEqual(opened, [['Clip.md'], ['Clip.md']]);
+  assert.deepEqual(edited, ['Clip.md']);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek'),
+    false,
+  );
+  assert.notEqual(f.document.defaultView.getComputedStyle(pill).minHeight, '44px');
+  const text = f.transcript.querySelector('.arbor-watch-text');
+  for (const tag of ['a', 'button', 'input']) {
+    const control = f.document.createElement(tag);
+    control.textContent = 'Generated control';
+    text.append(control);
+    control.click();
+    control.dispatchEvent(
+      new f.document.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+  }
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek'),
+    false,
+  );
+  await f.view.onClose();
+});
+
+test('decoration disposal precedes rebuild/close while metadata-only progress preserves the decorated DOM and selection', async () => {
+  const f = setup();
+  const mounts = [],
+    disposed = [];
+  f.services.decorateClippings = (file, snapshot, paragraphs) => {
+    mounts.push({ file, snapshot, paragraphs });
+    return () => disposed.push(paragraphs.every(({ element }) => element.isConnected));
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  const original = f.transcript.querySelector('.arbor-watch-text');
+  const range = f.document.createRange();
+  range.setStart(original.firstChild, 2);
+  range.setEnd(original.firstChild, 8);
+  f.document.getSelection().addRange(range);
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  f.callbacks.time(18);
+  f.callbacks.state('paused');
+  await tick();
+  assert.equal(mounts.length, 1);
+  assert.deepEqual(disposed, []);
+  assert.equal(f.transcript.querySelector('.arbor-watch-text'), original);
+  assert.equal(f.document.getSelection().toString(), 'anscri');
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    snapshot: 'externally changed source',
+  });
+  await f.view.refreshIfChanged();
+  assert.equal(mounts.length, 2);
+  assert.equal(mounts[1].snapshot, 'externally changed source');
+  assert.deepEqual(disposed, [true]);
+  await f.view.onClose();
+  assert.deepEqual(disposed, [true, true]);
+});
+
+for (const endpoint of ['span', 'paragraph', 'paragraph boundary']) {
+  test(`decorated selection supports ${endpoint} element endpoints and excludes generated pill prose`, async () => {
+    const f = setup();
+    f.services.decorateClippings = (_file, _snapshot, paragraphs) => {
+      const span = paragraphs[0].element;
+      const node = span.firstChild;
+      const after = node.splitText(11);
+      const mark = f.document.createElement('span');
+      mark.className = 'arbor-clipped';
+      node.replaceWith(mark);
+      mark.append(node);
+      const pills = f.document.createElement('span');
+      pills.className = 'arbor-note-pills';
+      pills.textContent = 'Generated pill words';
+      after.before(pills);
+      return () => {};
+    };
+    await f.view.onOpen();
+    await f.view.setState({ file: 'Video.md' }, {});
+    const span = f.transcript.querySelector('.arbor-watch-text');
+    const paragraph = span.parentElement;
+    const range = f.document.createRange();
+    if (endpoint === 'span') range.selectNodeContents(span);
+    else if (endpoint === 'paragraph') range.selectNodeContents(paragraph);
+    else {
+      range.setStart(f.transcript, 0);
+      range.setEnd(f.transcript, 1);
+    }
+    f.document.getSelection().addRange(range);
+    f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+    f.view.keepClipping();
+    await tick();
+    await tick();
+    assert.deepEqual(f.calls.find((call) => call[0] === 'clip')[3], [
+      { index: 0, from: 0, to: 22 },
+    ]);
+    await f.view.onClose();
+  });
+}
+
+for (const invalid of ['pill endpoint', 'control endpoint', 'altered prose']) {
+  test(`invalid decorated ${invalid} is rejected before native source validation or writes`, async () => {
+    const f = setup();
+    await f.view.onOpen();
+    await f.view.setState({ file: 'Video.md' }, {});
+    const span = f.transcript.querySelector('.arbor-watch-text');
+    let start = span.firstChild;
+    if (invalid === 'altered prose') start.data = 'Altered unsaved prose';
+    else {
+      const control = f.document.createElement(invalid === 'pill endpoint' ? 'span' : 'button');
+      if (invalid === 'pill endpoint') control.className = 'arbor-note-pills';
+      control.textContent = 'Generated control';
+      span.append(control);
+      start = control.firstChild;
+    }
+    let validations = 0;
+    f.services.canClip = () => {
+      validations++;
+      return true;
+    };
+    const range = f.document.createRange();
+    range.setStart(start, 0);
+    range.setEnd(start, 5);
+    f.document.getSelection().addRange(range);
+    f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+    assert.equal(
+      f.document.querySelector('.view-actions [aria-label="Keep clipping"]').hidden,
+      true,
+    );
+    f.view.keepClipping();
+    await tick();
+    assert.equal(validations, 0);
+    assert.equal(
+      f.calls.some((call) => call[0] === 'clip'),
+      false,
+    );
+    assert.equal(f.contentEl.querySelector('[role="alert"]'), null);
+    await f.view.onClose();
+  });
+}
+
+test('native external action opens the safe inspected YouTube URL without a content control', async () => {
+  const f = setup();
+  const opened = [];
+  f.document.defaultView.open = (...args) => opened.push(args);
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  f.contentEl.querySelector('.arbor-watch-paragraph').click();
+  f.document.querySelector('.view-actions [aria-label="Open in YouTube"]').click();
+  assert.deepEqual(opened, [
+    ['https://www.youtube.com/watch?v=abcdefghijk&t=4', '_blank', 'noopener,noreferrer'],
+  ]);
+  assert.equal(f.contentEl.querySelector('a'), null);
+  await f.view.onClose();
+});
+
+for (const [bookmark, expectedScroll] of [
+  ['0:08 · Repeated words.', 120],
+  ['0:08 Repeated words.', 120],
+  ['Repeated words.', 0],
+  ['Unique legacy words.', 220],
+]) {
+  test(`bookmark restore supports old/plain and canonical prefixes without displaying time: ${bookmark}`, async () => {
+    const f = setup({ active: false });
+    const read = f.services.read;
+    f.services.read = async (file) => ({
+      ...(await read(file)),
+      bookmark,
+      segments: [
+        { text: 'Repeated words.', seconds: 4, lineStart: 1, lineEnd: 1 },
+        { text: 'Repeated words.', seconds: 8, lineStart: 2, lineEnd: 2 },
+        { text: 'Unique legacy words.', seconds: 12, lineStart: 3, lineEnd: 3 },
+      ],
+    });
+    f.document.defaultView.HTMLElement.prototype.getBoundingClientRect = function () {
+      const top = this.classList.contains('arbor-watch-paragraph')
+        ? 100 * Number(this.dataset.index) + 100
+        : 0;
+      return { top, bottom: top + (this.classList.contains('arbor-watch-paragraph') ? 20 : 100) };
+    };
+    await f.view.onOpen();
+    await f.view.setState({ file: 'Video.md' }, {});
+    assert.equal(f.transcript.scrollTop, expectedScroll);
+    assert.doesNotMatch(f.transcript.textContent, /0:04|0:08|0:12/u);
+    await f.view.onClose();
+  });
+}
+
+for (const bookmark of ['Transcript words here.', '0:04 · Transcript words here.']) {
+  test(`classification and relationship pill changes never alter canonical bookmark prose or restore: ${bookmark}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = setup({ active: false });
+    const read = f.services.read;
+    f.services.read = async (file) => ({
+      ...(await read(file)),
+      bookmark,
+      segments: [
+        { text: 'Transcript words here.', seconds: 4, lineStart: 1, lineEnd: 1 },
+        { text: 'Other source prose.', seconds: 8, lineStart: 2, lineEnd: 2 },
+      ],
+    });
+    f.services.decorateClippings = (_file, _snapshot, paragraphs) => {
+      for (const { element } of paragraphs) {
+        const pills = f.document.createElement('span');
+        pills.className = 'arbor-note-pills';
+        const type = f.document.createElement('button');
+        type.textContent = 'clipping';
+        const relationship = f.document.createElement('a');
+        relationship.textContent = 'topic Transcript words here.';
+        pills.append(type, relationship);
+        element.append(pills);
+      }
+      return () => {};
+    };
+    f.document.defaultView.HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.classList.contains('arbor-watch-paragraph')) {
+        const top = Number(this.dataset.index) * 200 + 100;
+        return { top, bottom: top + 20 };
+      }
+      if (this.classList.contains('arbor-watch-text')) return { top: 10, bottom: 20 };
+      return { top: 0, bottom: 100 };
+    };
+    await f.view.onOpen();
+    await f.view.setState({ file: 'Video.md' }, {});
+    assert.equal(
+      f.transcript.scrollTop,
+      20,
+      'source prose matches uniquely despite another paragraph’s matching pill label',
+    );
+    const captureBookmark = async () => {
+      f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+      f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+      t.mock.timers.tick(401);
+      await tick();
+    };
+    await captureBookmark();
+    for (const pill of f.transcript.querySelectorAll('.arbor-note-pills button'))
+      pill.textContent = 'person';
+    for (const relation of f.transcript.querySelectorAll('.arbor-note-pills a'))
+      relation.textContent = 'project Changed relationship';
+    await captureBookmark();
+    assert.deepEqual(
+      f.calls.filter((call) => call[0] === 'save').map((call) => call[3]),
+      [
+        { bookmark: '0:04 · Transcript words here.' },
+        { bookmark: '0:04 · Transcript words here.' },
+      ],
+    );
+    await f.view.onClose();
+  });
+}
+
+test('routine playback writes remain silent and cannot replace a player error', async () => {
+  const f = setup();
+  await f.view.onOpen();
+  await f.view.setState({ file: 'Video.md' }, {});
+  f.callbacks.error('Embedding unavailable.');
+  f.callbacks.time(18);
+  f.callbacks.state('paused');
+  await tick();
+  assert.match(f.contentEl.querySelector('[role="alert"]').textContent, /Embedding unavailable/u);
+  assert.doesNotMatch(f.contentEl.textContent, /Saved playback|Inspecting|Follow:/u);
+  await f.view.onClose();
+});
+
 test('inspection does not persist and Return restores the last saved position', async () => {
   const f = setup();
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Load video').click();
   await tick();
-  f.contentEl.querySelector('.arbor-watch-seek').click();
+  f.contentEl.querySelector('.arbor-watch-paragraph').click();
   assert.equal(
     f.calls.some((c) => c[0] === 'save'),
     false,
   );
-  [...f.contentEl.querySelectorAll('button')]
+  [...f.document.querySelectorAll('button')]
     .find((b) => b.textContent === 'Return to saved position')
     .click();
   assert.equal(f.calls.filter((c) => c[0] === 'seek').at(-1)[1], 12);
-  f.contentEl.querySelector('.arbor-watch-seek').click();
-  [...f.contentEl.querySelectorAll('button')]
+  f.contentEl.querySelector('.arbor-watch-paragraph').click();
+  [...f.document.querySelectorAll('button')]
     .find((b) => b.textContent === 'Continue from here')
     .click();
   await tick();
@@ -158,10 +731,10 @@ test('progress uses a throttle and stale callbacks cannot mutate after a file sw
   const f = setup();
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Load video').click();
   await tick();
   f.callbacks.time(15);
   f.callbacks.time(18);
+  const oldCallbacks = f.callbacks;
   assert.equal(f.calls.filter((c) => c[0] === 'save').length, 0);
   const second = new TFile('Other.md');
   f.files.set(second.path, second);
@@ -169,7 +742,7 @@ test('progress uses a throttle and stale callbacks cannot mutate after a file sw
   const saves = f.calls.filter((c) => c[0] === 'save');
   assert.equal(saves.length, 1);
   assert.equal(saves[0][1], 'Video.md');
-  f.callbacks.time(40);
+  oldCallbacks.time(40);
   await tick();
   assert.equal(f.calls.filter((c) => c[0] === 'save').length, 1);
   await f.view.onClose();
@@ -186,7 +759,7 @@ test('unsupported playlists remain explained and unavailable states retain navig
   await f.view.setState({ file: 'Video.md' }, {});
   assert.match(f.contentEl.textContent, /not a single seekable video/u);
   assert.equal(
-    [...f.contentEl.querySelectorAll('button')].some((b) => b.textContent === 'Load video'),
+    [...f.document.querySelectorAll('button')].some((b) => b.textContent === 'Load video'),
     false,
   );
   await f.view.setState({ file: 'gone.md' }, {});
@@ -195,12 +768,14 @@ test('unsupported playlists remain explained and unavailable states retain navig
   assert.ok(f.document.querySelector('.view-actions [aria-label="Open Markdown"]'));
   await f.view.onClose();
 });
-test('offline Load does not create a player and preserves transcript text', async () => {
+test('offline playback preserves prose and retries once when an online event restores connectivity', async () => {
   const f = setup();
-  Object.defineProperty(f.document.defaultView.navigator, 'onLine', { value: false });
+  Object.defineProperty(f.document.defaultView.navigator, 'onLine', {
+    value: false,
+    configurable: true,
+  });
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Load video').click();
   assert.equal(
     f.calls.some((c) => c[0] === 'player'),
     false,
@@ -210,13 +785,23 @@ test('offline Load does not create a player and preserves transcript text', asyn
     f.contentEl.querySelector('.arbor-watch-text').textContent,
     'Transcript words here.',
   );
+  Object.defineProperty(f.document.defaultView.navigator, 'onLine', {
+    value: true,
+    configurable: true,
+  });
+  f.document.defaultView.dispatchEvent(new f.document.defaultView.Event('online'));
+  await tick();
+  f.document.defaultView.dispatchEvent(new f.document.defaultView.Event('online'));
+  assert.equal(f.calls.filter((call) => call[0] === 'player').length, 1);
+  assert.equal(f.calls.find((call) => call[0] === 'load')[1], 12);
+  assert.doesNotMatch(f.contentEl.textContent, /offline/u);
   await f.view.onClose();
 });
-test('Keep clipping sends exact DOM range, preserves player across refresh, and leaves failed selection usable', async () => {
+test('Keep clipping sends exact DOM range, preserves player across refresh, and blocks unsafe failure retries', async () => {
+  Notice.messages.length = 0;
   const f = setup();
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Load video').click();
   await tick();
   const playerBox = f.contentEl.querySelector('.arbor-watch-player');
   const text = f.contentEl.querySelector('.arbor-watch-text').firstChild;
@@ -227,7 +812,7 @@ test('Keep clipping sends exact DOM range, preserves player across refresh, and 
   selection.removeAllRanges();
   selection.addRange(range);
   f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
-  const clip = [...f.contentEl.querySelectorAll('button')].find(
+  const clip = [...f.document.querySelectorAll('button')].find(
     (b) => b.textContent === 'Keep clipping',
   );
   assert.equal(clip.disabled, false);
@@ -241,13 +826,15 @@ test('Keep clipping sends exact DOM range, preserves player across refresh, and 
   await tick();
   await tick();
   assert.deepEqual(f.calls.find((c) => c[0] === 'clip')[3], [{ index: 0, from: 11, to: 16 }]);
+  assert.deepEqual(Notice.messages, ['Clipped.']);
+  assert.doesNotMatch(f.contentEl.textContent, /Clipped\./u);
   assert.equal(f.contentEl.querySelector('.arbor-watch-player'), playerBox);
   assert.equal(
     f.calls.some((c) => c[0] === 'destroy'),
     false,
   );
   assert.equal(
-    [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Keep clipping')
+    [...f.document.querySelectorAll('button')].find((b) => b.textContent === 'Keep clipping')
       .disabled,
     true,
   );
@@ -265,49 +852,76 @@ test('Keep clipping sends exact DOM range, preserves player across refresh, and 
   failedRange.setEnd(failedText, 5);
   failed.document.defaultView.getSelection().addRange(failedRange);
   failed.document.dispatchEvent(new failed.document.defaultView.Event('selectionchange'));
-  [...failed.contentEl.querySelectorAll('button')]
+  [...failed.document.querySelectorAll('button')]
     .find((b) => b.textContent === 'Keep clipping')
     .click();
   await tick();
   await tick();
   assert.match(failed.contentEl.querySelector('[role="alert"]').textContent, /clip rejected/u);
   assert.equal(
-    [...failed.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Keep clipping')
+    [...failed.document.querySelectorAll('button')].find((b) => b.textContent === 'Keep clipping')
       .disabled,
-    false,
+    true,
   );
   await failed.view.onClose();
 });
-test('follow tracks playback ticks, manual scroll disables follow, and bookmark is a separate write', async () => {
+for (const [name, paragraphTop, initialScroll, expectedScroll] of [
+  ['already spanning the viewport', 0, 0, 0],
+  ['spanning both viewport edges', 150, 200, 200],
+  ['partly below the viewport', 80, 0, 80],
+  ['partly above the viewport', 120, 400, 320],
+  ['entirely below the viewport', 250, 0, 250],
+  ['entirely above the viewport', 0, 500, 200],
+]) {
+  test(`follow remains stable on repeated ticks for an oversized paragraph ${name}`, async () => {
+    const f = setup();
+    await f.view.onOpen();
+    await f.view.setState({ file: 'Video.md' }, {});
+    f.transcript.getBoundingClientRect = () => ({ top: 0, bottom: 100 });
+    f.transcript.scrollTop = initialScroll;
+    f.contentEl.querySelector('.arbor-watch-paragraph').getBoundingClientRect = () => {
+      const top = paragraphTop - f.transcript.scrollTop;
+      return { top, bottom: top + 300 };
+    };
+    const positions = [];
+    for (let tick = 0; tick < 5; tick++) {
+      f.callbacks.state('playing');
+      positions.push(f.transcript.scrollTop);
+    }
+    assert.deepEqual(positions, Array(5).fill(expectedScroll));
+    assert.equal(f.contentEl.scrollTop, 0, 'the video container never scrolls');
+    await f.view.onClose();
+  });
+}
+
+test('follow stays on after wheel scrolling and transcript bookmarks remain a separate write', async () => {
   const f = setup();
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
-  let scrolls = 0;
-  f.contentEl.querySelector('.arbor-watch-paragraph').scrollIntoView = () => scrolls++;
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Follow: off').click();
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Load video').click();
   await tick();
+  f.transcript.getBoundingClientRect = () => ({ top: 0, bottom: 100 });
+  f.contentEl.querySelector('.arbor-watch-paragraph').getBoundingClientRect = () => ({
+    top: 100,
+    bottom: 120,
+  });
   f.callbacks.state('playing');
-  assert.equal(scrolls, 1);
+  assert.equal(f.transcript.scrollTop, 20);
+  f.transcript.scrollTop = 0;
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
   f.callbacks.time(5);
-  assert.equal(scrolls, 2);
-  const transcript = f.contentEl.querySelector('.arbor-watch-transcript');
-  f.contentEl.dispatchEvent(new f.document.defaultView.Event('wheel'));
-  assert.equal(
-    [...f.contentEl.querySelectorAll('button')]
-      .find((b) => b.textContent.startsWith('Follow:'))
-      .getAttribute('aria-pressed'),
-    'false',
-  );
-  f.callbacks.state('playing');
-  assert.equal(scrolls, 2);
-  const text = f.contentEl.querySelector('.arbor-watch-text');
-  text.getBoundingClientRect = () => ({ top: 10, bottom: 20 });
-  f.contentEl.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
-  f.contentEl.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  assert.equal(f.transcript.scrollTop, 20, 'wheel does not permanently disengage follow');
+  assert.equal(f.contentEl.scrollTop, 0, 'follow only scrolls the transcript');
+  f.contentEl.querySelector('.arbor-watch-text').getBoundingClientRect = () => ({
+    top: 10,
+    bottom: 20,
+  });
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
   await new Promise((resolve) => setTimeout(resolve, 430));
   await tick();
-  assert.deepEqual(f.calls.find((c) => c[0] === 'save')[3], { bookmark: 'Transcript words here.' });
+  assert.deepEqual(f.calls.find((c) => c[0] === 'save')[3], {
+    bookmark: '0:04 · Transcript words here.',
+  });
   assert.equal(
     f.calls.some((c) => c[0] === 'save' && 'playback_seconds' in c[3]),
     false,
@@ -315,7 +929,7 @@ test('follow tracks playback ticks, manual scroll disables follow, and bookmark 
   await f.view.onClose();
 });
 test('older asynchronous source read cannot replace the newest file; closing during load ignores callbacks', async () => {
-  const f = setup();
+  const f = setup({ active: false });
   const older = new TFile('Older.md'),
     newer = new TFile('Newer.md');
   f.files.set(older.path, older);
@@ -346,7 +960,7 @@ test('older asynchronous source read cannot replace the newest file; closing dur
   await f.view.setState({ file: newer.path }, {});
   release();
   await oldRead;
-  assert.equal(f.contentEl.querySelector('h1').textContent, 'Newer');
+  assert.equal(f.view.getDisplayText(), 'Newer');
 
   let finishLoad;
   f.services.player = () => ({
@@ -363,7 +977,7 @@ test('older asynchronous source read cannot replace the newest file; closing dur
       f.calls.push(['destroy']);
     },
   });
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Load video').click();
+  f.activate();
   await tick();
   const closing = f.view.onClose();
   finishLoad();
@@ -380,17 +994,15 @@ test('save conflict exposes Reload source and successful reload clears it', asyn
   };
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
-  f.contentEl.querySelector('.arbor-watch-seek').click();
-  [...f.contentEl.querySelectorAll('button')]
+  f.contentEl.querySelector('.arbor-watch-paragraph').click();
+  [...f.document.querySelectorAll('button')]
     .find((b) => b.textContent === 'Continue from here')
     .click();
   await tick();
   await tick();
   assert.match(f.contentEl.querySelector('[role="alert"]').textContent, /stale snapshot/u);
   fail = false;
-  [...f.contentEl.querySelectorAll('button')]
-    .find((b) => b.textContent === 'Reload source')
-    .click();
+  [...f.document.querySelectorAll('button')].find((b) => b.textContent === 'Reload source').click();
   await tick();
   assert.equal(f.contentEl.querySelector('[role="alert"]'), null);
   assert.equal(f.calls.filter((c) => c[0] === 'read').length, 2);
@@ -400,13 +1012,12 @@ test('pending and in-flight autosaves cannot end timestamp inspection', async (t
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const f = setup();
   const button = (label) =>
-    [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === label);
+    [...f.document.querySelectorAll('button')].find((b) => b.textContent === label);
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
-  button('Load video').click();
   await tick();
   f.callbacks.time(120);
-  f.contentEl.querySelector('.arbor-watch-seek').click();
+  f.contentEl.querySelector('.arbor-watch-paragraph').click();
   t.mock.timers.tick(5001);
   await tick();
   assert.equal(
@@ -423,7 +1034,7 @@ test('pending and in-flight autosaves cannot end timestamp inspection', async (t
   f.callbacks.time(125);
   t.mock.timers.tick(5001);
   await tick();
-  f.contentEl.querySelector('.arbor-watch-seek').click();
+  f.contentEl.querySelector('.arbor-watch-paragraph').click();
   release();
   await tick();
   await tick();
@@ -441,16 +1052,15 @@ test('pending and in-flight autosaves cannot end timestamp inspection', async (t
 test('Reload source destroys the previous video and ignores its late callbacks', async () => {
   const f = setup();
   const button = (label) =>
-    [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === label);
+    [...f.document.querySelectorAll('button')].find((b) => b.textContent === label);
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
-  button('Load video').click();
   await tick();
   const old = f.callbacks;
   f.services.save = async () => {
     throw new Error('Source changed');
   };
-  f.contentEl.querySelector('.arbor-watch-seek').click();
+  f.contentEl.querySelector('.arbor-watch-paragraph').click();
   button('Continue from here').click();
   await tick();
   await tick();
@@ -469,7 +1079,7 @@ test('Reload source destroys the previous video and ignores its late callbacks',
   await tick();
   await tick();
   assert.ok(f.calls.some((c) => c[0] === 'destroy'));
-  assert.ok(button('Load video'));
+  assert.ok(f.contentEl.querySelector('.arbor-watch-player'));
   let writes = 0;
   f.services.save = async () => {
     writes++;
@@ -479,7 +1089,6 @@ test('Reload source destroys the previous video and ignores its late callbacks',
   old.state('paused');
   await tick();
   assert.equal(writes, 0);
-  button('Load video').click();
   await tick();
   assert.equal(f.calls.filter((c) => c[0] === 'player').at(-1)[1], 'M7lc1UVf-VE');
   await f.view.onClose();
@@ -507,11 +1116,11 @@ test('navigation flushes a bookmark against an in-flight progress write confirme
     top: 10,
     bottom: 20,
   });
-  f.contentEl.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
-  f.contentEl.dispatchEvent(
+  f.transcript.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
+  f.transcript.dispatchEvent(
     new f.document.defaultView.KeyboardEvent('keydown', { key: 'PageDown' }),
   );
-  f.contentEl.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
   const next = new TFile('Other.md');
   f.files.set(next.path, next);
   const navigation = f.view.setState({ file: next.path }, {});
@@ -520,7 +1129,7 @@ test('navigation flushes a bookmark against an in-flight progress write confirme
   const saves = f.calls.filter((call) => call[0] === 'save');
   assert.equal(saves[1][1], 'Video.md');
   assert.equal(saves[1][2], 'saved');
-  assert.equal(saves[1][3].bookmark, 'Transcript words here.');
+  assert.equal(saves[1][3].bookmark, '0:04 · Transcript words here.');
   await f.view.onClose();
 });
 
@@ -542,17 +1151,15 @@ test('queued bookmark writes use the confirmed clipping snapshot', async () => {
     await new Promise((resolve) => (release = resolve));
     return clip(...args);
   };
-  [...f.contentEl.querySelectorAll('button')]
-    .find((b) => b.textContent === 'Keep clipping')
-    .click();
+  [...f.document.querySelectorAll('button')].find((b) => b.textContent === 'Keep clipping').click();
   await tick();
   f.contentEl.querySelector('.arbor-watch-text').getBoundingClientRect = () => ({
     top: 10,
     bottom: 20,
   });
-  f.contentEl.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
-  f.contentEl.dispatchEvent(new f.document.defaultView.Event('wheel'));
-  f.contentEl.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  f.transcript.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('wheel'));
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
   const closing = f.view.onClose();
   release();
   await closing;
@@ -566,42 +1173,53 @@ test('closing immediately after a keyboard scroll flushes the pending transcript
     top: 10,
     bottom: 20,
   });
-  f.contentEl.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
-  f.contentEl.dispatchEvent(
+  f.transcript.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
+  f.transcript.dispatchEvent(
     new f.document.defaultView.KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }),
   );
-  f.contentEl.dispatchEvent(new f.document.defaultView.Event('scroll'));
+  f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
   await f.view.onClose();
   assert.deepEqual(
     f.calls.filter((c) => c[0] === 'save').map((c) => c[3]),
-    [{ bookmark: 'Transcript words here.' }],
+    [{ bookmark: '0:04 · Transcript words here.' }],
   );
 });
 test('following playback never captures a transcript bookmark after earlier pointer interaction', async () => {
   const f = setup();
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
+  f.transcript.getBoundingClientRect = () => ({ top: 0, bottom: 100 });
+  f.contentEl.querySelector('.arbor-watch-paragraph').getBoundingClientRect = () => ({
+    top: 100,
+    bottom: 120,
+  });
   f.contentEl.querySelector('.arbor-watch-text').getBoundingClientRect = () => ({
     top: 10,
     bottom: 20,
   });
-  f.contentEl.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
-  f.contentEl.dispatchEvent(new f.document.defaultView.Event('pointerdown'));
-  f.contentEl.querySelector('.arbor-watch-paragraph').scrollIntoView = () =>
-    f.contentEl.dispatchEvent(new f.document.defaultView.Event('scroll'));
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Follow: off').click();
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Load video').click();
-  await tick();
+  f.transcript.dispatchEvent(
+    new f.document.defaultView.MouseEvent('pointerdown', { button: 0, bubbles: true }),
+  );
+  f.document.dispatchEvent(new f.document.defaultView.MouseEvent('pointerup', { button: 0 }));
+  let scroll = 0;
+  Object.defineProperty(f.transcript, 'scrollTop', {
+    get: () => scroll,
+    set(value) {
+      scroll = value;
+      f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+    },
+  });
   f.callbacks.state('playing');
   await new Promise((resolve) => setTimeout(resolve, 430));
   assert.equal(
     f.calls.some((c) => c[0] === 'save' && 'bookmark' in c[3]),
     false,
   );
+  assert.equal(scroll, 20);
   await f.view.onClose();
 });
 test('background restored videos wait for activation and start only once', async () => {
-  const f = setup();
+  const f = setup({ active: false });
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
   assert.equal(
@@ -712,7 +1330,7 @@ test('blocked captions show a paste fallback and import through guarded saving',
     f.contentEl.querySelector('.arbor-watch-transcript').textContent,
     /Public captions unavailable/u,
   );
-  [...f.contentEl.querySelectorAll('button')]
+  [...f.document.querySelectorAll('button')]
     .find((b) => b.textContent === 'Paste transcript')
     .click();
   await tick();
@@ -745,7 +1363,7 @@ test('malformed paste leaves recovery actions enabled and a corrected paste can 
     return 'pasted';
   };
   const button = (label) =>
-    [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === label);
+    [...f.document.querySelectorAll('button')].find((b) => b.textContent === label);
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
   await tick();
@@ -940,7 +1558,6 @@ test('native Open Markdown flushes before navigation; close destroys player', as
   const f = setup();
   await f.view.onOpen();
   await f.view.setState({ file: 'Video.md' }, {});
-  [...f.contentEl.querySelectorAll('button')].find((b) => b.textContent === 'Load video').click();
   await tick();
   f.callbacks.time(25);
   f.document.querySelector('.view-actions [aria-label="Open Markdown"]').click();

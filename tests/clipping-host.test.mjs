@@ -38,7 +38,7 @@ const settle = async () => {
   for (let i = 0; i < 30; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-function fixture({ mode = 'source', required = false, stream = false } = {}) {
+function fixture({ mode = 'source', required = false, stream = false, captureActive } = {}) {
   Notice.messages = [];
   Setting.rows = [];
   const dom = new JSDOM('<div id="preview"><p>Before <strong>rich words</strong> after.</p></div>');
@@ -170,6 +170,7 @@ function fixture({ mode = 'source', required = false, stream = false } = {}) {
       retained.push(file);
     },
     controller.signal,
+    captureActive,
   );
   const context = {
     sourcePath: source.path,
@@ -208,6 +209,39 @@ function fixture({ mode = 'source', required = false, stream = false } = {}) {
     postprocess: (element, context) => postprocess(element, context),
   };
 }
+
+test('the existing Keep clipping command delegates an active projected source without also capturing Markdown', async () => {
+  let captures = 0;
+  const f = fixture({
+    captureActive: () => {
+      captures++;
+      return true;
+    },
+  });
+  f.commands.find((command) => command.id === 'keep-clipping').callback();
+  await settle();
+  assert.equal(captures, 1);
+  assert.equal(f.files.size, 1);
+  assert.deepEqual(Notice.messages, []);
+});
+
+test('an unhandled projected-source command retains the normal Markdown capture path', async () => {
+  let probes = 0;
+  const f = fixture({
+    captureActive: () => {
+      probes++;
+      return false;
+    },
+  });
+  f.commands.find((command) => command.id === 'keep-clipping').callback();
+  await settle();
+  assert.equal(probes, 1);
+  assert.equal(f.files.size, 2);
+  assert.match(
+    [...f.files.values()].find((file) => file !== f.source).content,
+    /Before \*\*rich words\*\* after\./u,
+  );
+});
 
 test('passage entry points offer only clipping capture, never arbitrary destination attachment', () => {
   for (const mode of ['source', 'preview']) {

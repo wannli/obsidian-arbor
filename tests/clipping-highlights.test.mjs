@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom';
 const {
   clippingHighlights,
   clippingQuotation,
+  clippingSnapshot,
   clippingSegments,
   projectClippingText,
   decorateClippingParagraph,
@@ -148,6 +149,113 @@ test('identical clippings share a target; overlapping quotations retain all elig
       { from: 5, to: 8, paths: ['Two.md'] },
     ],
   );
+});
+
+const videoURL = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+const timedSource = (body, url = videoURL) => `---\nurl: ${url}\n---\n\n${body}`;
+const savedReference = (body) => ({
+  path: 'Clippings/Video.md',
+  blockId: 'arbor-a',
+  ...clippingSnapshot(body),
+});
+
+test('legacy quoted canonical time links are excluded only after the saved source proves video identity', () => {
+  const body = `> A **useful** thought.\n>\n> [0:31](${videoURL}&t=31)\n`;
+  assert.equal(clippingQuotation(body), 'A useful thought.\n\n0:31');
+  const reference = savedReference(body);
+  assert.deepEqual(reference.legacyTimeLink, { videoId: 'dQw4w9WgXcQ', seconds: 31 });
+  const snapshot = timedSource('**0:31** · A **useful** thought. ^arbor-a\n');
+  const ranges = clippingHighlights(snapshot, [reference]);
+  assert.equal(ranges.length, 1);
+  assert.equal(
+    ranges[0].paragraphText.slice(ranges[0].textFrom, ranges[0].textTo),
+    'A useful thought.',
+  );
+  assert.equal(snapshot.slice(ranges[0].from, ranges[0].to), 'A **useful** thought.');
+  for (const source of [
+    snapshot.replace(videoURL, 'https://www.youtube.com/watch?v=M7lc1UVf-VE'),
+    snapshot.replace(videoURL, 'https://example.org/article'),
+    snapshot.replace(
+      `url: ${videoURL}`,
+      `source: ${videoURL}\nurl: https://example.org/authoritative`,
+    ),
+    '**0:31** · A **useful** thought. ^arbor-a\n',
+  ])
+    assert.deepEqual(clippingHighlights(source, [reference]), []);
+});
+
+test('source-bound transcript fallback maps omitted prefixes across paragraphs to full native source ranges', () => {
+  const snapshot = timedSource(
+    '**0&#58;31** &#183; Before **first words**. ^arbor-a\r\n\r\n0:45 — Middle &amp; 👩‍💻 prose. ^middle\r\n\r\n[1:00](https://youtube.com/watch?v=dQw4w9WgXcQ) · Last *words* after.\r\n',
+  );
+  const quote = 'first words.\n\nMiddle & 👩‍💻 prose.\n\nLast words';
+  const ranges = clippingHighlights(snapshot, [reference(quote)]);
+  assert.equal(ranges.length, 3);
+  assert.deepEqual(
+    ranges.map((range) => range.paragraphText.slice(range.textFrom, range.textTo)),
+    ['first words.', 'Middle & 👩‍💻 prose.', 'Last words'],
+  );
+  assert.deepEqual(
+    ranges.map((range) => snapshot.slice(range.from, range.to)),
+    ['first words**.', 'Middle &amp; 👩‍💻 prose.', 'Last *words'],
+  );
+  assert.ok(ranges[0].paragraphText.startsWith('0:31 · Before'));
+  assert.equal(ranges[0].textFrom, '0:31 · Before '.length);
+  assert.deepEqual(
+    ranges.map((range) => range.pillPaths),
+    [[], [], ['Clippings/One.md']],
+  );
+  for (const changed of [
+    snapshot.replace('Middle &amp;', 'Changed &amp;'),
+    snapshot.replace('\r\n\r\n0:45', '\r\n\r\n### Unsupported\r\n\r\n0:45'),
+    snapshot.replace(videoURL, 'https://example.org/article'),
+  ])
+    assert.deepEqual(clippingHighlights(changed, [reference(quote)]), []);
+});
+
+test('noncanonical or authored links retain their original quotation words and normal full matching wins', () => {
+  for (const link of [
+    `[0:31](${videoURL}&t=32)`,
+    `[00:31](${videoURL}&t=31)`,
+    `[0:31](${videoURL}&t=31&v=M7lc1UVf-VE)`,
+    `[0:31](${videoURL}&t=31#fragment)`,
+    `[0:31](${videoURL}&t=31#)`,
+    `[0:31](${videoURL}&t=%33%31)`,
+    `[0:31](${videoURL.replace('v=d', 'v=%64')}&t=31)`,
+    `[0:31](${videoURL}&t=31&)`,
+    `[0:31](${videoURL}&t=31 "Title")`,
+    `See [0:31](${videoURL}&t=31)`,
+    '[source](https://example.org/article)',
+  ]) {
+    const parsed = clippingSnapshot(`> A useful thought.\n>\n> ${link}\n`);
+    assert.equal(parsed.legacyTimeLink, undefined);
+    assert.ok(parsed.quotation.includes('\n\n'));
+  }
+  const authored = `> A useful thought.\n>\n> [0:31](${videoURL}&t=31)\n`;
+  // This is actual source prose, not metadata: preserve both quoted source paragraphs even on video notes.
+  for (const snapshot of [
+    'A useful thought. ^arbor-a\n\n0:31\n',
+    timedSource('A useful thought. ^arbor-a\n\n0:31\n'),
+  ]) {
+    const ranges = clippingHighlights(snapshot, [savedReference(authored)]);
+    assert.equal(ranges.length, 2);
+    assert.equal(ranges[1].paragraphText.slice(ranges[1].textFrom, ranges[1].textTo), '0:31');
+  }
+});
+
+test('source-bound transcript matching retains repeated-prose ambiguity and complete boundary proof', () => {
+  const snapshot = timedSource('0:31 · same same ^arbor-a\n\n0:45 · same same\n');
+  assert.deepEqual(clippingHighlights(snapshot, [reference('same')]), []);
+  const ranges = clippingHighlights(snapshot, [reference('same\n\nsame')]);
+  assert.equal(ranges.length, 2);
+  assert.deepEqual(
+    ranges.map((r) => r.textFrom),
+    [12, 7],
+  );
+  for (const block of ['### Heading', '- List item', '> A quote', '```\ncode\n```', '[[embed]]']) {
+    const changed = snapshot.replace('\n\n0:45', `\n\n${block}\n\n0:45`);
+    assert.deepEqual(clippingHighlights(changed, [reference('same\n\nsame')]), []);
+  }
 });
 
 function preview(html = 'Before <strong>rich words</strong> after.') {

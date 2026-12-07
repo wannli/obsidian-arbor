@@ -37,12 +37,16 @@ export function clippingName(text: string): string {
   });
 }
 
-/** Shared create-only operation. Writes are never rolled back or blindly retried after uncertainty. */
+/**
+ * Shared create-only operation. Writes are never rolled back or blindly retried after uncertainty.
+ * Caller-validated context stays outside the source quotation in the same initial create.
+ */
 export async function keepClipping<F extends ClippingFile>(
   selection: ClippingSelection,
   binding: { property: string; className: string },
   store: ClippingStore<F>,
   newBlockId: () => string,
+  context?: { footer: string },
 ): Promise<ClippingResult<F>> {
   let sourceAnchored = false;
   let file: F | undefined;
@@ -106,7 +110,7 @@ export async function keepClipping<F extends ClippingFile>(
     const initial = `${createFrontmatter({ [binding.property]: binding.className, origin })}\n${selection.markdown
       .split(/\r?\n/u)
       .map((line) => `> ${line}`)
-      .join('\n')}\n`;
+      .join('\n')}\n${context?.footer ? `\n${context.footer.trim()}\n` : ''}`;
     store.check();
     file = await store.create(path, initial);
     store.check();

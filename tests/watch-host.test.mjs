@@ -16,9 +16,9 @@ const {
   watchViewType,
   TFile: HostTFile,
   transcriptParagraphs,
-  transcriptTime,
+  transcriptClipping,
 } = await bundleTest(
-  "export {WatchHost} from './src/watch/host.ts'; export {watchViewType} from './src/watch/view.ts'; export {TFile} from 'obsidian'; export {transcriptParagraphs} from './src/marking/transcript-selection.ts'; export {transcriptTime} from './src/watch/transcript.ts';",
+  "export {WatchHost} from './src/watch/host.ts'; export {watchViewType} from './src/watch/view.ts'; export {TFile} from 'obsidian'; export {transcriptParagraphs,transcriptClipping} from './src/marking/transcript-selection.ts'; ",
   { obsidian: obsidianStub, external: ['file:*'] },
 );
 
@@ -143,10 +143,15 @@ function fixture({
       },
       segments(snapshot) {
         calls.segments++;
-        return transcriptParagraphs(snapshot).map((segment) => ({
-          ...segment,
-          seconds: transcriptTime(segment.text),
-        }));
+        return transcriptParagraphs(snapshot);
+      },
+      canClip(snapshot, parts) {
+        try {
+          transcriptClipping(snapshot, parts);
+          return true;
+        } catch {
+          return false;
+        }
       },
       async clip(_file, _snapshot, parts) {
         calls.clippingParts = parts;
@@ -198,6 +203,11 @@ test('routes YouTube source alias to the registered WatchView; meaningful titles
       this.view = f.factories.get(next.type)(this);
     },
   };
+  f.document.body.append(watchLeaf.contentEl);
+  let openedURL;
+  f.document.defaultView.open = (url) => {
+    openedURL = url;
+  };
   const handled = await f.host.route(watchLeaf, f.file, () => true);
   assert.equal(handled, true);
   assert.equal(state.type, watchViewType);
@@ -205,7 +215,14 @@ test('routes YouTube source alias to the registered WatchView; meaningful titles
   const view = watchLeaf.view;
   await view.onOpen();
   await view.setState(state.state, {});
-  assert.match(watchLeaf.contentEl.textContent, /A meaningful title/u);
+  assert.match(view.getDisplayText(), /A meaningful title/u);
+  const previousActive = f.app.workspace.activeLeaf;
+  f.app.workspace.activeLeaf = watchLeaf;
+  assert.equal(f.host.activeFile(), f.file);
+  assert.equal(f.host.keepClipping(), true);
+  f.app.workspace.activeLeaf = previousActive;
+  assert.equal(f.host.activeFile(), undefined);
+  assert.equal(f.host.keepClipping(), false);
   assert.deepEqual(globalThis.__watchRequests, []);
   f.app.workspace.getMostRecentLeaf = () => watchLeaf;
   await f.host.open(f.file.path);
@@ -224,8 +241,9 @@ test('routes YouTube source alias to the registered WatchView; meaningful titles
   await f.host.open(f.file.path);
   assert.equal(watchLeaf.states.length, 1);
   assert.equal(watchLeaf.view, view);
-  assert.match(watchLeaf.contentEl.querySelector('.arbor-watch-controls a').href, /M7lc1UVf-VE/u);
-  assert.equal(watchLeaf.contentEl.querySelector('h1').textContent, 'A changed human title');
+  f.document.querySelector('.view-actions [aria-label="Open in YouTube"]').click();
+  assert.match(openedURL, /M7lc1UVf-VE/u);
+  assert.equal(view.getDisplayText(), 'A changed human title');
   await view.onClose();
 });
 
@@ -263,10 +281,10 @@ for (const [heading, prefix] of [
       await leaf.view.setState({ file: f.file.path }, {});
       const transcript = leaf.contentEl.querySelector('.arbor-watch-transcript');
       assert.match(transcript.textContent, /Actual caption paragraph/u);
-      assert.equal(
-        (transcript.textContent.match(/0:12/gu) ?? []).length,
-        1,
-        'the timestamp should be displayed only once',
+      assert.doesNotMatch(
+        transcript.textContent,
+        /0:12/u,
+        'timestamps stay in source metadata, not visible transcript prose',
       );
       assert.doesNotMatch(transcript.textContent, /Video body|not transcript content/u);
       const node = transcript.querySelector('.arbor-watch-text').firstChild;
@@ -274,9 +292,7 @@ for (const [heading, prefix] of [
       range.selectNodeContents(node);
       f.document.getSelection().addRange(range);
       transcript.dispatchEvent(new f.document.defaultView.Event('mouseup'));
-      [...leaf.contentEl.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Keep clipping')
-        .click();
+      f.document.querySelector('.view-actions [aria-label="Keep clipping"]').click();
       await new Promise((resolve) => setImmediate(resolve));
       assert.equal(f.calls.clippingParts[0].index, 1);
       await leaf.view.onClose();

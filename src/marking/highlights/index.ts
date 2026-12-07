@@ -5,7 +5,7 @@ import type { FileclassApi } from '../../platform/fileclass.ts';
 import { nativeNoteLink, resolveNoteLink } from '../native-note-links.ts';
 import { relationshipLabel } from '../typed-notes.ts';
 import type { PillNote } from './note-pills.ts';
-import { clippingQuotation } from './derive.ts';
+import { clippingSnapshot } from './derive.ts';
 import type { ClippingReference } from './derive.ts';
 
 /** Parse only native paragraph links. No external URLs, fuzzy origins or name-based recovery. */
@@ -165,10 +165,10 @@ export class ClippingHighlightIndex {
       if (!origin) continue;
       const source = this.app.metadataCache.getFirstLinkpathDest(origin.path, path);
       if (!source || source.extension !== 'md' || source === file) continue;
-      const quotation = clippingQuotation(splitFrontmatter(content).body);
+      const quotation = clippingSnapshot(splitFrontmatter(content).body);
       if (!quotation) continue;
       const list = references.get(source.path) ?? [];
-      list.push({ path, quotation, blockId: origin.blockId });
+      list.push({ path, ...quotation, blockId: origin.blockId });
       references.set(source.path, list);
       sources.set(source.path, source);
       present(file, explanation);
