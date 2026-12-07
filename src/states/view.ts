@@ -239,6 +239,7 @@ export class QueueView extends ItemView {
         this.app.workspace.requestSaveLayout();
       }
       const watching = this.queue === 'watch';
+      this.contentEl.dataset.queue = this.queue;
       const state: ReadingState = watching ? 'inbox' : (this.queue as ReadingState);
       const scrollTop = this.contentEl.scrollTop;
       const anchor = watching ? this.captureWatchAnchor() : undefined;

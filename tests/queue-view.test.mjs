@@ -272,6 +272,32 @@ test('Watch tab renders all saved video destinations, keeps completed rows and d
   await f.view.onClose();
 });
 
+test('Watch suppresses only its selected-row stripe while retaining aria-current and ordinary queue styling', async () => {
+  const f = fixture();
+  f.queues.watchEntries = async () => [
+    { path: 'Video.md', title: 'Video', url: 'https://youtu.be/CUNVluN4aXo' },
+  ];
+  await f.view.onOpen();
+  await settle();
+  assert.equal(f.contentEl.dataset.queue, 'inbox');
+  f.button('Watch').click();
+  await settle();
+  assert.equal(f.contentEl.dataset.queue, 'watch');
+  await f.view.setState({ queue: 'watch', watchPath: 'Video.md' }, {});
+  await settle();
+  assert.equal(f.contentEl.querySelector('[aria-current="true"]').dataset.articlePath, 'Video.md');
+  const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(
+    css,
+    /\.arbor-queue-view:not\(\[data-queue='watch'\]\)\s+\.arbor-queue-row\[aria-current='true'\]/u,
+  );
+  assert.doesNotMatch(css, /^\.arbor-queue-row\[aria-current='true'\]/mu);
+  f.button('Inbox').click();
+  await settle();
+  assert.equal(f.contentEl.dataset.queue, 'inbox');
+  await f.view.onClose();
+});
+
 test('Watch auto-follow, pressed state, keyboard open and browsing cursor are stable across refresh', async () => {
   const opened = [];
   let active = 'video.md';
