@@ -64,7 +64,7 @@ try {
     window.__arborWatchLiveProbe.verifiedSnapshot = saved;
     return { path, videoId: 'oXqDllZfe5g', transcriptParagraphs: root.querySelectorAll('.arbor-watch-paragraph').length,
       clickablePassages: root.querySelectorAll('.arbor-watch-timed').length,
-      videoVisibleAfterTranscriptScroll: true, noManualPlayerOrFollowControls: true, noVisibleTimeButtons: true, sourceBodyPreserved: true,
+      videoVisibleAfterTranscriptScroll: true, noManualPlayerControls: true, noFollowToggleBar: true, noVisibleTimeButtons: true, sourceBodyPreserved: true,
       unknownPropertyPreserved: true, humanTitlePreserved: true, nativeHeaderActions: true, noBackButton: true,
       automaticPlayerLoaded: true, autoplayRequested: true, status: root.querySelector('.arbor-watch-status')?.textContent,
       playbackSecondsAtReadback: props?.playback_seconds };
@@ -81,35 +81,38 @@ try {
   const targets = await host.call('Target.getTargets');
   const frame = targets.targetInfos.find((target) => target.targetId === node.frameId);
   const inspectPlayer = `new Promise(resolve => setTimeout(() => {const v=document.querySelector('video');resolve(v ? {paused:v.paused,currentTime:v.currentTime,readyState:v.readyState,error:v.error?.code} : {videoElement:false});},4000))`;
-  if (frame) {
-    const session = await host.call('Target.attachToTarget', {
-      targetId: frame.targetId,
-      flatten: true,
-    });
-    try {
-      result.player = await host.evaluate(inspectPlayer, session.sessionId);
-    } finally {
-      await host.call('Target.detachFromTarget', { sessionId: session.sessionId });
+  const samplePlayer = async () => {
+    if (frame) {
+      const session = await host.call('Target.attachToTarget', {
+        targetId: frame.targetId,
+        flatten: true,
+      });
+      try {
+        return await host.evaluate(inspectPlayer, session.sessionId);
+      } finally {
+        await host.call('Target.detachFromTarget', { sessionId: session.sessionId });
+      }
     }
-  } else if (node.frameId) {
-    const world = await host.call('Page.createIsolatedWorld', {
-      frameId: node.frameId,
-      worldName: 'arbor-watch-live-probe',
-    });
-    const inspected = await host.call('Runtime.evaluate', {
-      expression: inspectPlayer,
-      contextId: world.executionContextId,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (inspected.exceptionDetails) throw new Error(JSON.stringify(inspected.exceptionDetails));
-    result.player = inspected.result.value;
-  } else {
-    result.player = {
+    if (node.frameId) {
+      const world = await host.call('Page.createIsolatedWorld', {
+        frameId: node.frameId,
+        worldName: 'arbor-watch-live-probe',
+      });
+      const inspected = await host.call('Runtime.evaluate', {
+        expression: inspectPlayer,
+        contextId: world.executionContextId,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (inspected.exceptionDetails) throw new Error(JSON.stringify(inspected.exceptionDetails));
+      return inspected.result.value;
+    }
+    return {
       inspected: false,
       reason: 'No fixture frame ID exposed; autoplay request is not playback proof.',
     };
-  }
+  };
+  result.player = await samplePlayer();
   assert.equal(
     result.player.paused,
     false,
@@ -150,6 +153,48 @@ try {
     'The live video must remain visible while the narrow transcript scrolls',
   );
   result.liveVideoVisibleAt390px = true;
+  const browsing = await host.evaluate(`(async () => {
+    const root = window.__arborWatchLiveProbe.leaf.view.containerEl;
+    const transcript = root.querySelector('.arbor-watch-transcript');
+    if (root.querySelectorAll('.arbor-watch-paragraph.is-active[aria-current="true"]').length !== 1) throw Error('Exactly one current paragraph must receive subtle emphasis.');
+    if (!root.querySelector('.view-header-title')?.textContent.includes('Arbor live Defuddle acceptance')) throw Error('The native header did not publish the meaningful video title.');
+    const focused = document.activeElement;
+    transcript.dispatchEvent(new WheelEvent('wheel', {deltaY:-500,bubbles:true}));
+    transcript.scrollTop = Math.max(1, transcript.scrollHeight / 2);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const parked = transcript.scrollTop;
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const back = [...root.querySelectorAll('button')].find(button => button.textContent.trim() === 'Return to playback');
+    if (!back || back.hidden || getComputedStyle(back).display === 'none') throw Error('Manual browsing did not offer the floating return action.');
+    if (Math.abs(transcript.scrollTop - parked) > 2) throw Error('Automatic follow interrupted manual browsing.');
+    if (document.activeElement !== focused) throw Error('Current-paragraph emphasis stole keyboard focus.');
+    return {parked, returnVisible:true};
+  })()`);
+  await host.screenshot('watch-live-browsing-narrow-390.png');
+  await host.evaluate(`(async () => {
+    const root = window.__arborWatchLiveProbe.leaf.view.containerEl;
+    [...root.querySelectorAll('button')].find(button => button.textContent.trim() === 'Return to playback').click();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const transcript = root.querySelector('.arbor-watch-transcript');
+    const back = [...root.querySelectorAll('button')].find(button => button.textContent.trim() === 'Return to playback');
+    if (back && !back.hidden && getComputedStyle(back).display !== 'none') throw Error('Returning to playback left the browse action visible.');
+    if (transcript.scrollTop >= ${browsing.parked / 2}) throw Error('Returning did not restore the current playback passage.');
+    if (root.querySelectorAll('.arbor-watch-paragraph.is-active[aria-current="true"]').length !== 1) throw Error('Returning lost current-paragraph emphasis.');
+  })()`);
+  result.playerAfterReturn = await samplePlayer();
+  assert.equal(
+    result.playerAfterReturn.paused,
+    false,
+    'Browsing and returning must not pause the video',
+  );
+  assert.ok(
+    result.playerAfterReturn.currentTime > result.player.currentTime + 2,
+    'Returning must not seek backward to the saved watching position',
+  );
+  result.activeParagraphEmphasis = true;
+  result.manualScrollPausesFollow = true;
+  result.floatingReturnResumesFollow = true;
+  result.returnPreservesPlayback = true;
   await host.screenshot('watch-live-defuddle-narrow-390.png');
   await host.call('Emulation.clearDeviceMetricsOverride');
   metricsChanged = false;
@@ -185,8 +230,13 @@ try {
     }
     if(state.verified && !dirty && currentFile()) {
       const bytes=await app.vault.read(state.file);
-      const withoutPlayback = text => text.replace(/^playback_seconds: [0-9]+(?:[.][0-9]+)?$/mu, 'playback_seconds: <position>');
-      if (!hasDirtyEditor(bytes) && withoutPlayback(bytes) === withoutPlayback(state.verifiedSnapshot) && bytes.includes('watch_probe: '+state.stamp)) await app.vault.delete(state.file);
+      const withoutProgress = text => {
+        const boundary = text.indexOf(String.fromCharCode(10) + '---' + String.fromCharCode(10), 4);
+        if (boundary < 0) return text;
+        const head = text.slice(0, boundary + 5).replace(/^playback_seconds: [0-9]+(?:[.][0-9]+)?$/mu, 'playback_seconds: <position>').split(String.fromCharCode(10)).filter(line => !line.startsWith('bookmark: ')).join(String.fromCharCode(10));
+        return head + text.slice(boundary + 5);
+      };
+      if (!hasDirtyEditor(bytes) && withoutProgress(bytes) === withoutProgress(state.verifiedSnapshot) && bytes.includes('watch_probe: '+state.stamp)) await app.vault.delete(state.file);
     }
     if(restore && state.originalLeaf?.view?.containerEl?.isConnected) app.workspace.setActiveLeaf(state.originalLeaf,{focus:true});
     delete window.__arborWatchLiveProbe;
