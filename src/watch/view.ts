@@ -82,6 +82,8 @@ export class WatchView extends ItemView {
   private closed = true;
   private closing = false;
   private player?: WatchPlayback;
+  // Write readbacks can adopt a newer document without replacing its live player.
+  private playbackLocalVideoUrl?: string;
   private loaded = false;
   private loadingPlayer = false;
   private inspecting?: number;
@@ -182,6 +184,7 @@ export class WatchView extends ItemView {
         const doc = await this.services.read(this.file);
         if (this.closed || generation !== this.generation) return;
         this.doc = doc;
+        this.playbackLocalVideoUrl = doc.localVideoUrl;
         this.snapshot = doc.snapshot;
         this.seconds = bounded(doc.seconds ?? 0);
         this.savedSeconds = this.seconds;
@@ -210,7 +213,7 @@ export class WatchView extends ItemView {
     // our starting snapshot nor the newly adopted snapshot justifies a live reset.
     if (
       (latest.snapshot !== snapshot && latest.snapshot !== this.snapshot) ||
-      latest.localVideoUrl !== this.doc?.localVideoUrl
+      latest.localVideoUrl !== this.playbackLocalVideoUrl
     )
       await this.reloadSource();
   }
@@ -773,6 +776,7 @@ export class WatchView extends ItemView {
       },
     };
     try {
+      this.playbackLocalVideoUrl = d.localVideoUrl;
       this.player = this.services.player
         ? this.services.player(this.playerBox, d.destination.videoId, guarded)
         : d.localVideoUrl
@@ -1170,6 +1174,7 @@ export class WatchView extends ItemView {
       this.conflict = false;
       this.pendingBookmark = undefined;
       this.doc = doc;
+      this.playbackLocalVideoUrl = doc.localVideoUrl;
       this.snapshot = doc.snapshot;
       this.savedSeconds = this.seconds = bounded(doc.seconds ?? 0);
       this.inspecting = undefined;
