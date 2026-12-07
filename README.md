@@ -30,9 +30,11 @@ See the [state-management contract and verification limits](specs/features/state
 
 **Watch** is a dedicated YouTube list between Inbox and Stream, not a new reading state. Saved article destinations using supported YouTube video, short-link, Shorts, live, embed, and playlist forms appear there instead of prose queues. Legacy `source` is used only when `url` is missing or blank. Notes are not renamed, moved, or merged.
 
+Normal links into a saved YouTube article open Watch. **Open Markdown** remains an explicit escape for source editing; unsaved editor changes are protected.
+
 The video stays above independently scrolling transcript prose. Active videos load and request playback automatically; inactive restored tabs wait for activation. Leaving Watch stops hidden playback. Host autoplay restrictions still apply, and **Open in YouTube** remains the fallback for unavailable embeds, playlists, and other YouTube pages. There is no Load/Hide/Follow toolbar or duplicate content title.
 
-Click or press Enter on a timed paragraph to inspect that point. Subtle emphasis tracks the current passage without changing text, layout, or keyboard focus. Manual scrolling pauses follow—not the video. A floating **Return to playback** resumes following the live player without seeking or changing saved progress. Text selection temporarily freezes follow for stable quotations. Inspection's header **Continue from here** and **Return** separately control adoption of or return to the saved watching position.
+Click or press Enter on a timed paragraph to inspect that point. A subtle background-only highlight tracks the current passage, centered in the visible transcript area without moving keyboard focus. There is no accent border or rounded highlight card. Manual scrolling pauses follow—not the video. A floating **Return to playback** resumes following the live player without seeking or changing saved progress. Text selection temporarily freezes follow for stable quotations. Inspection's header **Continue from here** and **Return** separately control adoption of or return to the saved watching position.
 
 Missing transcripts are retrieved with the existing Defuddle dependency and appended once without replacing authored body, title, or frontmatter. Retrieval uses actual transcript data, never the video description. Failure offers **Get transcript** retry and **Paste transcript** import for VTT, SRT, or plain text; no times are invented. Saved transcripts remain readable and clippable offline. No video download, Smry service, provider key, backend, or AI service is used.
 
@@ -40,9 +42,9 @@ Watch shares normal articles' **Keep clipping** and **Open clippings** commands,
 
 Playback resume requires optional Number `playback_seconds` declared in the article schema. Missing support shows guidance without blocking transcript append or independently valid bookmarks. Transcript reading uses the existing Input `bookmark`; list context stays device-local. **Load Fileclass schemas** remains create-only and does not upgrade existing definitions. Normal header actions include **Open in YouTube**, **Open Markdown**, and **Done**.
 
-**Desktop sandbox validation passes:** 817 automated tests, formatting, metadata, strict types, build, and both independent reviews, plus fresh live/offline native checks with cleanup verified. Physical iPhone/iPad/BOOX, e-ink behavior, real Sync transport, and the legacy queued-article backlinks/footer check remain unverified. No push, release, or personal-vault installation is claimed.
+**Desktop sandbox validation passes:** 853 automated tests, formatting, metadata, strict types, build, and both independent reviews. Fresh live checks verify midpoint centering, background-only emphasis, explicit Markdown access, native-link reopening, decoded prose, and advancing playback during manual browsing. Offline clipping/import checks also pass; both suites verify cleanup. Physical iPhone/iPad/BOOX, e-ink behavior, real Sync transport, and the legacy queued-article backlinks/footer check remain unverified. Personal-vault installation is not part of this workflow.
 
-See [the Watch contract and proof limits](specs/features/youtube-watch.md) and [the extraction/native validation record](docs/research/261206-defuddle-youtube-validation.md) for transport limitations and technical evidence.
+See [the Watch contract and proof limits](specs/features/youtube-watch.md), [centered-cue and native-link validation](docs/research/261207-watch-centered-links-validation.md), and [the extraction/native validation record](docs/research/261206-defuddle-youtube-validation.md) for transport limitations and technical evidence.
 
 ## Start here
 
@@ -81,7 +83,7 @@ Automation commits the version, lockfile, Obsidian compatibility map and generat
 It checks and builds that exact tree before atomically pushing the release commit and numeric version tag.
 The workflow token's push does not trigger another release. Stable tags and assets are never replaced.
 Keep `main` writable by the workflow token; branch rules requiring every change through a PR would block this model.
-Merge `main` back into `dev` when convenient to bring release metadata into local development.
+After release automation updates `main`, rebase `dev` onto `main` and push it so both branches remain aligned.
 
 Both channels publish only `main.js`, `manifest.json` and `styles.css`, then download and verify their bytes.
 Stable releases become latest only after verification. A failed upload leaves a draft; retry the failed run,
