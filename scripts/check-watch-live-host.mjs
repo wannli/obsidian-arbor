@@ -62,6 +62,7 @@ try {
     if (playerRect.top < viewport.top - 1 || playerRect.bottom > viewport.bottom + 1 || playerRect.height <= 0) throw Error('The video left the viewport when scrolling the transcript.');
     window.__arborWatchLiveProbe.verified = true;
     window.__arborWatchLiveProbe.verifiedSnapshot = saved;
+    await wait(() => plugin.testing.inspectWatchPlayback(leaf)?.ready, 'fixture player API readiness');
     return { path, videoId: 'oXqDllZfe5g', transcriptParagraphs: root.querySelectorAll('.arbor-watch-paragraph').length,
       clickablePassages: root.querySelectorAll('.arbor-watch-timed').length,
       videoVisibleAfterTranscriptScroll: true, noManualPlayerControls: true, noFollowToggleBar: true, noVisibleTimeButtons: true, sourceBodyPreserved: true,
@@ -71,6 +72,7 @@ try {
   })()`);
   assert.ok(result.clickablePassages > 20);
   assert.equal(result.videoVisibleAfterTranscriptScroll, true);
+  assert.equal(result.status, '', 'The ready player must not expose partial-API startup errors');
   await host.screenshot('watch-live-defuddle-desktop.png');
   // Bind playback inspection to THIS fixture's iframe, not another open tab for
   // the same video. DOM's frame-owner ID identifies its out-of-process target.
@@ -158,6 +160,15 @@ try {
     const transcript = root.querySelector('.arbor-watch-transcript');
     if (root.querySelectorAll('.arbor-watch-paragraph.is-active[aria-current="true"]').length !== 1) throw Error('Exactly one current paragraph must receive subtle emphasis.');
     if (!root.querySelector('.view-header-title')?.textContent.includes('Arbor live Defuddle acceptance')) throw Error('The native header did not publish the meaningful video title.');
+    window.__arborWatchLiveProbe.assertCurrentCue = () => {
+      const observation = app.plugins.plugins.arbor.testing.inspectWatchPlayback(window.__arborWatchLiveProbe.leaf);
+      const apiTime = observation?.seconds;
+      const cueSeconds = observation?.activeCueSeconds;
+      const earliest = observation?.cueStarts.reduce((latest, seconds) => seconds <= Math.max(0, apiTime - 3.5) ? Math.max(latest, seconds) : latest, -1) ?? -1;
+      if (!observation?.ready || !Number.isFinite(apiTime) || cueSeconds === undefined || cueSeconds > apiTime + 0.25 || cueSeconds < earliest) throw Error('The emphasized paragraph did not track the actual player API time.');
+      return {apiTime,cueSeconds};
+    };
+    window.__arborWatchLiveProbe.assertCurrentCue();
     const focused = document.activeElement;
     transcript.dispatchEvent(new WheelEvent('wheel', {deltaY:-500,bubbles:true}));
     transcript.scrollTop = Math.max(1, transcript.scrollHeight / 2);
@@ -184,6 +195,11 @@ try {
     const transcript = window.__arborWatchLiveProbe.leaf.view.containerEl.querySelector('.arbor-watch-transcript');
     if (Math.abs(transcript.scrollTop - ${browsing.parked}) > 2) throw Error('Progress updates interrupted the parked transcript.');
   })()`);
+  result.cueWhileBrowsing = await host.evaluate('window.__arborWatchLiveProbe.assertCurrentCue()');
+  assert.ok(
+    Math.abs(result.cueWhileBrowsing.apiTime - result.playerWhileBrowsing.currentTime) < 2.5,
+    'The source player API must agree with the actual fixture media clock',
+  );
   await host.screenshot('watch-live-browsing-narrow-390.png');
   await host.evaluate(`(async () => {
     const root = window.__arborWatchLiveProbe.leaf.view.containerEl;
@@ -205,7 +221,13 @@ try {
     result.playerAfterReturn.currentTime > result.playerWhileBrowsing.currentTime + 2,
     'Returning must not seek backward to the saved watching position',
   );
+  result.cueAfterReturn = await host.evaluate('window.__arborWatchLiveProbe.assertCurrentCue()');
+  assert.ok(
+    Math.abs(result.cueAfterReturn.apiTime - result.playerAfterReturn.currentTime) < 2.5,
+    'Returning must retain the real media/API clock relationship',
+  );
   result.activeParagraphEmphasis = true;
+  result.activeParagraphTracksPlayback = true;
   result.manualScrollPausesFollow = true;
   result.videoKeepsPlayingWhileBrowsing = true;
   result.floatingReturnResumesFollow = true;

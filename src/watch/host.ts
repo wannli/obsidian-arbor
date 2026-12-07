@@ -14,7 +14,7 @@ import { createCaptionLoader, parsePastedTranscript } from './captions.ts';
 import { promptTranscript } from './transcript-import.ts';
 import { captionFetch } from './http.ts';
 import { WatchView, watchViewType } from './view.ts';
-import type { WatchServices, WatchSegment } from './view.ts';
+import type { WatchServices, WatchSegment, WatchPlaybackObservation } from './view.ts';
 
 interface Actions {
   flush(): Promise<void>;
@@ -168,6 +168,12 @@ export class WatchHost {
         }
       }),
     );
+  }
+  playbackObservation(leaf: WorkspaceLeaf): WatchPlaybackObservation | undefined {
+    if (this.signal.aborted) return;
+    const view = leaf.view;
+    if (!(view instanceof WatchView) || view.app !== this.app || view.leaf !== leaf) return;
+    return view.playbackObservation();
   }
   activeFile(): TFile | undefined {
     if (this.signal.aborted) return undefined;

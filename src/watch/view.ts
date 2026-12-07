@@ -24,6 +24,12 @@ export interface WatchDocument {
   hasTranscript?: boolean;
   playbackSupported?: boolean;
 }
+export interface WatchPlaybackObservation {
+  readonly ready: boolean;
+  readonly seconds?: number;
+  readonly activeCueSeconds?: number;
+  readonly cueStarts: readonly number[];
+}
 export interface WatchServices {
   read(file: TFile): Promise<WatchDocument>;
   save(
@@ -61,7 +67,7 @@ export interface WatchServices {
     container: HTMLElement,
     videoId: string,
     callbacks: WatchPlayerCallbacks,
-  ) => Pick<WatchPlayer, 'load' | 'seek' | 'pause' | 'currentTime' | 'destroy'>;
+  ) => Pick<WatchPlayer, 'load' | 'seek' | 'pause' | 'currentTime' | 'observeTime' | 'destroy'>;
 }
 const MAX_SECONDS = 604800;
 const bounded = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.min(MAX_SECONDS, n)) : 0);
@@ -73,7 +79,10 @@ export class WatchView extends ItemView {
   private generation = 0;
   private closed = true;
   private closing = false;
-  private player?: Pick<WatchPlayer, 'load' | 'seek' | 'pause' | 'currentTime' | 'destroy'>;
+  private player?: Pick<
+    WatchPlayer,
+    'load' | 'seek' | 'pause' | 'currentTime' | 'observeTime' | 'destroy'
+  >;
   private loaded = false;
   private loadingPlayer = false;
   private inspecting?: number;
@@ -127,6 +136,31 @@ export class WatchView extends ItemView {
   }
   getState(): Record<string, unknown> {
     return { file: this.file?.path ?? null };
+  }
+  playbackObservation(): WatchPlaybackObservation | undefined {
+    if (this.closed || this.closing || !this.doc) return;
+    const active = this.transcript?.querySelector<HTMLElement>('.arbor-watch-paragraph.is-active');
+    const cue = active ? this.doc.segments[Number(active.dataset.index)]?.seconds : undefined;
+    const cueStarts = Object.freeze(
+      this.doc.segments
+        .map((segment) => segment.seconds)
+        .filter((seconds): seconds is number => seconds !== undefined && Number.isFinite(seconds)),
+    );
+    let seconds: number | undefined;
+    if (this.loaded && !this.loadingPlayer && this.player) {
+      try {
+        const actual = this.player.observeTime();
+        if (actual !== undefined && Number.isFinite(actual)) seconds = actual;
+      } catch {
+        // Observation must not change playback or turn SDK getter failures into UI state.
+      }
+    }
+    return Object.freeze({
+      ready: seconds !== undefined,
+      seconds,
+      activeCueSeconds: cue !== undefined && Number.isFinite(cue) ? cue : undefined,
+      cueStarts,
+    });
   }
   async setState(
     state: { file?: unknown },
@@ -434,7 +468,7 @@ export class WatchView extends ItemView {
     });
     this.listen(this.transcript, 'keydown', (event) => {
       const key = (event as KeyboardEvent).key;
-      if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', ' '].includes(key)) {
+      if (['Tab', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', ' '].includes(key)) {
         this.manualScroll = true;
       }
     });

@@ -131,6 +131,8 @@ export class WatchPlayer {
   private mount?: HTMLElement;
   private destroyed = false;
   private ready = false;
+  private pendingSeek?: number;
+  private pendingState?: number;
   private interval?: ReturnType<typeof globalThis.setInterval>;
   private pendingLoad?: Promise<void>;
   private readonly win: OwnerWindow;
@@ -200,7 +202,11 @@ export class WatchPlayer {
     const disposeInstance = () => {
       if (!instance || instanceDestroyed) return;
       instanceDestroyed = true;
-      instance.destroy();
+      try {
+        instance.destroy?.();
+      } catch {
+        // A partial API must not prevent cancellation/rejection or owner DOM cleanup.
+      }
     };
     let readySettled = false;
     let readySignalled = false;
@@ -222,6 +228,8 @@ export class WatchPlayer {
     const failBeforeReady = (error: Error) => {
       if (readySettled) return;
       readySettled = true;
+      this.pendingSeek = undefined;
+      this.pendingState = undefined;
       clearReadyTimer();
       disposeInstance();
       if (this.player === instance) this.player = undefined;
@@ -234,12 +242,25 @@ export class WatchPlayer {
     };
     const finishReady = () => {
       if (readySettled || this.destroyed || !instance) return;
+      try {
+        this.configureIframe(instance);
+        const seek = this.pendingSeek;
+        this.pendingSeek = undefined;
+        if (seek !== undefined) instance.seekTo(seek, true);
+      } catch (cause) {
+        failBeforeReady(cause instanceof Error ? cause : new Error(String(cause)));
+        return;
+      }
+      if (readySettled || this.destroyed) return;
       readySettled = true;
       clearReadyTimer();
       this.ready = true;
-      this.configureIframe(instance);
       this.callbacks.state('ready');
       resolveReady();
+      // Ready callbacks may destroy/pause or deliver a newer state before this replay.
+      const state = this.pendingState;
+      this.pendingState = undefined;
+      if (state !== undefined) this.onState(state);
     };
     this.cancelPending = (error) => failBeforeReady(error);
     const events = {
@@ -248,8 +269,11 @@ export class WatchPlayer {
         readySignalled = true;
         finishReady();
       },
-      state: (state: number) => this.onState(state),
+      state: (state: number) => {
+        if (!instanceDestroyed) this.onState(state);
+      },
       error: (code: number) => {
+        if (instanceDestroyed || this.destroyed) return;
         const message = `YouTube player error ${code}. Check that the video is available and embedding is allowed.`;
         if (!readySettled) failBeforeReady(new Error(message));
         else if (!this.destroyed) this.callbacks.error(message);
@@ -280,7 +304,7 @@ export class WatchPlayer {
             onStateChange: (event: YTEvent) => events.state(event.data),
             onError: (event: YTEvent) => events.error(event.data),
             onAutoplayBlocked: () => {
-              if (!this.destroyed)
+              if (!this.destroyed && !instanceDestroyed)
                 this.callbacks.error(
                   'Your device blocked automatic playback. Press Play in the video to start; the transcript is still available.',
                 );
@@ -291,7 +315,9 @@ export class WatchPlayer {
         instance = this.factory(mount, this.videoId, events, startSeconds);
       }
       if (this.destroyed) {
-        instance.destroy();
+        disposeInstance();
+        this.removeMount();
+        await readyPromise;
         return;
       }
       this.player = instance;
@@ -353,6 +379,11 @@ export class WatchPlayer {
 
   private onState(state: number): void {
     if (this.destroyed) return;
+    if (!this.ready) {
+      this.pendingState = state;
+      return;
+    }
+    this.pendingState = undefined;
     if (state === STATE.playing) {
       this.callbacks.state('playing');
       if (this.interval === undefined) this.interval = this.setTimer(() => this.emitTime(), 2000);
@@ -364,7 +395,7 @@ export class WatchPlayer {
   }
 
   private emitTime(): void {
-    if (this.destroyed || !this.player) return;
+    if (this.destroyed || !this.ready || !this.player) return;
     try {
       const time = this.player.getCurrentTime();
       if (Number.isFinite(time)) this.callbacks.time(time);
@@ -383,19 +414,33 @@ export class WatchPlayer {
     }
   }
   seek(seconds: number): void {
-    if (!this.destroyed && this.player && Number.isFinite(seconds))
-      this.player.seekTo(Math.max(0, seconds), true);
+    if (this.destroyed || !Number.isFinite(seconds)) return;
+    if (!this.ready) {
+      this.pendingSeek = Math.min(604800, Math.max(0, seconds));
+      return;
+    }
+    this.player?.seekTo(Math.max(0, seconds), true);
   }
   pause(): void {
-    if (!this.destroyed) this.player?.pauseVideo();
+    if (!this.destroyed && this.ready) {
+      this.pendingState = undefined;
+      this.player?.pauseVideo();
+    }
   }
   currentTime(): number | undefined {
-    if (this.destroyed || !this.player) return undefined;
+    return this.readTime(true);
+  }
+  /** Passive observation: never publishes progress or errors to the host. */
+  observeTime(): number | undefined {
+    return this.readTime(false);
+  }
+  private readTime(reportErrors: boolean): number | undefined {
+    if (this.destroyed || !this.ready || !this.player) return undefined;
     try {
       const time = this.player.getCurrentTime();
       return Number.isFinite(time) ? time : undefined;
     } catch (cause) {
-      if (!this.destroyed)
+      if (reportErrors && !this.destroyed)
         this.callbacks.error(
           `Could not read playback progress: ${cause instanceof Error ? cause.message : String(cause)}`,
         );
@@ -405,6 +450,8 @@ export class WatchPlayer {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.pendingSeek = undefined;
+    this.pendingState = undefined;
     this.stopPolling();
     if (!this.ready) {
       const error = new Error('The player was destroyed before it became ready.');

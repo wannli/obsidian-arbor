@@ -4,10 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { bundleTest } from './support/bundle.mjs';
 import { documentFixture, Notice, TFile } from './support/queue-host.mjs';
 const host = new URL('./support/queue-host.mjs', import.meta.url).href;
-const { WatchView, watchViewType, decorateClippingParagraph, BaseItemView } = await bundleTest(
-  "export {WatchView,watchViewType} from './src/watch/view.ts'; export {decorateClippingParagraph} from './src/marking/highlights/preview.ts'; export {ItemView as BaseItemView} from 'obsidian';",
-  { obsidian: `export {ItemView,TFile,Notice} from '${host}';` },
-);
+const { WatchView, WatchPlayer, watchViewType, decorateClippingParagraph, BaseItemView } =
+  await bundleTest(
+    "export {WatchView,watchViewType} from './src/watch/view.ts'; export {WatchPlayer} from './src/watch/player.ts'; export {decorateClippingParagraph} from './src/marking/highlights/preview.ts'; export {ItemView as BaseItemView} from 'obsidian';",
+    { obsidian: `export {ItemView,TFile,Notice} from '${host}';` },
+  );
 const css = await readFile(new URL('../src/watch/view.css', import.meta.url), 'utf8');
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 function setup({ active = true } = {}) {
@@ -90,6 +91,9 @@ function setup({ active = true } = {}) {
         currentTime() {
           return 8;
         },
+        observeTime() {
+          return 8;
+        },
         destroy() {
           calls.push(['destroy']);
         },
@@ -152,6 +156,270 @@ function assertActiveCue(f, index) {
     if (Number(paragraph.dataset.index) !== index)
       assert.equal(paragraph.hasAttribute('aria-current'), false);
 }
+
+test('playback observation returns only frozen copied values and the current owned active cue without actions', async () => {
+  const f = activeCueFixture();
+  const read = f.services.read;
+  let document;
+  f.services.read = async (file) => (document = await read(file));
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const before = f.calls.slice();
+  const observation = f.view.playbackObservation();
+  assert.deepEqual(observation, {
+    ready: true,
+    seconds: 8,
+    activeCueSeconds: 10,
+    cueStarts: [4, 10, 20],
+  });
+  assert.equal(Object.isFrozen(observation), true);
+  assert.equal(Object.isFrozen(observation.cueStarts), true);
+  assert.throws(() => {
+    observation.seconds = 99;
+  }, TypeError);
+  assert.throws(() => observation.cueStarts.push(99), TypeError);
+  assertActiveCue(f, 1); // Observation must not adopt the earlier SDK time or seek/follow it.
+  assert.deepEqual(f.calls, before);
+  document.segments[0].seconds = 5;
+  assert.deepEqual(
+    observation.cueStarts,
+    [4, 10, 20],
+    'later input changes cannot mutate a snapshot',
+  );
+  assert.deepEqual(f.view.playbackObservation().cueStarts, [5, 10, 20]);
+  f.callbacks.time(23);
+  assert.equal(f.view.playbackObservation().activeCueSeconds, 20);
+  f.callbacks.time(0);
+  assert.equal(f.view.playbackObservation().activeCueSeconds, undefined);
+  const closing = f.view.onClose();
+  assert.equal(f.view.playbackObservation(), undefined);
+  await closing;
+  assert.equal(f.view.playbackObservation(), undefined);
+});
+
+test('playback observation never queries the SDK during loading and reports finite actual time only after readiness', async () => {
+  const f = activeCueFixture();
+  const player = f.services.player;
+  let release,
+    queries = 0,
+    normalQueries = 0,
+    ready = false;
+  f.services.player = (...args) => ({
+    ...player(...args),
+    load: () =>
+      new Promise((resolve) => {
+        release = () => {
+          ready = true;
+          resolve();
+        };
+      }),
+    currentTime() {
+      normalQueries++;
+      throw new Error('Normal reporting getter must not be used by observation');
+    },
+    observeTime() {
+      queries++;
+      if (!ready) throw new Error('SDK getter unavailable before ready');
+      return 37;
+    },
+  });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const before = f.calls.slice();
+  assert.deepEqual(f.view.playbackObservation(), {
+    ready: false,
+    seconds: undefined,
+    activeCueSeconds: 10,
+    cueStarts: [4, 10, 20],
+  });
+  assert.equal(queries, 0);
+  assert.deepEqual(f.calls, before);
+  release();
+  await tick();
+  const observation = f.view.playbackObservation();
+  assert.equal(observation.ready, true);
+  assert.equal(observation.seconds, 37);
+  assert.equal(queries, 1);
+  assert.equal(normalQueries, 0);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
+  await f.view.onClose();
+});
+
+test('playback observation treats absent, nonfinite or throwing SDK time as unready without UI or action side effects', async () => {
+  const f = activeCueFixture();
+  const player = f.services.player;
+  let actual,
+    throwing = false,
+    normalQueries = 0;
+  f.services.player = (...args) => ({
+    ...player(...args),
+    currentTime() {
+      normalQueries++;
+      throw new Error('Normal reporting getter must not be used by observation');
+    },
+    observeTime() {
+      if (throwing) throw new Error('Unavailable SDK');
+      return actual;
+    },
+  });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const before = f.calls.slice();
+  const prose = f.contentEl.textContent;
+  for (const value of [undefined, NaN, Infinity, -Infinity, 0, 12.5]) {
+    actual = value;
+    const observation = f.view.playbackObservation();
+    const finite = value !== undefined && Number.isFinite(value);
+    assert.equal(observation.ready, finite);
+    assert.equal(
+      observation.seconds,
+      finite ? value : undefined,
+      'no saved or inspected-time fallback is actual playback',
+    );
+    assert.equal(observation.activeCueSeconds, 10);
+  }
+  throwing = true;
+  assert.equal(f.view.playbackObservation().ready, false);
+  assert.equal(f.view.playbackObservation().seconds, undefined);
+  assert.equal(f.contentEl.textContent, prose);
+  assert.deepEqual(f.calls, before);
+  assert.equal(normalQueries, 0);
+  await f.view.onClose();
+});
+
+test('composed real WatchPlayer observation is passive on SDK failure while ordinary time queries still report feedback', async (t) => {
+  const f = activeCueFixture();
+  let wrapped,
+    events,
+    fail = false,
+    normalQueries = 0,
+    sdkQueries = 0;
+  const errors = [];
+  f.services.player = (container, id, callbacks) => {
+    wrapped = new WatchPlayer(
+      container,
+      id,
+      {
+        ...callbacks,
+        error(message) {
+          errors.push(message);
+          callbacks.error(message);
+        },
+      },
+      {
+        factory(_mount, _videoId, handlers) {
+          events = handlers;
+          return {
+            getCurrentTime() {
+              sdkQueries++;
+              if (fail) throw new Error('Composed SDK read failed');
+              return 13;
+            },
+            seekTo() {
+              f.calls.push(['seek']);
+            },
+            pauseVideo() {},
+            destroy() {},
+          };
+        },
+      },
+    );
+    const reporting = wrapped.currentTime.bind(wrapped);
+    wrapped.currentTime = () => {
+      normalQueries++;
+      return reporting();
+    };
+    return wrapped;
+  };
+  await f.view.onOpen();
+  t.after(() => f.view.onClose());
+  await f.view.setState({ file: f.file.path }, {});
+  events.ready();
+  await tick();
+  const before = f.calls.slice();
+  const html = f.contentEl.innerHTML;
+  const status = f.contentEl.querySelector('.arbor-watch-status');
+  const message = status.textContent;
+  fail = true;
+  const observation = f.view.playbackObservation();
+  assert.equal(observation.ready, false);
+  assert.equal(observation.seconds, undefined);
+  assert.deepEqual(
+    errors,
+    [],
+    'the real wrapper must not call the View error callback while observing',
+  );
+  assert.equal(normalQueries, 0, 'read-only observation never uses the normal reporting getter');
+  assert.equal(sdkQueries, 1);
+  assert.equal(f.contentEl.innerHTML, html);
+  assert.deepEqual(f.calls, before);
+  fail = false;
+  assert.equal(f.view.playbackObservation().seconds, 13);
+  assert.equal(normalQueries, 0);
+  f.document.querySelector('.view-actions [aria-label="Done"]').click();
+  await tick();
+  await tick();
+  assert.equal(
+    status.textContent,
+    message,
+    'an ordinary render must not resurrect a playerMessage from the failed observation',
+  );
+  assert.deepEqual(errors, []);
+  fail = true;
+  const queriesBeforeReporting = normalQueries;
+  assert.equal(wrapped.currentTime(), undefined);
+  assert.equal(normalQueries, queriesBeforeReporting + 1);
+  assert.equal(errors.length, 1);
+  assert.match(status.textContent, /Could not read playback progress.*Composed SDK read failed/u);
+  const feedback = status.textContent;
+  fail = false;
+  assert.equal(f.view.playbackObservation().seconds, 13);
+  assert.equal(
+    status.textContent,
+    feedback,
+    'a passive query must not clear ordinary playback feedback either',
+  );
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
+});
+
+test('playback observation is absent before a current document, during close and after close, and does not load a player', async () => {
+  const f = activeCueFixture({ active: false });
+  assert.equal(f.view.playbackObservation(), undefined);
+  await f.view.onOpen();
+  assert.equal(f.view.playbackObservation(), undefined);
+  const read = f.services.read;
+  let release;
+  f.services.read = async (file) => {
+    const doc = await read(file);
+    await new Promise((resolve) => {
+      release = resolve;
+    });
+    return doc;
+  };
+  const pending = f.view.setState({ file: f.file.path }, {});
+  await tick();
+  assert.equal(f.view.playbackObservation(), undefined);
+  release();
+  await pending;
+  const observation = f.view.playbackObservation();
+  assert.equal(observation.ready, false);
+  assert.equal(observation.seconds, undefined);
+  assert.equal(observation.activeCueSeconds, 10);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'player' || call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
+  const closing = f.view.onClose();
+  assert.equal(f.view.playbackObservation(), undefined);
+  await closing;
+  assert.equal(f.view.playbackObservation(), undefined);
+});
 
 test('active cue follows initial saved time and actual ticks with exactly one current paragraph', async () => {
   const f = activeCueFixture();
@@ -302,6 +570,84 @@ for (const intent of ['keyboard', 'touch', 'scrollbar']) {
     assert.equal(replacement.isConnected, false);
   });
 }
+
+for (const shiftKey of [false, true]) {
+  test(`${shiftKey ? 'Shift+Tab' : 'Tab'} focus scrolling pauses follow until explicit Return without seeking or saving`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = activeCueFixture();
+    const player = f.services.player;
+    f.services.player = (...args) => ({ ...player(...args), currentTime: () => 20 });
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    transcriptGeometry(f);
+    f.callbacks.time(5);
+    f.transcript.querySelector('.arbor-watch-paragraph').dispatchEvent(
+      new f.document.defaultView.KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey,
+        bubbles: true,
+      }),
+    );
+    const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+    assert.equal(button.hidden, true, 'intent alone cannot pause follow');
+    f.transcript.scrollTop = 100; // Model native keyboard-focus scrolling, not an application focus call.
+    f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll'));
+    assert.equal(button.hidden, false);
+    f.callbacks.time(20);
+    assert.equal(f.transcript.scrollTop, 100);
+    assertActiveCue(f, 3);
+    assert.equal(button.hidden, false);
+    button.click();
+    assert.equal(button.hidden, true);
+    assert.equal(f.transcript.scrollTop, 580);
+    assert.equal(
+      f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+      false,
+    );
+    await f.view.onClose();
+  });
+}
+
+test('Tab intent without actual scrolling, including inline controls, never pauses following', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = activeCueFixture();
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  transcriptGeometry(f);
+  f.callbacks.time(5);
+  const paragraph = f.transcript.querySelector('.arbor-watch-paragraph');
+  const inline = paragraph
+    .createSpan({ cls: 'arbor-note-pills' })
+    .createEl('button', { text: 'Edit clipping' });
+  const button = f.contentEl.querySelector('.arbor-watch-return-playback');
+  for (const target of [paragraph, inline]) {
+    for (const shiftKey of [false, true]) {
+      target.dispatchEvent(
+        new f.document.defaultView.KeyboardEvent('keydown', {
+          key: 'Tab',
+          shiftKey,
+          bubbles: true,
+        }),
+      );
+      f.transcript.dispatchEvent(new f.document.defaultView.Event('scroll')); // Unchanged viewport.
+      f.callbacks.time(5);
+      assert.equal(f.transcript.scrollTop, 0);
+      assert.equal(button.hidden, true);
+    }
+  }
+  f.callbacks.time(20);
+  assert.equal(
+    f.transcript.scrollTop,
+    580,
+    'intent with no focus-scroll delta never suppresses later follow',
+  );
+  assert.equal(button.hidden, true);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'seek' || call[0] === 'save'),
+    false,
+  );
+  await f.view.onClose();
+});
 
 for (const quote of [false, true]) {
   test(`a playback tick before the queued manual scroll event preserves browsing and its ${quote ? 'quoted' : 'collapsed'} Range`, async () => {
@@ -1697,6 +2043,9 @@ test('older asynchronous source read cannot replace the newest file; closing dur
     seek() {},
     pause() {},
     currentTime() {
+      return 0;
+    },
+    observeTime() {
       return 0;
     },
     destroy() {

@@ -193,6 +193,7 @@ export default class ArborPlugin extends Plugin {
   readonly testing = {
     refreshFeed: (file: TFile) => this.feeds.refresh(file),
     hasRouted: (leaf: WorkspaceLeaf, file: TFile): boolean => this.router.hasSeen(leaf, file),
+    inspectWatchPlayback: (leaf: WorkspaceLeaf) => this.watch.playbackObservation(leaf),
     isExtractionPending: (file: TFile): boolean => this.extractionJobs.has(file),
     highlightsReady: (): boolean => !!this.clippingHighlights,
     refreshClippingHighlights: (): void => {
