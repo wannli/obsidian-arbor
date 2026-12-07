@@ -153,6 +153,19 @@ try {
         if (missing.view.containerEl.querySelector('.arbor-watch-header h1')?.textContent !== 'Arbor Synthetic Offline Video ' + stamp) throw Error('Offline fallback did not preserve the supplied title.');
         if (!empty?.textContent.includes('No transcript is saved')) throw Error('Missing transcript did not show the actionable fallback state.');
         if (missing.view.containerEl.querySelector('iframe')) throw Error('Offline rendering unexpectedly loaded the player.');
+        const beforeImport = await app.vault.read(noTranscript);
+        [...empty.querySelectorAll('button')].find(button => button.textContent === 'Paste transcript')?.click();
+        const textarea = await wait(() => document.querySelector('textarea[aria-label="Transcript (VTT, SRT, or plain text)"]'), 'native transcript import modal');
+        textarea.value = 'WEBVTT\n\n00:02.000 --> 00:04.000\nSynthetic imported caption one.\n\n00:07.000 --> 00:09.000\nSynthetic imported caption two.';
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        const submit = [...textarea.closest('.modal').querySelectorAll('button')].find(button => button.textContent === 'Import transcript');
+        if (!submit || submit.disabled) throw Error('Native transcript import did not accept valid VTT.');
+        submit.click();
+        await wait(() => missing.view.containerEl.querySelectorAll('.arbor-watch-paragraph').length === 2, 'imported transcript rendering');
+        const imported = await app.vault.read(noTranscript);
+        const originalBody = beforeImport.slice(beforeImport.indexOf('\n---\n') + 5);
+        if (!imported.includes(originalBody + '\n## Transcript\n') || !imported.includes('0:02 · Synthetic imported caption one.') || !imported.includes('0:07 · Synthetic imported caption two.')) throw Error('Native VTT import did not preserve the source and timing.');
+        if (new URL(missing.view.containerEl.querySelector('.arbor-watch-controls a').href).searchParams.get('t') !== '123') throw Error('Transcript import changed the independent saved watching position.');
       } finally {
         if (onlineDescriptor) Object.defineProperty(Navigator.prototype, 'onLine', onlineDescriptor);
         else delete Navigator.prototype.onLine;
@@ -182,6 +195,8 @@ try {
         nativeHeaderActions: true,
         noBackButton: true,
         offlineMissingTranscriptFallback: true,
+        nativeVttImport: true,
+        importPreservesWatchingPosition: true,
         cleanupVerified: true,
       };
     } finally {
@@ -203,6 +218,8 @@ try {
   assert.equal(result.offlineReadingWithoutPlayer, true);
   assert.equal(result.nativeHeaderActions, true);
   assert.equal(result.noBackButton, true);
+  assert.equal(result.nativeVttImport, true);
+  assert.equal(result.importPreservesWatchingPosition, true);
 
   await host.screenshot('watch-host-desktop.png');
   await host.evaluate(`(() => {
