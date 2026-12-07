@@ -21,6 +21,7 @@ interface Actions {
   flush(): Promise<void>;
   markdown(file: TFile, leaf: WorkspaceLeaf): Promise<void>;
   done(file: TFile): Promise<string>;
+  trash?: WatchServices['trash'];
   segments(snapshot: string): WatchSegment[];
   canClip: WatchServices['canClip'];
   decorateClippings?: WatchServices['decorateClippings'];
@@ -99,6 +100,7 @@ export class WatchHost {
     return file;
   }
   register(plugin: Plugin): void {
+    const trash = this.actions.trash;
     plugin.registerView(
       watchViewType,
       (leaf) =>
@@ -159,6 +161,13 @@ export class WatchHost {
           parseTranscript: parsePastedTranscript,
           markdown: this.actions.markdown,
           done: this.actions.done,
+          trash: trash
+            ? async (file, current) => {
+                const active = () => !this.signal.aborted && current();
+                if (!active()) throw new Error('The active Watch item changed before Trash.');
+                return trash(file, active);
+              }
+            : undefined,
         }),
     );
     plugin.registerEvent(
@@ -235,14 +244,24 @@ export class WatchHost {
         ? this.app.workspace.getLeaf('tab')
         : (this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit) ??
           this.app.workspace.getLeaf('tab'));
-      // Refocusing the selected video must not restart its player or race an in-flight clipping.
-      if (leaf.view instanceof WatchView && leaf.view.file === file)
-        await leaf.view.refreshIfChanged();
-      else
+      // Re-selecting a video expresses play intent without recreating unchanged media.
+      let view = leaf.view;
+      if (view instanceof WatchView && view.file === file) await view.refreshIfChanged();
+      else {
         await leaf.setViewState({ type: watchViewType, state: { file: file.path }, active: true });
-      if (this.signal.aborted) return;
+        view = leaf.view;
+      }
+      if (this.signal.aborted || leaf.view !== view) return;
       this.app.workspace.setActiveLeaf(leaf, { focus: true });
-      const document = leaf.view.containerEl.ownerDocument;
+      if (this.signal.aborted || this.app.workspace.activeLeaf !== leaf || leaf.view !== view)
+        return;
+      if (
+        view instanceof WatchView &&
+        view.file === file &&
+        this.app.vault.getAbstractFileByPath(path) === file
+      )
+        view.requestPlayback();
+      const document = view.containerEl.ownerDocument;
       if (
         document.body.classList.contains('is-mobile') &&
         (document.body.classList.contains('is-phone') ||

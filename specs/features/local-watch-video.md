@@ -42,7 +42,7 @@ The user subsequently approves automatic desktop caching of every single video i
 
 Automated checks exercise the coordinator, desktop host wiring, actual CJS mobile Node-isolation guard, shared cache core/public command, local-player callbacks/lifecycle, actual WatchView offline integration, and host attachment resolution, including deduplication, shared-reference retention, per-video failure isolation, unsafe paths, oversize/invalid media, publication/deletion/restoration races, unload cancellation, and independent progress. Desktop acceptance must additionally exercise automatic real-media download and shared-reference Done deletion in the synthetic vault.
 
-Returning to a background-paused player resumes exactly once only if authoritative media state showed playback before leaving. A native intentional pause whose event is still queued must remain paused. Native controls remain usable if autoplay is rejected; audible iPhone autoplay cannot be guaranteed.
+Opening or explicitly reselecting a video requests playback, including a paused selected item, without recreating unchanged media or changing its current time. Returning to a background-paused player resumes exactly once only if authoritative media state showed playback before leaving. A native intentional pause whose event is still queued must remain paused. Native controls remain usable if autoplay is rejected; audible iPhone autoplay cannot be guaranteed.
 
 Desktop native acceptance must use the repository-owned synthetic vault with a real downloaded/transcoded MP4, actual HTML video playback/seek, no iframe, and guarded source/fixture cleanup. Runtime sandbox artifacts must be generated only after integration into main-worktree `dev`.
 

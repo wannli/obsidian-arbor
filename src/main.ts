@@ -84,6 +84,23 @@ export default class ArborPlugin extends Plugin {
         if (result.outcome !== 'saved') throw new Error(result.message);
         return 'Marked done.';
       },
+      trash: (file, current) => {
+        const path = file.path;
+        const check = () => {
+          if (
+            this.lifetime.signal.aborted ||
+            !current() ||
+            file.path !== path ||
+            this.app.vault.getAbstractFileByPath(path) !== file
+          )
+            throw new Error('The active Watch item changed before Trash.');
+        };
+        check();
+        return this.feeds.delete(path, async () => {
+          check();
+          return check;
+        });
+      },
       segments: transcriptParagraphs,
       canClip: (snapshot, parts) => {
         try {

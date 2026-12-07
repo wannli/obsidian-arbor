@@ -6,6 +6,7 @@ import { WatchPlayer } from './player.ts';
 import type { WatchPlayback, WatchPlayerCallbacks } from './player.ts';
 import { LocalWatchPlayer } from './local-player.ts';
 import { formatTime, transcriptPresentation } from '../platform/transcript.ts';
+import { previewInputAllowed } from '../platform/preview-input.ts';
 
 export const watchViewType = 'arbor-youtube-watch';
 export interface WatchSegment {
@@ -65,6 +66,13 @@ export interface WatchServices {
   parseTranscript?(text: string): { markdown: string; language?: string };
   markdown(file: TFile, leaf: WorkspaceLeaf): Promise<void>;
   done(file: TFile): Promise<string>;
+  trash?(
+    file: TFile,
+    current: () => boolean,
+  ): Promise<
+    | { outcome: 'deleted'; path: string }
+    | { outcome: 'blocked' | 'protected'; path: string; message: string }
+  >;
   player?: (
     container: HTMLElement,
     videoId: string,
@@ -88,6 +96,7 @@ export class WatchView extends ItemView {
   private playing = false;
   private wasActive = false;
   private resumeOnActivate = false;
+  private playRequested = false;
   private loadingPlayer = false;
   private inspecting?: number;
   private seconds = 0;
@@ -95,6 +104,7 @@ export class WatchView extends ItemView {
   private played = false;
   private snapshot = '';
   private busy = false;
+  private trashGeneration?: number;
   private conflict = false;
   private progressTimer?: ReturnType<typeof setTimeout>;
   private chain: Promise<unknown> = Promise.resolve();
@@ -238,12 +248,40 @@ export class WatchView extends ItemView {
       void this.retrieveTranscript();
     }
   }
+  /** Explicit user selection may resume a deliberate pause; passive activation may not. */
+  requestPlayback(): void {
+    if (
+      this.closed ||
+      this.closing ||
+      !this.file ||
+      !this.doc ||
+      this.leaf.view !== this ||
+      this.app.workspace.activeLeaf !== this.leaf ||
+      this.app.vault.getAbstractFileByPath(this.file.path) !== this.file ||
+      this.trashGeneration === this.generation
+    )
+      return;
+    this.startWhenActive();
+    this.playPlayer();
+  }
+  private playPlayer(): void {
+    if (
+      !this.loaded ||
+      this.loadingPlayer ||
+      this.playRequested ||
+      !this.player?.play ||
+      this.player.isPlaying?.() === true
+    )
+      return;
+    this.playRequested = true;
+    this.player.play();
+  }
   private activeLeafChanged = (): void => {
     if (this.app.workspace?.activeLeaf === this.leaf) {
       this.startWhenActive();
       if (this.resumeOnActivate && this.loaded && !this.loadingPlayer) {
         this.resumeOnActivate = false;
-        this.player?.play?.();
+        this.playPlayer();
       }
     } else if (this.loadingPlayer) {
       this.wasActive = false;
@@ -259,6 +297,7 @@ export class WatchView extends ItemView {
       this.render();
     } else if (this.wasActive) {
       this.wasActive = false;
+      this.playRequested = false;
       // Native pause is synchronous, but its state event may still be queued.
       this.resumeOnActivate = this.player?.isPlaying
         ? this.player.isPlaying() === true
@@ -452,6 +491,7 @@ export class WatchView extends ItemView {
       this.centerPassage(paragraph);
     });
     const ownerDocument = this.contentEl.ownerDocument;
+    this.listen(ownerDocument, 'keydown', this.trashKeydown);
     this.listen(this.transcript, 'pointerdown', (event) => {
       const pointer = event as PointerEvent;
       if (pointer.button !== 0) return;
@@ -729,6 +769,7 @@ export class WatchView extends ItemView {
     const player = this.player;
     this.playerGeneration++;
     this.loadingPlayer = false;
+    this.playRequested = false;
     this.playing = false;
     this.wasActive = false;
     this.resumeOnActivate = false;
@@ -763,6 +804,7 @@ export class WatchView extends ItemView {
     const callbacks: WatchPlayerCallbacks = {
       time: (t) => this.onTime(t),
       state: (s) => {
+        if (s === 'playing' || s === 'paused' || s === 'ended') this.playRequested = false;
         if (s === 'playing') this.playing = true;
         if (s === 'paused' || s === 'ended') this.playing = false;
         if (s === 'playing' && this.playerMessage) {
@@ -773,6 +815,7 @@ export class WatchView extends ItemView {
         if (s === 'paused' || s === 'ended') void this.flush();
       },
       error: (e) => {
+        this.playRequested = false;
         this.playerMessage = e;
         this.statusText(e, true);
       },
@@ -936,7 +979,11 @@ export class WatchView extends ItemView {
       action.toggleAttribute('disabled', !visible || !enabled);
       action.tabIndex = visible && enabled ? 0 : -1;
     };
-    update(this.clipAction, !!this.selection, !this.busy && !this.conflict);
+    update(
+      this.clipAction,
+      !!this.selection,
+      !this.busy && this.trashGeneration !== this.generation && !this.conflict,
+    );
     update(
       this.continueAction,
       this.inspecting !== undefined,
@@ -1045,7 +1092,7 @@ export class WatchView extends ItemView {
       new Notice('Select a passage within ordinary transcript prose to keep a clipping.');
       return;
     }
-    if (this.busy || this.conflict) return;
+    if (this.busy || this.trashGeneration === this.generation || this.conflict) return;
     const seconds = this.inspecting ?? this.player?.currentTime() ?? this.seconds;
     this.busy = true;
     this.renderInspectionControls();
@@ -1142,6 +1189,88 @@ export class WatchView extends ItemView {
     if (Object.keys(patch).length && !this.conflict) await this.savePatch(patch).catch(() => {});
     else await this.chain;
   }
+  private ownsTrashFocus(): boolean {
+    const document = this.contentEl.ownerDocument;
+    const active = document.activeElement;
+    return (
+      !active || active === document.body || (this.containerEl ?? this.contentEl).contains(active)
+    );
+  }
+  private readonly trashKeydown = (event: Event): void => {
+    const key = event as KeyboardEvent;
+    if (
+      key.key !== 'x' ||
+      key.shiftKey ||
+      !this.services.trash ||
+      !this.doc ||
+      !this.file ||
+      this.closed ||
+      this.closing ||
+      this.busy ||
+      this.trashGeneration === this.generation ||
+      this.conflict ||
+      this.leaf.view !== this ||
+      this.app.workspace.activeLeaf !== this.leaf ||
+      !previewInputAllowed(key, this.contentEl)
+    )
+      return;
+    const target = key.target as Node | null;
+    const document = this.contentEl.ownerDocument;
+    const active = document.activeElement;
+    const root = this.containerEl ?? this.contentEl;
+    // DOM focus can move to a sidebar before Obsidian updates activeLeaf.
+    // Body keys are safe only when the document body itself owns focus.
+    if (
+      !target ||
+      (!root.contains(target) && !(target === document.body && active === document.body)) ||
+      !this.ownsTrashFocus() ||
+      this.playerBox?.contains(target) ||
+      (active && this.playerBox?.contains(active))
+    )
+      return;
+    key.preventDefault();
+    key.stopPropagation();
+    void this.trash();
+  };
+  private async trash(): Promise<void> {
+    const file = this.file,
+      generation = this.generation,
+      trash = this.services.trash;
+    if (!file || !trash) return;
+    const path = file.path;
+    const current = () =>
+      !this.closed &&
+      !this.closing &&
+      this.generation === generation &&
+      this.file === file &&
+      this.leaf.view === this &&
+      this.app.workspace.activeLeaf === this.leaf &&
+      this.ownsTrashFocus() &&
+      file.path === path &&
+      this.app.vault.getAbstractFileByPath(path) === file;
+    this.trashGeneration = generation;
+    this.renderInspectionControls();
+    try {
+      await this.flush();
+      if (!current() || this.conflict) return;
+      const result = await trash(file, current);
+      if (!current()) return;
+      if (result.path !== path)
+        this.statusText(
+          'Deletion was not confirmed. Inspect the note and Trash before retrying.',
+          true,
+        );
+      else if (result.outcome !== 'deleted') this.statusText(result.message, true);
+    } catch (error) {
+      if (current()) this.statusText(error instanceof Error ? error.message : String(error), true);
+    } finally {
+      if (this.trashGeneration === generation) {
+        this.trashGeneration = undefined;
+        if (this.generation === generation && !this.closed && !this.closing)
+          this.renderInspectionControls();
+      }
+    }
+  }
   private async openMarkdown(): Promise<void> {
     const file = this.file;
     if (!file) return;
@@ -1186,6 +1315,7 @@ export class WatchView extends ItemView {
     this.loaded = false;
     this.played = false;
     this.playing = false;
+    this.playRequested = false;
     this.wasActive = false;
     this.resumeOnActivate = false;
     clearTimeout(this.progressTimer);

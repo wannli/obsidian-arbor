@@ -26,6 +26,7 @@ const url = 'https://www.youtube.com/watch?v=abcdefghijk';
 function fixture({
   frontmatter = `kind: article\nsource: ${url}\ntitle: A meaningful title\n`,
   mobile = false,
+  trash,
 } = {}) {
   const document = documentFixture();
   const proto = document.defaultView.HTMLElement.prototype;
@@ -141,6 +142,7 @@ function fixture({
       async done() {
         return 'Done';
       },
+      trash,
       segments(snapshot) {
         calls.segments++;
         return transcriptParagraphs(snapshot);
@@ -183,6 +185,143 @@ function fixture({
     signal,
   };
 }
+
+test('explicit host open requests playback only on the refreshed, still-active Watch file', async () => {
+  setOnline(false);
+  const f = fixture();
+  Object.defineProperty(f.document.defaultView.navigator, 'onLine', { value: false });
+  const view = f.factories.get(watchViewType)(f.leaf);
+  f.leaf.view = view;
+  await view.onOpen();
+  await view.setState({ file: f.file.path }, {});
+  let requested = 0;
+  const requestPlayback = view.requestPlayback.bind(view);
+  view.requestPlayback = () => {
+    assert.equal(f.app.workspace.activeLeaf, f.leaf);
+    assert.equal(f.leaf.view, view);
+    assert.equal(view.file, f.file);
+    requested++;
+    requestPlayback();
+  };
+  await f.host.open(f.file.path);
+  assert.equal(
+    requested,
+    1,
+    'same-entry explicit selection requests playback without recreating the view',
+  );
+  assert.equal(f.leaf.states.length, 0);
+  view.refreshIfChanged = async () => {
+    f.leaf.view = { containerEl: f.leaf.contentEl, file: f.file };
+  };
+  await f.host.open(f.file.path);
+  assert.equal(requested, 1, 'a view replaced during refresh receives no play request');
+  await view.onClose();
+});
+
+test('fresh host open and changed-source selection request playback after the correct Watch state is ready', async () => {
+  setOnline(false);
+  const f = fixture();
+  Object.defineProperty(f.document.defaultView.navigator, 'onLine', { value: false });
+  const setViewState = f.leaf.setViewState.bind(f.leaf);
+  const requests = [];
+  f.leaf.setViewState = async (state) => {
+    await setViewState(state);
+    const view = f.leaf.view;
+    await view.onOpen();
+    await view.setState(state.state, {});
+    const playback = view.requestPlayback.bind(view);
+    view.requestPlayback = () => {
+      requests.push(view.getDisplayText());
+      playback();
+    };
+  };
+  await f.host.open(f.file.path);
+  assert.deepEqual(requests, ['A meaningful title']);
+  const view = f.leaf.view;
+  f.setBytes(
+    f.bytes().replace('abcdefghijk', 'M7lc1UVf-VE').replace('A meaningful title', 'Another video'),
+  );
+  await f.host.open(f.file.path);
+  assert.equal(f.leaf.view, view);
+  assert.deepEqual(requests, ['A meaningful title', 'Another video']);
+  assert.equal(
+    f.leaf.states.length,
+    1,
+    'refresh changes the source without recreating the Watch view',
+  );
+  await view.onClose();
+});
+
+test('host forwards safe Trash with a live ownership guard and its delete event resets the Watch player', async () => {
+  setOnline(false);
+  let seen;
+  const f = fixture({
+    trash: async (file, current) => {
+      seen = { file, current };
+      assert.equal(current(), true);
+      f.deleteFile();
+      f.events.delete(file);
+      return { outcome: 'deleted', path: file.path };
+    },
+  });
+  Object.defineProperty(f.document.defaultView.navigator, 'onLine', { value: false });
+  const cache = new HostTFile('attachments/arbor-videos/abcdefghijk.mp4');
+  cache.extension = 'mp4';
+  cache.stat = { size: 100, mtime: 1, ctime: 1 };
+  const find = f.app.vault.getAbstractFileByPath;
+  f.app.vault.getAbstractFileByPath = (path) => (path === cache.path ? cache : find(path));
+  f.app.vault.getResourcePath = () => 'app://local/cached.mp4';
+  const media = f.document.defaultView.HTMLMediaElement.prototype;
+  media.load = () => {};
+  media.pause = () => {};
+  media.play = () => Promise.resolve();
+  const view = f.factories.get(watchViewType)(f.leaf);
+  f.leaf.view = view;
+  await view.onOpen();
+  await view.setState({ file: f.file.path }, {});
+  const video = f.leaf.contentEl.querySelector('video');
+  assert.ok(video);
+  video.dispatchEvent(new f.document.defaultView.Event('loadedmetadata'));
+  await new Promise((resolve) => setImmediate(resolve));
+  f.document.body.dispatchEvent(
+    new f.document.defaultView.KeyboardEvent('keydown', {
+      key: 'x',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(seen?.file, f.file);
+  assert.equal(seen.current(), false);
+  assert.match(f.leaf.contentEl.textContent, /unavailable/);
+  assert.equal(view.playbackObservation(), undefined);
+  assert.equal(video.hasAttribute('src'), false);
+  assert.equal(video.isConnected, false);
+  await view.onClose();
+});
+
+test('an unloaded host refuses optional Trash even before its Watch view closes', async () => {
+  setOnline(false);
+  let trashes = 0;
+  const f = fixture({
+    trash: async (file) => {
+      trashes++;
+      return { outcome: 'deleted', path: file.path };
+    },
+  });
+  Object.defineProperty(f.document.defaultView.navigator, 'onLine', { value: false });
+  const view = f.factories.get(watchViewType)(f.leaf);
+  f.leaf.view = view;
+  await view.onOpen();
+  await view.setState({ file: f.file.path }, {});
+  f.signal.abort();
+  f.document.body.dispatchEvent(
+    new f.document.defaultView.KeyboardEvent('keydown', { key: 'x', bubbles: true }),
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(trashes, 0);
+  await view.onClose();
+});
 
 for (const bytes of [100, 0, 190_000_001]) {
   test(`host exposes only a present, nonempty, in-budget cached attachment (${bytes} bytes)`, async () => {
@@ -293,6 +432,8 @@ test('routes YouTube source alias to the registered WatchView; meaningful titles
   setOnline(true);
   globalThis.__watchRequests = [];
   const f = fixture();
+  // This routing test has no IFrame API double; playback intent is tested separately.
+  Object.defineProperty(f.document.defaultView.navigator, 'onLine', { value: false });
   let state;
   const watchLeaf = {
     app: f.app,

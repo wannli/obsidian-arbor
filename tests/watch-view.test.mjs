@@ -108,6 +108,7 @@ function setup({ active = true } = {}) {
     },
   };
   const view = new WatchView(leaf, services);
+  leaf.view = view;
   view.containerEl = document.querySelector('#watch-pane');
   return {
     document,
@@ -133,6 +134,409 @@ function setup({ active = true } = {}) {
     view,
   };
 }
+function trashKey(f, options = {}, target = f.document.body) {
+  const event = new f.document.defaultView.KeyboardEvent('keydown', {
+    key: 'x',
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+test('active Watch x flushes progress before guarded safe Trash without marking Done or adding a header action', async () => {
+  const f = setup();
+  f.services.trash = async (file, current) => {
+    assert.equal(file, f.file);
+    assert.equal(current(), true);
+    f.calls.push(['trash', file.path]);
+    return { outcome: 'deleted', path: file.path };
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  f.callbacks.time(20);
+  const event = trashKey(f, {}, f.transcript.querySelector('.arbor-watch-text'));
+  await tick();
+  assert.equal(event.defaultPrevented, true);
+  const saved = f.calls.findIndex((call) => call[0] === 'save');
+  const trashed = f.calls.findIndex((call) => call[0] === 'trash');
+  assert.ok(saved >= 0 && trashed > saved, 'progress is confirmed before the safe service runs');
+  assert.equal(f.calls.filter((call) => call[0] === 'trash').length, 1);
+  assert.equal(
+    f.calls.some((call) => call[0] === 'done'),
+    false,
+  );
+  assert.equal(f.document.querySelector('[aria-label="Trash"]'), null);
+  await f.view.onClose();
+});
+
+for (const guard of [
+  'typing',
+  'focused typing',
+  'button',
+  'video',
+  'focused video',
+  'iframe',
+  'modal',
+  'menu',
+  'selection',
+  'inactive',
+  'replaced view',
+  'repeat',
+  'ctrl',
+  'meta',
+  'alt',
+  'shift',
+  'composing',
+  'prevented',
+  'missing port',
+  'closed',
+]) {
+  test(`Watch x ignores unsafe input: ${guard}`, async (t) => {
+    const f = setup();
+    t.after(() => f.view.onClose());
+    let trashes = 0;
+    f.services.trash = async (file) => {
+      trashes++;
+      return { outcome: 'deleted', path: file.path };
+    };
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    let target = f.document;
+    const options = {};
+    if (guard === 'typing' || guard === 'focused typing') {
+      const input = f.contentEl.createEl('textarea');
+      input.focus();
+      if (guard === 'typing') target = input;
+    }
+    if (guard === 'button') target = f.contentEl.createEl('button');
+    if (['video', 'focused video', 'iframe'].includes(guard)) {
+      const media = f.contentEl
+        .querySelector('.arbor-watch-player')
+        .createEl(guard === 'iframe' ? 'iframe' : 'video');
+      media.tabIndex = 0;
+      if (guard === 'focused video') media.focus();
+      else target = media;
+    }
+    if (guard === 'modal' || guard === 'menu')
+      f.document.body.createDiv({ cls: guard === 'modal' ? 'modal-container' : 'menu' });
+    if (guard === 'selection') {
+      const range = f.document.createRange();
+      range.selectNodeContents(f.transcript.querySelector('.arbor-watch-text'));
+      f.document.getSelection().addRange(range);
+    }
+    if (guard === 'inactive') f.deactivate();
+    if (guard === 'replaced view') f.view.leaf.view = {};
+    if (guard === 'repeat') options.repeat = true;
+    if (['ctrl', 'meta', 'alt', 'shift'].includes(guard)) options[`${guard}Key`] = true;
+    if (guard === 'composing') options.isComposing = true;
+    if (guard === 'prevented')
+      f.document.addEventListener('keydown', (event) => event.preventDefault(), { capture: true });
+    if (guard === 'missing port') delete f.services.trash;
+    if (guard === 'closed') await f.view.onClose();
+    const event = trashKey(f, options, target);
+    await tick();
+    assert.equal(trashes, 0);
+    if (guard !== 'prevented') assert.equal(event.defaultPrevented, false);
+  });
+}
+
+for (const loss of [
+  'inactive',
+  'focus changed',
+  'view replaced',
+  'file replaced',
+  'renamed',
+  'source switched',
+  'closed',
+  'save failed',
+]) {
+  test(`Watch x cancels before safe Trash when ownership changes during progress flush: ${loss}`, async (t) => {
+    const f = setup();
+    t.after(() => f.view.onClose());
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    const save = f.services.save;
+    f.services.save = async (...args) => {
+      await gate;
+      if (loss === 'save failed') throw new Error('Write not confirmed');
+      return save(...args);
+    };
+    let trashes = 0;
+    f.services.trash = async (file) => {
+      trashes++;
+      return { outcome: 'deleted', path: file.path };
+    };
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    f.callbacks.time(20);
+    trashKey(f);
+    await tick();
+    assert.equal(trashes, 0, 'Trash waits for the queued save');
+    let transition;
+    if (loss === 'inactive') f.deactivate();
+    if (loss === 'focus changed') {
+      const foreign = f.document.querySelector('#other-pane');
+      foreign.tabIndex = 0;
+      foreign.focus();
+    }
+    if (loss === 'view replaced') f.view.leaf.view = {};
+    if (loss === 'file replaced') f.files.set(f.file.path, new TFile(f.file.path));
+    if (loss === 'renamed') f.file.path = 'Renamed.md';
+    if (loss === 'source switched') {
+      f.files.set('Other.md', new TFile('Other.md'));
+      transition = f.view.setState({ file: 'Other.md' }, {});
+    }
+    if (loss === 'closed') transition = f.view.onClose();
+    release();
+    await transition;
+    await tick();
+    assert.equal(trashes, 0);
+    if (loss === 'save failed') assert.match(f.contentEl.textContent, /Save not confirmed/);
+  });
+}
+
+test('Watch x does not overlap a pending Trash, and stale completion cannot clear newer busy state', async (t) => {
+  const f = setup();
+  t.after(() => f.view.onClose());
+  const pending = [];
+  f.services.trash = (file, current) =>
+    new Promise((resolve) => {
+      pending.push({ file, current, resolve });
+    });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  trashKey(f);
+  await tick();
+  trashKey(f);
+  await tick();
+  assert.equal(pending.length, 1);
+  f.files.set('Other.md', new TFile('Other.md'));
+  await f.view.setState({ file: 'Other.md' }, {});
+  trashKey(f);
+  await tick();
+  assert.equal(pending.length, 2, 'a new source has an independent busy generation');
+  assert.equal(pending[0].current(), false);
+  pending[0].resolve({ outcome: 'blocked', path: f.file.path, message: 'Stale failure' });
+  await tick();
+  trashKey(f);
+  await tick();
+  assert.equal(pending.length, 2, 'old cleanup cannot unlock the new pending request');
+  assert.doesNotMatch(f.contentEl.textContent, /Stale failure/);
+  pending[1].resolve({
+    outcome: 'blocked',
+    path: 'Other.md',
+    message: 'Inspect Trash before retrying.',
+  });
+  await tick();
+  assert.match(f.contentEl.textContent, /Inspect Trash before retrying/);
+});
+
+for (const targetKind of ['foreign pane', 'sidebar link', 'body with sidebar focus', 'document']) {
+  test(`Watch x never trashes the active video from ${targetKind} while workspace activeLeaf is stale`, async (t) => {
+    const f = setup();
+    t.after(() => f.view.onClose());
+    let trashes = 0;
+    f.services.trash = async (file) => {
+      trashes++;
+      return { outcome: 'deleted', path: file.path };
+    };
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    const foreign =
+      targetKind === 'foreign pane'
+        ? f.document.querySelector('#other-pane')
+        : f.document.body.createEl('a', { text: 'Selected sidebar entry', href: '#other' });
+    foreign.tabIndex = 0;
+    foreign.focus();
+    assert.equal(f.view.app.workspace.activeLeaf, f.view.leaf);
+    assert.equal(f.document.activeElement, foreign);
+    const target =
+      targetKind === 'document'
+        ? f.document
+        : targetKind === 'body with sidebar focus'
+          ? f.document.body
+          : foreign;
+    trashKey(f, {}, target);
+    await tick();
+    assert.equal(trashes, 0, 'DOM focus ownership is required independently of Scope event order');
+    assert.equal(f.files.get(f.file.path), f.file, 'the active video source remains untouched');
+    assert.equal(f.view.file, f.file);
+  });
+}
+
+test('Watch x cannot start while a clipping write is in flight', async (t) => {
+  const f = setup();
+  t.after(() => f.view.onClose());
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const clip = f.services.clip;
+  f.services.clip = async (...args) => {
+    await gate;
+    return clip(...args);
+  };
+  let trashes = 0;
+  f.services.trash = async (file) => {
+    trashes++;
+    return { outcome: 'deleted', path: file.path };
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const range = f.document.createRange();
+  range.selectNodeContents(f.transcript.querySelector('.arbor-watch-text'));
+  f.document.getSelection().addRange(range);
+  f.view.keepClipping();
+  await tick();
+  f.document.getSelection().removeAllRanges();
+  const event = trashKey(f);
+  await tick();
+  assert.equal(trashes, 0);
+  assert.equal(event.defaultPrevented, false);
+  release();
+  await tick();
+});
+
+for (const outcome of ['blocked', 'protected', 'throws']) {
+  test(`Watch x reports its safe port's ${outcome} result once without automatic retry or Done`, async (t) => {
+    const f = setup();
+    t.after(() => f.view.onClose());
+    let calls = 0;
+    f.services.trash = async (file) => {
+      calls++;
+      if (outcome === 'throws') throw new Error('Deletion was not confirmed; inspect Trash.');
+      return { outcome, path: file.path, message: 'Inspect the note before retrying.' };
+    };
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    trashKey(f);
+    await tick();
+    await tick();
+    assert.equal(calls, 1);
+    assert.match(f.contentEl.querySelector('.arbor-watch-status').textContent, /inspect/i);
+    assert.equal(
+      f.calls.some((call) => call[0] === 'done'),
+      false,
+    );
+  });
+}
+
+test('Watch x remains guarded after same-source rendering and source replacement', async (t) => {
+  const f = setup();
+  t.after(() => f.view.onClose());
+  const trashed = [];
+  f.services.trash = async (file) => {
+    trashed.push(file.path);
+    return { outcome: 'blocked', path: file.path, message: 'Blocked safely.' };
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  f.document.querySelector('[aria-label="Done"]').click();
+  await tick();
+  await tick();
+  trashKey(f);
+  await tick();
+  f.files.set('Other.md', new TFile('Other.md'));
+  await f.view.setState({ file: 'Other.md' }, {});
+  trashKey(f);
+  await tick();
+  assert.deepEqual(
+    trashed,
+    ['Video.md', 'Other.md'],
+    'one listener survives each render lifecycle',
+  );
+});
+
+test('explicit Watch selection resumes a paused local player without reload/seek; fresh sources autoplay only once', async (t) => {
+  const f = setup();
+  t.after(() => f.view.onClose());
+  const read = f.services.read;
+  f.services.read = async (file) => ({
+    ...(await read(file)),
+    localVideoUrl: 'app://local/cached.mp4',
+  });
+  delete f.services.player;
+  const media = f.document.defaultView.HTMLMediaElement.prototype;
+  let paused = true,
+    plays = 0,
+    loads = 0;
+  Object.defineProperty(media, 'paused', { configurable: true, get: () => paused });
+  media.load = () => loads++;
+  media.pause = function () {
+    paused = true;
+    this.dispatchEvent(new f.document.defaultView.Event('pause'));
+  };
+  media.play = function () {
+    plays++;
+    paused = false;
+    this.dispatchEvent(new f.document.defaultView.Event('playing'));
+    return Promise.resolve();
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const video = f.contentEl.querySelector('video');
+  f.view.requestPlayback();
+  assert.equal(plays, 0, 'loading metadata retains the one existing autoplay path');
+  video.dispatchEvent(new f.document.defaultView.Event('loadedmetadata'));
+  await tick();
+  assert.equal(plays, 1);
+  video.currentTime = 26;
+  video.pause();
+  f.deactivate();
+  f.activate();
+  assert.equal(plays, 1, 'passive refocus preserves intentional pause');
+  f.view.requestPlayback();
+  assert.equal(plays, 2, 'explicit selection is new playback intent');
+  assert.equal(video.currentTime, 26);
+  assert.equal(loads, 1);
+  f.view.requestPlayback();
+  assert.equal(plays, 2, 'already playing is not replayed');
+  f.files.set('Other.md', new TFile('Other.md'));
+  await f.view.setState({ file: 'Other.md' }, {});
+  const next = f.contentEl.querySelector('video');
+  assert.notEqual(next, video);
+  f.view.requestPlayback();
+  assert.equal(plays, 2);
+  next.dispatchEvent(new f.document.defaultView.Event('loadedmetadata'));
+  await tick();
+  f.view.requestPlayback();
+  assert.equal(plays, 3, 'switching sources uses one fresh metadata autoplay');
+});
+
+test('explicit playback requests coalesce until a state/error callback and preserve a rejected Play prompt', async (t) => {
+  const f = setup();
+  t.after(() => f.view.onClose());
+  const factory = f.services.player;
+  let playing = false,
+    plays = 0;
+  f.services.player = (...args) => ({
+    ...factory(...args),
+    isPlaying: () => playing,
+    play: () => plays++,
+  });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  await tick();
+  f.view.requestPlayback();
+  f.view.requestPlayback();
+  assert.equal(plays, 1);
+  f.callbacks.error('Tap Play on the cached video to start playback.');
+  f.view.requestPlayback();
+  assert.equal(plays, 2, 'a new explicit selection may retry a rejected request');
+  assert.match(f.contentEl.textContent, /Tap Play/);
+  playing = true;
+  f.callbacks.state('playing');
+  f.view.requestPlayback();
+  assert.equal(plays, 2);
+  assert.doesNotMatch(f.contentEl.querySelector('.arbor-watch-status').textContent, /Tap Play/);
+  f.deactivate();
+  f.view.requestPlayback();
+  assert.equal(plays, 2, 'inactive views cannot be started through the public request');
+  await f.view.onClose();
+  f.view.requestPlayback();
+  assert.equal(plays, 2);
+});
+
 test('offline Watch uses the actual local player without an iframe or remote API and keeps resume/inspection separate', async () => {
   const f = setup();
   const read = f.services.read;
