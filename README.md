@@ -48,9 +48,9 @@ See [the Watch contract and proof limits](specs/features/youtube-watch.md), [cen
 
 ### Automatic local video for iPhone
 
-While desktop Obsidian is open, Arbor automatically caches single videos in **unfinished Watch entries** as compatible MP4 attachments. Done entries remain visible in Watch but are not eligible for downloading. It checks at startup, when notes change, after reconnection, and periodically after Sync settles. Downloads run one at a time; failures retry independently without blocking other videos. There is no per-video offline button or cache-status UI. Watch prefers a present local file over the YouTube iframe, including offline.
+While desktop Obsidian is open, Arbor automatically caches single videos in **unfinished Watch entries** as compatible MP4 attachments. Done videos leave Watch and appear in the **Archive (Done)** queue; they are not eligible for downloading. It checks at startup, when notes change, after reconnection, and periodically after Sync settles. Downloads run one at a time; failures retry independently without blocking other videos. There is no per-video offline button or cache-status UI. Watch prefers a present local file over the YouTube iframe, including offline.
 
-Moving a video to **Done** removes its unchanged managed MP4 only when every Watch reference to the same video is Done. An unfinished or unknown-state reference keeps the shared file. Removed/reclassified notes alone do not authorize deletion; source notes, transcripts and clippings remain intact.
+Moving a video to **Done** archives it and removes its unchanged managed MP4 only when every video reference to the same ID is Done. Reaching the end of playback never marks a video Done automatically. An unfinished or unknown-state reference keeps the shared file. Removed/reclassified notes alone do not authorize deletion; source notes, transcripts and clippings remain intact.
 
 For an immediate rescan and retry, use the desktop command palette: **Arbor: Cache Watch videos now**. This clears download retry backoff, not Sync, membership or ownership safeguards; it never downloads Done entries. Merely displaying the command palette does not start downloads.
 

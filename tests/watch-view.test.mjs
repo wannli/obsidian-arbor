@@ -276,6 +276,23 @@ test('returning to a background-paused Watch player resumes exactly once, preser
   await f.view.onClose();
 });
 
+test('finishing playback never marks a video Done; only the explicit Done action does', async () => {
+  const f = setup();
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  await tick();
+  f.callbacks.state('playing');
+  f.callbacks.time(329.856);
+  f.callbacks.state('ended');
+  await tick();
+  assert.equal(f.calls.filter((call) => call[0] === 'done').length, 0);
+  f.view.containerEl.querySelector('[aria-label="Done"]').click();
+  await tick();
+  await tick();
+  assert.equal(f.calls.filter((call) => call[0] === 'done').length, 1);
+  await f.view.onClose();
+});
+
 test('dark-mode current passage uses a theme-accent background without a frame', () => {
   const rule = css.match(/\.theme-dark \.arbor-watch-paragraph\.is-active\s*\{([^}]+)\}/u)?.[1];
   assert.ok(rule);

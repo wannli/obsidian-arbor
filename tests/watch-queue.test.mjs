@@ -29,6 +29,11 @@ test('watch entries include URL-derived videos with missing state and omit non-v
     setState: async () => {},
     read: async () => ({}),
   });
+  assert.deepEqual(
+    (await queues.list('done')).map((entry) => entry.path),
+    ['video.md'],
+    'completed videos are available in Archive',
+  );
   const watch = await queues.watchEntries();
   assert.deepEqual(
     watch.map(({ path, state }) => [path, state]),
@@ -38,8 +43,8 @@ test('watch entries include URL-derived videos with missing state and omit non-v
     ],
   );
   assert.equal(watch[1].url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  assert.deepEqual(
-    (await queues.entries()).map(({ path }) => path),
-    ['mention.md'],
-  );
+  assert.deepEqual((await queues.entries()).map(({ path }) => path).sort(), [
+    'mention.md',
+    'video.md',
+  ]);
 });

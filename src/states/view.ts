@@ -208,7 +208,7 @@ export class QueueView extends ItemView {
     try {
       const all = await this.queues.entries();
       const watchEntries: WatchEntry[] = this.queues.watchEntries
-        ? await this.queues.watchEntries()
+        ? (await this.queues.watchEntries()).filter((entry) => entry.state !== 'done')
         : [];
       if (this.closed || generation !== this.generation) return;
       const activeView = this.app.workspace.activeLeaf?.view;

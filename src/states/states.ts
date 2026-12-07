@@ -66,7 +66,11 @@ export class ReadingQueues<File> {
   async entries(): Promise<QueueEntry[]> {
     const notes = await this.environment.articles();
     return notes
-      .filter(({ values }) => !youtubeFromProperties(values) && isReadingState(values.reading))
+      .filter(
+        ({ values }) =>
+          isReadingState(values.reading) &&
+          (values.reading === 'done' || !youtubeFromProperties(values)),
+      )
       .map(({ path, values }) => ({
         path,
         title: articleTitle(path, values.title),
@@ -80,6 +84,7 @@ export class ReadingQueues<File> {
       .sort(compareArticles);
   }
 
+  /** Complete video inventory, including Done, for classification and shared-cache cleanup. */
   async watchEntries(): Promise<WatchEntry[]> {
     const notes = await this.environment.articles();
     return notes
