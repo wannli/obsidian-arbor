@@ -8,11 +8,9 @@ status: initial-runtime-verification
 ## Scope
 
 The `dev` branch in the main worktree is the source for the local sandbox vault and installed plugins.
-It integrates schema loading, native reading controls, queues, URL capture, explicit create-and-extract, and feed subscriptions/refresh.
-The recorded schema-host evidence below covers the original three schemas, not every integrated feature or the expanded twelve-schema bundle.
-Keep clipping and derived highlights have later native checks in the marking spec. Automatic schema installation is intentionally absent.
-The earlier typed-note interface is integrated into main-worktree `dev`; its bounded desktop evidence is historical after the clipping-centred correction.
-The user subsequently authorised integration and deployment. The running sandbox now uses corrected runtime `7e12054`; full native relationship proof remains pending.
+It integrates schema loading, native reading controls, queues, URL capture and extraction, feed subscriptions/refresh, marking, and Watch.
+The recorded schema-host evidence below covers the original three schemas, not every integrated feature or the expanded schema bundle.
+Automatic schema installation is intentionally absent. This guide gives the sandbox procedure first, then records older native evidence. For current feature behavior and proof limits, use the [spec index](../../specs/README.md); do not infer the installed runtime from the historical hashes below.
 
 The plugin ID is `arbor`; its command is **Arbor: Load supplied Fileclass schemas**.
 The same action is available in native **Settings → Arbor → Load Fileclass schemas → Load**.
@@ -40,7 +38,7 @@ These guards reject existing links; they are not a claim of resistance to a host
 
 Fileclass is pinned to release **0.2.15**, revision `9a1d7a981bdf409f31724476c65413703a5ad13e`.
 The setup seed uses folder `Classes/` and binding alias **`kind`**.
-At the corrected deployment, the existing live configuration instead used `classes/` and **`type`**; deployment respected these values without changing settings.
+A historical deployment used `classes/` and **`type`** instead; its checks respected those values without changing settings.
 Canvas automation and schema logging are disabled only in this initial test fixture.
 Runtime Arbor never changes those settings, installs mover rules, or enables unrelated automation.
 No Automatic Note Mover is installed in this sandbox, so its behavior is not verified here.
@@ -60,7 +58,7 @@ npm run sandbox:setup
 `sandbox:setup` and `sandbox:update` reject branches other than `dev` before building or installing sandbox artifacts.
 Integrate feature branches into `dev` first. Keep the canonical sandbox in the main worktree, not a feature worktree.
 `check` runs strict runtime typechecking, all automated tests, and a browser-targeted CommonJS plugin build.
-Artifacts are `dist/main.js` and `dist/manifest.json`.
+Artifacts are `dist/main.js`, `dist/manifest.json`, and `dist/styles.css`.
 Initial setup downloads the pinned Fileclass artifacts from its primary repository and copies the Arbor build only into the synthetic vault.
 It does not load the schema notes: that remains an explicit in-app action.
 
@@ -87,7 +85,7 @@ For an explicit update after changing Arbor:
 npm run sandbox:update
 ```
 
-Only Arbor's two build artifacts are replaced, with backups under `.sandbox/backups/`.
+Only Arbor's three build artifacts are replaced, with backups of existing artifacts under `.sandbox/backups/`.
 Reload/toggle Arbor in the synthetic app to activate that development build; the updater does not silently reload it.
 No sample note, schema, Fileclass artifact, or Fileclass setting is rewritten by this update action.
 
@@ -121,7 +119,11 @@ The current checker expects twelve schemas, three fields on clipping, and the se
 A stale occupied schema/Base fails the relevant prerequisite; the checker does not replace it to manufacture a pass.
 Do not expose the debugger over the tailnet or leave it running as a service: it grants control over the test app.
 
-## Corrected clipping-centred native scenario: prepared, not run
+## Historical marking deployment and evidence
+
+The dated sections below record specific installed builds and checks. They are not the current sandbox setup procedure or proof of later features. For current feature behavior and validation limits, start with the [spec index](../../specs/README.md).
+
+### Corrected clipping-centred native scenario: prepared, not run
 
 The user authorised integration and deployment, and these steps are complete for runtime `7e12054`.
 For later updates, coordinate shared integration, then use main-worktree `dev` for `npm run check`, `npm run sandbox:update` and reload.
@@ -140,7 +142,7 @@ It requires no global-primary class, does not change Fileclass settings, and lea
 A Base fallback/wrong candidate fails the intended fixture check without claiming arbitrary target enforcement.
 Implicit class membership, physical touch/keyboard, native required fields, mover timing, popouts, Sync and real devices remain unproved.
 
-## Corrected sandbox deployment
+### Corrected sandbox deployment
 
 Runtime `7e12054` is integrated into main-worktree `dev`, built, installed and reloaded in the existing isolated app.
 `npm run check` passed all **338 tests**, formatting, strict types and build.
@@ -164,7 +166,7 @@ The full unattended native smoke was attempted but still fails on reading-contro
 Local evidence: `.sandbox/evidence/native-reading/clipping-centred-installed.{json,png}` and `clipping-centred-deployment.json`.
 This proves installation, reload, command removal, alias-aware Base creation, approved schema setup and visible editor choices, not a reliable complete relationship-flow smoke or physical-device behavior.
 
-### Inline grey relationship pills
+#### Inline grey relationship pills
 
 Runtime `d032240` replaces the separate label/destination rows with one grey phrase pill per destination, inline beside the purple owner type.
 The native reading view was checked with the actual **written by Truth** and **related to Zen** relationships.
@@ -174,7 +176,7 @@ Evidence: `.sandbox/evidence/native-reading/inline-grey-relationships.{json,png}
 The shared reading/CM6 renderer and navigation regressions pass in the **342-test** automated suite.
 This focused native check does not replace the still-outstanding reliable full enrichment smoke or physical-device proof.
 
-### Compact editor and native tag spacing
+#### Compact editor and native tag spacing
 
 Runtime `2b94b0c` is installed and loaded, including the separately authored reading-control change `4ad6ef0`.
 The installed runtime SHA-256 is `08fe6783ab03978812dae4c09ee87997533ef75802f437c1e53467e1577baa97`; installed artifacts match `dist/`.
@@ -193,7 +195,7 @@ Evidence is under `.sandbox/evidence/native-reading/`: `compact-editor-before.js
 The native write fixture was exercised in a freshly opened and revealed article tab after reload.
 These focused checks do not certify reliable refresh of every already-open pane, the full unattended Keep/enrichment smoke, physical devices or arbitrary Base enforcement.
 
-### Historical typed-note desktop evidence, not current-model proof
+#### Historical typed-note desktop evidence, not current-model proof
 
 The old scenario passed on **Obsidian 1.15.1**, unchanged **Fileclass 0.2.15**, runtime commit `2f81ec9`.
 It included the rejected source-footnote model and below-paragraph title/Edit controls, so it does **not** verify this correction.
@@ -201,7 +203,7 @@ Its report remains `.sandbox/evidence/native-reading/typed-notes-host.json`, art
 The earlier command recognised all twelve schemas and preserved occupied paths; it did not prove fresh creation of the nine added schemas or the later relationships/Base.
 The native Modal focus-state collision found then remains fixed; its mock regression remains useful, independently of the superseded flow.
 
-## Recorded evidence and limits
+## Initial schema-loader evidence and limits
 
 - Clean dependency installation, strict typecheck, and browser bundle passed. Automated suite: **23 passed**, including bundle declarations, create-only loading, occupied files/directories, missing configuration, cancellation, interrupted/uncertain writes, delayed metadata, plugin identity changes, and sandbox containment/update safety.
 - Native **Obsidian 1.14.4**, Fileclass **0.2.15 / public API 1.1**: fresh command loading passed; all three lowercase schemas were recognised without restarting Fileclass; sample notes bound through `kind`. Native settings and occupied-path checks passed too.

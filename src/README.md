@@ -9,7 +9,7 @@
 | `feeds/`              | Offline subscriptions, explicit RSS/Atom import and retention-safe manual deletion | `host.ts`, `commands.ts`                                   |
 | `reading/`            | Native reading, routing, screenful controls, bookmarks and dog-ear                 | `router.ts`, `position-view.ts`                            |
 | `states/`             | Reading-state transitions, queue sessions and native-preview queue controls        | `host.ts`, `navigation.ts`, `session.ts`, `article-bar.ts` |
-| `watch/`              | YouTube playback, Defuddle transcripts, metadata and independent resume            | `host.ts`, `view.ts`, `player.ts`, `store.ts`              |
+| `watch/`              | YouTube playback, transcripts, independent resume and desktop video caching         | `host.ts`, `view.ts`, `cache-host.ts`, `cache.ts`          |
 | `marking/`            | Clipping, typed creation/classification, source references and contextual edits    | `host.ts`, `typed-note-service.ts`, `typed-note-ui.ts`     |
 | `marking/highlights/` | Ephemeral reverse index, derived highlights and note-owned pill presentation       | `host.ts`, `index.ts`, `note-pills.ts`                     |
 | `schemas/`            | Trusted bundled assets and create-only Fileclass schema loading                    | `commands.ts`, `loading.ts`                                |
@@ -26,6 +26,7 @@
 - `platform/youtube.ts` recognizes saved YouTube destinations and safe playback/time links without redefining capture identity.
 - `watch/store.ts` guards playback position, transcript bookmark, title and append-only transcript saves. Missing Number schema disables only playback writes, not transcript retrieval/import.
 - `watch/host.ts` connects the native view, title lookup and transcript sections without importing peer features. `watch/captions.ts` wraps the existing asynchronous Defuddle extractor and literal-safe transcript import; `watch/http.ts` bridges its bounded public requests to native HTTP.
+- `watch/cache.ts` owns the serialized desktop cache policy, including fresh membership checks, retries and shared-reference Done cleanup. `watch/cache-host.ts` wires it to Obsidian, Sync readiness and optional Fileclass-backed status writes. The desktop-only `watch/desktop-cache.mjs` owns download, validation, publication and the local ownership ledger; it is dynamically imported only on desktop. `watch/local-video.ts` defines the attachment path and size budget; `watch/local-player.ts` adapts that attachment to Watch playback. See the [local-video contract](../specs/features/local-watch-video.md) for ownership and proof limits.
 - `marking/transcript-selection.ts` maps selectable transcript projections to exact saved paragraph offsets; `transcript-capture.ts` invokes the existing clipping writer.
 - `platform/sync.ts` is a narrow read-only Obsidian Sync readiness adapter; unknown enabled-provider shapes fail closed.
 - `feeds/import-safety.ts` owns bounded settling and revision-checked create permits; feed commands own advisory post-Sync duplicate notices and review.

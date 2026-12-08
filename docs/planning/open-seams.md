@@ -68,17 +68,10 @@ Only unanswered questions belong here.
 
 ## Opening and navigation integration
 
-**Question:** How do article-default Reader routing, explicit Markdown escape, and the separate state interface compose in real Obsidian navigation?
+**Selected direction:** Native Markdown reading mode with vertical hardware screenful stepping; horizontal book columns are not part of the selected interaction. The [reading spec](../../specs/features/reading.md) owns the current contract and desktop proof limits.
 
-- The [earlier source-only comparison](../research/261125-reader-view-options.md) recommended a dedicated file view. Wannes then authorised a native-reading-mode feasibility prototype, not a production architecture. The [native-host findings](../research/261125-native-reading-feasibility.md) now recommend native Markdown reading mode if instant vertical screenfuls are acceptable; preserve horizontal book pages through the dedicated-view direction otherwise. Internal-wrapper columns reached content but broke native paragraph-citation navigation. The paged interaction still requires a human choice; physical-device evidence remains outstanding.
-- Define what counts as a normal open and how long an explicit view choice persists.
-- Cover links, tabs, back/forward, moved files, and source-citation entry.
-- Preserve reading position, dog-ear behavior, and filtered article navigation without moving state ownership into rendering.
-- Reconcile existing queue/selection shortcuts and toolbar controls with separate interfaces and the removal of standalone highlights.
-
-**Next decision:** Native reading mode with instant screenful steps, or preserved horizontal book pages with a dedicated file view. The completed throwaway proof is not permission to change the paged interaction silently.
-**Next artifact:** Small opening/navigation contract plus real-host acceptance scenarios for the chosen direction, not a redesign of all reading screens.
-**Candidate ticket:** Focused investigation and human-led decision where host constraints require tradeoffs.
+- The [earlier source-only comparison](../research/261125-reader-view-options.md) recommended a dedicated file view for horizontal pages. The later [native-host findings](../research/261125-native-reading-feasibility.md) showed that forced columns broke native paragraph navigation. This comparison is historical context, not an open architecture decision; physical-device evidence remains outstanding.
+**Remaining work:** Verify routing, source-focus, links, tabs and moved-file behavior beyond the current desktop fixtures, then test physical devices. The reading and state-management specs own the implemented navigation contracts. Earlier prototype findings alone do not authorize changes to the selected interaction.
 
 ## Extraction lifecycle
 
