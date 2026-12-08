@@ -37,14 +37,14 @@ test('the actual CJS mobile cache adapter never requires Node or starts desktop 
     new AbortController().signal,
   );
   assert.equal(resultCache, undefined);
-  assert.deepEqual(requires, ['obsidian']);
+  assert.deepEqual([...new Set(requires)], ['obsidian']);
 });
 
 test('desktop host reconciles on layout/metadata/online/poll and aborts when unloaded', async () => {
   const { registerWatchVideoCache, calls } = await bundleTest(
     "export {registerWatchVideoCache} from './src/watch/cache-host.ts'; export {calls} from './src/watch/desktop-cache.mjs';",
     {
-      obsidian: 'export const Platform = {isDesktopApp: true};',
+      obsidian: `export const Platform = {isDesktopApp: true}; export {TFile} from '${new URL('./support/queue-host.mjs', import.meta.url).href}'; export {Notice} from '${new URL('./support/obsidian.mjs', import.meta.url).href}';`,
       configure(builder) {
         builder.onResolve({ filter: /desktop-cache\.mjs$/ }, () => ({
           path: 'cache-port',
@@ -136,7 +136,7 @@ test('desktop host reconciles on layout/metadata/online/poll and aborts when unl
     assert.deepEqual(calls.at(-1), ['remove', 'CUNVluN4aXo']);
     state = 'inbox';
     assert.equal(command.id, 'cache-watch-videos');
-    assert.equal(command.name, 'Cache Watch videos now');
+    assert.equal(command.name, 'Cache all Watch videos');
     const beforeManual = calls.length;
     assert.equal(command.checkCallback(true), true);
     await coordinator.whenIdle();

@@ -94,6 +94,8 @@ test('adapter uses Fileclass membership and its validated writer, not a binding 
         'source',
         'author',
         'playback_seconds',
+        'video_cache_status',
+        'video_cache_error',
       ],
     },
   ]);
@@ -107,6 +109,28 @@ test('adapter uses Fileclass membership and its validated writer, not a binding 
   assert.equal(values.extraction, 'complete');
   assert.equal(values.custom, 'kept');
   assert.equal(f.content().split('---\n')[2], 'User **writing**.\n');
+});
+
+test('Watch status/error survive the real Fileclass column projection', async () => {
+  const f = fixture();
+  const values = {
+    url: 'https://youtu.be/abcdefghijk',
+    title: 'Video',
+    reading: 'later',
+    video_cache_status: 'failed',
+    video_cache_error: 'Provider requires sign-in.',
+  };
+  f.api.listNotes = async (_name, { columns }) => [
+    {
+      path: 'Video.md',
+      values: Object.fromEntries(
+        columns.filter((key) => key in values).map((key) => [key, values[key]]),
+      ),
+    },
+  ];
+  const [entry] = await f.queues.watchEntries();
+  assert.equal(entry.cacheStatus, 'failed');
+  assert.equal(entry.cacheError, 'Provider requires sign-in.');
 });
 
 test('adapter refuses unavailable Fileclass or schema, rather than reporting empty results', async () => {

@@ -32,6 +32,8 @@ export function createReadingQueues(
             'source',
             'author',
             'playback_seconds',
+            'video_cache_status',
+            'video_cache_error',
           ],
         }),
       );

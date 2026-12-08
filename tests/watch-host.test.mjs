@@ -27,6 +27,7 @@ function fixture({
   frontmatter = `kind: article\nsource: ${url}\ntitle: A meaningful title\n`,
   mobile = false,
   trash,
+  cache,
 } = {}) {
   const document = documentFixture();
   const proto = document.defaultView.HTMLElement.prototype;
@@ -143,6 +144,7 @@ function fixture({
         return 'Done';
       },
       trash,
+      cache,
       segments(snapshot) {
         calls.segments++;
         return transcriptParagraphs(snapshot);
@@ -185,6 +187,36 @@ function fixture({
     signal,
   };
 }
+
+test('individual Cache resolves the current saved canonical video without navigation or metadata writes', async () => {
+  const calls = [];
+  const f = fixture({ cache: async (file, id) => calls.push([file.path, id]) });
+  const before = f.bytes();
+  assert.equal(typeof f.host.cache, 'function');
+  await f.host.cache(f.file.path);
+  assert.deepEqual(calls, [['Video.md', 'abcdefghijk']]);
+  assert.equal(f.bytes(), before);
+  assert.deepEqual(f.leaf.states, []);
+  f.setBytes(before.replace(url, 'https://youtu.be/12345678901'));
+  await f.host.cache(f.file.path);
+  assert.deepEqual(calls.at(-1), ['Video.md', '12345678901']);
+  for (const changed of [
+    before.replace('kind: article', 'kind: other'),
+    before.replace('kind: article', 'kind: [article, 42]'),
+    before.replace('kind: article', 'kind: article\nreading: done'),
+    before.replace(url, 'https://www.youtube.com/@channel'),
+    before.replace(url, 'https://www.youtube.com/playlist?list=PL123'),
+  ]) {
+    f.setBytes(changed);
+    await f.host.cache(f.file.path);
+    assert.equal(calls.length, 2, 'rebound, Done or non-video note must not be queued');
+  }
+  f.signal.abort();
+  await f.host.cache(f.file.path);
+  assert.equal(calls.length, 2, 'unloaded host cannot queue');
+  const unavailable = fixture();
+  assert.equal(unavailable.host.cache, undefined, 'mobile/unconfigured host has no cache action');
+});
 
 test('explicit host open requests playback only on the refreshed, still-active Watch file', async () => {
   setOnline(false);

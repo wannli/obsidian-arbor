@@ -647,6 +647,81 @@ test('read capability is observational and cannot authorize a later save after s
   assert.equal(f.bytes(), snapshot.snapshot);
 });
 
+test('watch progress save merges only cache-metadata drift into the latest note', async () => {
+  const f = fixture();
+  const snapshot = f.bytes();
+  const current = snapshot.replace(
+    'custom: yes',
+    'custom: yes\nvideo_cache_status: downloading\nvideo_cache_error: "Temporary failure."',
+  );
+  f.setBytes(current);
+  const saved = await f.store.save(f.file, snapshot, { playback_seconds: 22 });
+  const properties = parse(saved.split('---\n')[1]);
+  assert.equal(properties.playback_seconds, 22);
+  assert.equal(properties.video_cache_status, 'downloading');
+  assert.equal(properties.video_cache_error, 'Temporary failure.');
+  assert.ok(saved.endsWith('Body\r\n'));
+});
+
+test('progress writes reject cache metadata mixed with any foreign note or binding change', async () => {
+  for (const changed of [
+    (snapshot) => snapshot.replace('Body', 'Changed body'),
+    (snapshot) => snapshot.replace('kind: article', 'kind: clipping'),
+    (snapshot) => snapshot.replace('custom: yes', 'custom: no'),
+  ]) {
+    const f = fixture();
+    const snapshot = f.bytes();
+    f.setBytes(
+      changed(snapshot).replace('bookmark: old', 'bookmark: old\nvideo_cache_status: cached'),
+    );
+    await assert.rejects(
+      f.store.save(f.file, snapshot, { playback_seconds: 22 }),
+      /changed after watch progress/u,
+    );
+  }
+});
+
+test('transcript append merges cache-only frontmatter drift without rewriting cache metadata', async () => {
+  const f = transcriptFixture();
+  const snapshot = f.bytes();
+  const current = snapshot.replace(
+    'kind: article',
+    'kind: article\nvideo_cache_status: failed\nvideo_cache_error: "Temporary tool failure."',
+  );
+  f.setBytes(current);
+  const saved = await f.store.appendTranscript(
+    f.file,
+    snapshot,
+    'M7lc1UVf-VE',
+    '**0:00** New caption.',
+  );
+  assert.ok(saved.startsWith(current));
+  assert.equal(parse(saved.split('---\n')[1]).video_cache_status, 'failed');
+  assert.equal(parse(saved.split('---\n')[1]).video_cache_error, 'Temporary tool failure.');
+});
+
+test('transcript append rejects cache metadata mixed with body, binding or unrelated frontmatter edits', async () => {
+  for (const changed of [
+    (snapshot) => snapshot.replace('Human writing', 'Changed human writing'),
+    (snapshot) => snapshot.replace('kind: article', 'kind: clipping'),
+    (snapshot) =>
+      snapshot.replace(
+        'url: https://youtu.be/M7lc1UVf-VE',
+        'url: https://youtu.be/M7lc1UVf-VE\ncustom: changed',
+      ),
+  ]) {
+    const f = transcriptFixture();
+    const snapshot = f.bytes();
+    const foreign = changed(snapshot).replace('---\n', '---\nvideo_cache_status: cached\n');
+    f.setBytes(foreign);
+    await assert.rejects(
+      f.store.appendTranscript(f.file, snapshot, 'M7lc1UVf-VE', '**0:00** New caption.'),
+      /changed after transcript capture/u,
+    );
+    assert.equal(f.bytes(), foreign);
+  }
+});
+
 test('read permits missing playback, preserves zero, and save changes only requested fields and preserves body', async () => {
   const f = fixture();
   assert.equal((await f.store.read(f.file)).seconds, 0);

@@ -21,6 +21,8 @@ export interface WatchEntry {
   state?: ReadingState;
   author?: unknown;
   playbackSeconds?: unknown;
+  cacheStatus?: unknown;
+  cacheError?: unknown;
   bookmark?: unknown;
   published?: unknown;
 }
@@ -99,6 +101,8 @@ export class ReadingQueues<File> {
             ...(isReadingState(values.reading) ? { state: values.reading } : {}),
             author: values.author,
             playbackSeconds: values.playback_seconds,
+            cacheStatus: values.video_cache_status,
+            cacheError: values.video_cache_error,
             bookmark: values.bookmark,
             published: values.published,
           },

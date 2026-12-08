@@ -27,6 +27,8 @@ export function guardedNoteStore(
   options: {
     editorPolicy: 'forbid' | 'matching';
     check?: () => void;
+    /** Precommit-only readiness guard; own writes may legitimately change readiness afterward. */
+    beforeCommit?: () => void;
   },
 ): GuardedNoteStore {
   const check = options.check ?? (() => {});
@@ -72,6 +74,7 @@ export function guardedNoteStore(
         await app.vault.process(file, (current) => {
           check();
           if (!sameFile(app, file) || !matches(expected) || current !== expected) throw mismatch;
+          options.beforeCommit?.();
           return replacement;
         });
       } catch (error) {

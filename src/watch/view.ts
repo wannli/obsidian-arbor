@@ -7,6 +7,7 @@ import type { WatchPlayback, WatchPlayerCallbacks } from './player.ts';
 import { LocalWatchPlayer } from './local-player.ts';
 import { formatTime, transcriptPresentation } from '../platform/transcript.ts';
 import { previewInputAllowed } from '../platform/preview-input.ts';
+import { cacheMetadataOnlyChange } from '../platform/note/watch-cache-metadata.ts';
 
 export const watchViewType = 'arbor-youtube-watch';
 export interface WatchSegment {
@@ -73,6 +74,7 @@ export interface WatchServices {
   parseTranscript?(text: string): { markdown: string; language?: string };
   markdown(file: TFile, leaf: WorkspaceLeaf): Promise<void>;
   done(file: TFile): Promise<string>;
+  cache?(file: TFile): Promise<void>;
   trash?(
     file: TFile,
     current: () => boolean,
@@ -221,7 +223,7 @@ export class WatchView extends ItemView {
     await super.setState(state, result);
     if (!this.closed && generation === this.generation) this.startWhenActive();
   }
-  async refreshIfChanged(): Promise<void> {
+  async refreshIfChanged(options: { cacheMetadataOnly?: boolean } = {}): Promise<void> {
     await this.flush();
     const file = this.file,
       generation = this.generation,
@@ -229,6 +231,21 @@ export class WatchView extends ItemView {
     if (!file || this.closed) return;
     const latest = await this.services.read(file);
     if (this.closed || this.file !== file || generation !== this.generation) return;
+    // A background cache callback may adopt only parser-proven cache metadata.
+    // It must never reload unrelated edits or hand off an active player.
+    const metadataChanged =
+      latest.snapshot !== this.snapshot && cacheMetadataOnlyChange(this.snapshot, latest.snapshot);
+    if (options.cacheMetadataOnly) {
+      if (latest.snapshot !== this.snapshot && !metadataChanged) return;
+      this.doc = latest;
+      this.snapshot = latest.snapshot;
+      return;
+    }
+    if (metadataChanged && latest.localVideoUrl === this.playbackLocalVideoUrl) {
+      this.doc = latest;
+      this.snapshot = latest.snapshot;
+      return;
+    }
     // Own queued writes can finish during this read. Neither an old observation of
     // our starting snapshot nor the newly adopted snapshot justifies a live reset.
     if (
@@ -339,8 +356,21 @@ export class WatchView extends ItemView {
       this.updateTimeLinks();
       this.renderInspectionControls();
     });
+    const cacheAction = this.services.cache
+      ? this.addAction('download', 'Cache video', () => {
+          const file = this.file;
+          if (file && !this.closed && !this.closing && this.doc?.destination.kind === 'video')
+            void this.services.cache!(file).catch((error) => {
+              if (this.file === file && !this.closed && !this.closing)
+                this.statusText(error instanceof Error ? error.message : String(error), true);
+            });
+        })
+      : undefined;
+    if (cacheAction) cacheAction.dataset.watchCacheAction = 'true';
+    cacheAction?.addEventListener('mousedown', (event) => event.preventDefault());
     this.headerActions = [
       this.youtubeAction,
+      ...(cacheAction ? [cacheAction] : []),
       this.addAction('file-pen-line', 'Open Markdown', () => void this.openMarkdown()),
       this.addAction('archive', 'Done', () => void this.markDone()),
       this.clipAction,
@@ -353,6 +383,7 @@ export class WatchView extends ItemView {
   }
   async onClose(): Promise<void> {
     this.closing = true;
+    this.renderInspectionControls();
     this.browsePaused = false;
     this.returnPlayback?.remove();
     this.returnPlayback = undefined;
@@ -1009,6 +1040,18 @@ export class WatchView extends ItemView {
       this.doc?.playbackSupported !== false && !this.conflict,
     );
     update(this.returnAction, this.inspecting !== undefined);
+    const cacheAction = this.headerActions.find(
+      (action) => action.dataset.watchCacheAction === 'true',
+    );
+    update(
+      cacheAction,
+      this.doc?.destination.kind === 'video',
+      !this.busy &&
+        this.trashGeneration !== this.generation &&
+        !this.conflict &&
+        !this.closed &&
+        !this.closing,
+    );
   }
   private listen(target: EventTarget, type: string, listener: EventListener): void {
     target.addEventListener(type, listener);
@@ -1106,7 +1149,8 @@ export class WatchView extends ItemView {
     if (this.closed || this.closing) return;
     this.captureSelection();
     const selected = this.selection,
-      file = this.file;
+      file = this.file,
+      generation = this.generation;
     if (!selected || !file) {
       new Notice('Select a passage within ordinary transcript prose to keep a clipping.');
       return;
@@ -1117,7 +1161,27 @@ export class WatchView extends ItemView {
     this.renderInspectionControls();
     try {
       const result = await this.enqueue(async () => {
-        const saved = await this.services.clip(file, this.snapshot, selected.parts, seconds);
+        const latest = await this.services.read(file);
+        if (this.file !== file || this.closed || generation !== this.generation)
+          throw new Error('The Watch source changed before clipping.');
+        if (latest.snapshot !== this.snapshot) {
+          if (!cacheMetadataOnlyChange(this.snapshot, latest.snapshot))
+            throw new Error('The note changed before clipping; reload source before continuing.');
+          this.snapshot = latest.snapshot;
+          this.doc = latest;
+        }
+        const freshSelection = this.projectSelection();
+        const sameParts =
+          freshSelection?.parts.length === selected.parts.length &&
+          freshSelection.parts.every(
+            (part, index) =>
+              part.index === selected.parts[index].index &&
+              part.from === selected.parts[index].from &&
+              part.to === selected.parts[index].to,
+          );
+        if (!freshSelection || freshSelection.text !== selected.text || !sameParts)
+          throw new Error('The selected passage changed before clipping; select it again.');
+        const saved = await this.services.clip(file, this.snapshot, freshSelection.parts, seconds);
         if (this.file !== file || this.closed) return saved;
         this.snapshot = saved.snapshot;
         const doc = await this.services.read(file);

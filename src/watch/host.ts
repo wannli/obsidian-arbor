@@ -8,6 +8,7 @@ import { notify } from '../platform/notice.ts';
 import { articleTitle } from '../platform/article-order.ts';
 import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontmatter.ts';
 import { guardedNoteStore } from '../platform/note/guarded-store.ts';
+import { pinFileclass } from '../platform/fileclass.ts';
 import { httpGet } from '../platform/http.ts';
 import { youtubeDestination, youtubeFromProperties } from '../platform/youtube.ts';
 import { createWatchStore } from './store.ts';
@@ -29,6 +30,7 @@ interface Actions {
   markdown(file: TFile, leaf: WorkspaceLeaf): Promise<void>;
   done(file: TFile): Promise<string>;
   trash?: WatchServices['trash'];
+  cache?: (file: TFile, videoId: string) => Promise<void>;
   segments(snapshot: string): WatchSegment[];
   canClip: WatchServices['canClip'];
   decorateClippings?: WatchServices['decorateClippings'];
@@ -102,8 +104,8 @@ export class WatchHost {
   private readonly captions;
   constructor(
     private readonly app: App,
-    getFileclass: () => unknown,
-    articleClass: () => string,
+    private readonly getFileclass: () => unknown,
+    private readonly articleClass: () => string,
     private readonly signal: AbortSignal,
     private readonly actions: Actions,
   ) {
@@ -194,6 +196,7 @@ export class WatchHost {
           parseTranscript: parsePastedTranscript,
           markdown: this.actions.markdown,
           done: this.actions.done,
+          cache: this.actions.cache ? (file) => this.cacheVideo(file.path) : undefined,
           trash: trash
             ? async (file, current) => {
                 const active = () => !this.signal.aborted && current();
@@ -231,6 +234,53 @@ export class WatchHost {
     const destination = youtubeDestination(entry.url);
     return destination?.kind === 'video' && !!this.localVideoUrl(destination.videoId);
   };
+  /** Desktop controls are absent entirely when the composed host has no downloader. */
+  get cache(): ((path: string) => Promise<void>) | undefined {
+    return this.actions.cache ? this.cacheVideo : undefined;
+  }
+  private readonly cacheVideo = async (path: string): Promise<void> => {
+    try {
+      if (this.signal.aborted || !this.actions.cache) return;
+      const pinned = pinFileclass(this.getFileclass, ['explain'], this.signal);
+      const className = this.articleClass().trim();
+      const file = this.file(path);
+      const saved = await this.store.read(file);
+      pinned.check();
+      if (this.file(path) !== file || this.articleClass().trim() !== className)
+        throw new Error('The video note or article configuration changed.');
+      const values = frontmatterProperties(saved.snapshot);
+      const binding = values[pinned.bindingProperty];
+      if (
+        binding !== className &&
+        !(
+          Array.isArray(binding) &&
+          binding.every((name) => typeof name === 'string') &&
+          binding.includes(className)
+        )
+      )
+        throw new Error('The saved note is no longer bound to the article Fileclass.');
+      const destination = youtubeFromProperties(values);
+      if (destination?.kind !== 'video' || !destination.videoId)
+        throw new Error('Only individual YouTube videos can be cached, not channels or playlists.');
+      if (values.reading === 'done')
+        throw new Error('Move this video out of Done before caching it.');
+      await this.actions.cache(file, destination.videoId);
+      if (!this.signal.aborted)
+        notify(
+          'Video caching requested. See video_cache_status in Properties; reselect the video after it is Cached to use the local copy.',
+        );
+    } catch (error) {
+      if (!this.signal.aborted) notify(`Video caching: ${errorMessage(error)}`);
+    }
+  };
+  async refreshCacheMetadata(file: TFile): Promise<void> {
+    if (this.signal.aborted) return;
+    for (const leaf of this.app.workspace.getLeavesOfType(watchViewType)) {
+      const view = leaf.view;
+      if (view instanceof WatchView && view.file === file)
+        await view.refreshIfChanged({ cacheMetadataOnly: true });
+    }
+  }
   playbackObservation(leaf: WorkspaceLeaf): WatchPlaybackObservation | undefined {
     if (this.signal.aborted) return;
     const view = leaf.view;

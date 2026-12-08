@@ -48,11 +48,20 @@ See [the Watch contract and proof limits](specs/features/youtube-watch.md), [cen
 
 ### Automatic local video for iPhone
 
-While desktop Obsidian is open, Arbor automatically caches single videos in **unfinished Watch entries** as compatible MP4 attachments. Done videos leave Watch and appear in the **Archive (Done)** queue; they are not eligible for downloading. It checks at startup, when notes change, after reconnection, and periodically after Sync settles. Downloads run one at a time; failures retry independently without blocking other videos. There is no per-video offline button or cache-status UI. Watch prefers a present local file over the YouTube iframe, including offline.
+While desktop Obsidian is open, Arbor automatically caches single videos in **unfinished Watch entries** as compatible MP4 attachments. Done videos leave Watch and appear in the **Archive (Done)** queue; they are not eligible for downloading. It checks at startup, when notes change, after reconnection, and periodically after Sync settles. Downloads run one at a time; failures retry independently without blocking other videos. Watch prefers a present local file over the YouTube iframe, including offline. The sidebar shows job stages and **Cached** when the MP4 is available on this device.
 
 Moving a video to **Done** archives it and removes its unchanged managed MP4 only when every video reference to the same ID is Done. Reaching the end of playback never marks a video Done automatically. An unfinished or unknown-state reference keeps the shared file. Removed/reclassified notes alone do not authorize deletion; source notes, transcripts and clippings remain intact.
 
-For an immediate rescan and retry, use the desktop command palette: **Arbor: Cache Watch videos now**. This clears download retry backoff, not Sync, membership or ownership safeguards; it never downloads Done entries. Merely displaying the command palette does not start downloads.
+For one video, use **Cache video** in its Watch **…** menu or header, or **Arbor: Cache current Watch video**. For all unfinished Watch videos, use **Arbor: Cache all Watch videos**. Automatic caching remains enabled. An individual request prioritizes that video and clears only its failure backoff; the all-video command clears all failure backoffs. Neither bypasses Sync, membership or ownership safeguards, downloads Done entries, or starts work merely because the palette is displayed.
+
+Add optional **Input** fields `video_cache_status` and `video_cache_error` to your configured article Fileclass schema. New supplied schemas include them; **Load supplied Fileclass schemas** does not upgrade existing definitions. Caching can continue without these declarations, but YAML status cannot be saved until they are present.
+
+```yaml
+video_cache_status: failed
+video_cache_error: YouTube requires sign-in or bot verification.
+```
+
+Statuses are `queued`, `downloading`, `encoding`, `cached`, `failed`, and `not_cached` after authorized Done cleanup. A new attempt or success clears the failure reason. The fields sync with the note, so `cached` records the job's outcome, not availability on every device. Without a local MP4, the sidebar shows **Awaiting video sync** instead of **Cached**. A YouTube sign-in screen is an embedded-player restriction; caching may also fail, and Arbor does not bypass those restrictions.
 
 The explicit terminal command also remains available:
 

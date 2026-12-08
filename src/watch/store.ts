@@ -11,6 +11,7 @@ import {
 } from '../platform/fileclass.ts';
 import { MAX_BOOKMARK_LENGTH } from '../platform/limits.ts';
 import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontmatter.ts';
+import { cacheMetadataOnlyChange } from '../platform/note/watch-cache-metadata.ts';
 import { youtubeFromProperties } from '../platform/youtube.ts';
 import { transcriptTime } from './transcript.ts';
 
@@ -190,7 +191,7 @@ export function createWatchStore(
       const { check } = await inspect(file, undefined, verifySource);
       const store = guardedNoteStore(app, file, { editorPolicy: 'matching', check });
       const before = await store.read();
-      if (before !== snapshot)
+      if (before !== snapshot && !cacheMetadataOnlyChange(snapshot, before))
         throw new Error('The note changed after transcript capture; nothing was appended.');
       const body = splitFrontmatter(before).body;
       const existing = transcriptContent(body);
@@ -256,7 +257,7 @@ export function createWatchStore(
       const { check } = await inspect(file, required);
       const store = guardedNoteStore(app, file, { editorPolicy: 'matching', check });
       const before = await store.read();
-      if (before !== snapshot)
+      if (before !== snapshot && !cacheMetadataOnlyChange(snapshot, before))
         throw new Error('The note changed after watch progress capture; progress was not written.');
       const frontmatter = splitFrontmatter(before);
       const document = parseDocument(frontmatter.yaml, { uniqueKeys: true });

@@ -1,5 +1,5 @@
 import { notify } from './platform/notice.ts';
-import { Plugin } from 'obsidian';
+import { Platform, Plugin } from 'obsidian';
 import { httpGet } from './platform/http.ts';
 import { errorMessage } from './platform/async.ts';
 import type { TFile, WorkspaceLeaf } from 'obsidian';
@@ -101,6 +101,13 @@ export default class ArborPlugin extends Plugin {
           return check;
         });
       },
+      cache: Platform.isDesktopApp
+        ? async (_file, videoId) => {
+            if (!this.videoCache)
+              throw new Error('Video caching is still starting; try again shortly.');
+            this.videoCache.requestVideo(videoId);
+          }
+        : undefined,
       segments: transcriptParagraphs,
       canClip: (snapshot, parts) => {
         try {
@@ -298,7 +305,24 @@ export default class ArborPlugin extends Plugin {
       this,
       () => this.queues.watchEntries(),
       this.lifetime.signal,
+      {
+        getFileclass: () => this.getFileclass(),
+        articleClass: () => this.articleClass,
+        refreshMetadata: (file) => this.watch.refreshCacheMetadata(file),
+      },
     );
+    if (this.videoCache)
+      this.addCommand({
+        id: 'cache-current-watch-video',
+        name: 'Cache current Watch video',
+        checkCallback: (checking) => {
+          const file = this.watch.activeFile();
+          const cache = this.watch.cache;
+          if (this.lifetime.signal.aborted || !file || !cache) return false;
+          if (!checking) void cache(file.path);
+          return true;
+        },
+      });
   }
 
   onunload(): void {

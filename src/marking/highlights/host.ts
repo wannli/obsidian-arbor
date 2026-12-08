@@ -2,6 +2,7 @@ import { notify as notifyUser } from '../../platform/notice.ts';
 import { MarkdownRenderChild, MarkdownView, SuggestModal, editorInfoField } from 'obsidian';
 import { errorMessage as describeError } from '../../platform/async.ts';
 import { frontmatterProperties, splitFrontmatter } from '../../platform/note/frontmatter.ts';
+import { readWatchCacheMetadata } from '../../platform/note/watch-cache-metadata.ts';
 import { lineOffset } from '../../platform/note/offsets.ts';
 import { transcriptPresentation } from '../../platform/transcript.ts';
 import {
@@ -49,7 +50,7 @@ interface TranscriptMount {
   dispose(): void;
 }
 
-/** Only reading-position metadata may change without invalidating source passages or link resolution. */
+/** Reading-position/cache metadata may change without invalidating source passages or link resolution. */
 function sameClippingSource(previous: string, next: string): boolean {
   if (previous === next) return true;
   const before = splitFrontmatter(previous),
@@ -67,11 +68,29 @@ function sameClippingSource(previous: string, next: string): boolean {
       Array.isArray(b)
     )
       return false;
-    const entries = (value: object) =>
+    const entries = (value: object, ignored: readonly string[]) =>
       Object.entries(value)
-        .filter(([key]) => !['bookmark', 'dog_ear', 'playback_seconds'].includes(key))
+        .filter(([key]) => !ignored.includes(key))
         .sort(([a], [b]) => a.localeCompare(b));
-    return JSON.stringify(entries(a)) === JSON.stringify(entries(b));
+    const readingPosition = ['bookmark', 'dog_ear', 'playback_seconds'];
+    const samePositionOnly =
+      JSON.stringify(entries(a, readingPosition)) === JSON.stringify(entries(b, readingPosition));
+    const cacheKeys = ['video_cache_status', 'video_cache_error'];
+    const cacheValuesSame = cacheKeys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(a, key) ===
+          Object.prototype.hasOwnProperty.call(b, key) &&
+        JSON.stringify((a as Record<string, unknown>)[key]) ===
+          JSON.stringify((b as Record<string, unknown>)[key]),
+    );
+    // Preserve the legacy position-only path without imposing new YAML restrictions
+    // when cache metadata is unchanged (including authored anchors and tags).
+    if (cacheValuesSame) return samePositionOnly;
+    // Validate cache keys only when their drift needs the new exception.
+    readWatchCacheMetadata(previous);
+    readWatchCacheMetadata(next);
+    const operational = [...readingPosition, ...cacheKeys];
+    return JSON.stringify(entries(a, operational)) === JSON.stringify(entries(b, operational));
   } catch {
     return false;
   }

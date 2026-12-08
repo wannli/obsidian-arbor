@@ -341,10 +341,11 @@ function hostFixture(trailing = '', withPills = false) {
   };
 }
 
-function transcriptHostFixture() {
+function transcriptHostFixture({ transformSource } = {}) {
   const f = fixture();
   f.source.content =
     '---\nkind: article\nurl: https://youtu.be/abcdefghijk\ntitle: Human title\ncustom: keep\n---\n\n## Transcript\n\n0:12 · Before **rich words** after. ^arbor-a\n\n1:00 · Before **rich words** after. ^other\n';
+  if (transformSource) f.source.content = transformSource(f.source.content);
   const root = document.createElement('div');
   root.className = 'arbor-watch';
   document.body.append(root);
@@ -419,6 +420,59 @@ test('projected transcript mounts reuse native marks, owner pills, editing and s
     assert.equal(document.querySelector('style[data-arbor-note-pills]'), null);
   } finally {
     f.dispose();
+  }
+});
+
+test('legacy position-only updates retain marks with authored YAML anchors when cache fields are unchanged', async () => {
+  const f = transcriptHostFixture({
+    transformSource: (content) => content.replace('custom: keep', 'custom: &kept keep'),
+  });
+  try {
+    await wait();
+    const element = f.paragraphs[0].element;
+    assert.equal(element.querySelector('.arbor-clipped')?.textContent, 'rich words');
+    assert.equal(element.querySelectorAll('.arbor-note-pills').length, 1);
+    f.source.content = f.source.content.replace(
+      'custom: &kept keep',
+      'custom: &kept keep\nplayback_seconds: 24\nbookmark: New resume point',
+    );
+    f.notify('vault', 'modify', f.source);
+    f.notify('metadata', 'changed', f.source);
+    f.notify('metadata', 'resolved');
+    await wait();
+    assert.equal(element.querySelector('.arbor-clipped')?.textContent, 'rich words');
+    assert.equal(element.querySelectorAll('.arbor-note-pills').length, 1);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('projected transcript marks and owner pills survive cache status and combined progress metadata edits', async () => {
+  for (const update of [
+    (content) => content.replace('kind: article', 'kind: article\nvideo_cache_status: downloading'),
+    (content) =>
+      content.replace(
+        'kind: article',
+        'kind: article\nplayback_seconds: 24\nbookmark: Resume point\nvideo_cache_status: cached\nvideo_cache_error: ""',
+      ),
+  ]) {
+    const f = transcriptHostFixture();
+    try {
+      await wait();
+      const element = f.paragraphs[0].element;
+      assert.equal(element.querySelector('.arbor-clipped')?.textContent, 'rich words');
+      assert.equal(element.querySelectorAll('.arbor-note-pills').length, 1);
+      f.source.content = update(f.source.content);
+      f.notify('vault', 'modify', f.source);
+      f.notify('metadata', 'changed', f.source);
+      f.notify('metadata', 'resolved');
+      await wait();
+      assert.equal(element.querySelector('.arbor-clipped')?.textContent, 'rich words');
+      assert.equal(element.querySelectorAll('.arbor-note-pills').length, 1);
+      assert.equal(f.paragraphs[1].element.querySelector('.arbor-clipped'), null);
+    } finally {
+      f.dispose();
+    }
   }
 });
 

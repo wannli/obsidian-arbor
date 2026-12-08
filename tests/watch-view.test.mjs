@@ -134,6 +134,224 @@ function setup({ active = true } = {}) {
     view,
   };
 }
+test('background cache metadata adoption preserves the player, transcript DOM and live selection even when local media arrives', async () => {
+  const f = setup();
+  const baseRead = f.services.read;
+  let currentSnapshot = '---\nkind: article\n---\nBody\n';
+  let localVideoUrl;
+  let lineStart = 2;
+  f.services.read = async (file) => ({
+    ...(await baseRead(file)),
+    snapshot: currentSnapshot,
+    localVideoUrl,
+    segments: [
+      { text: 'Transcript words here.', lineStart, lineEnd: lineStart, seconds: 4, sourceIndex: 0 },
+    ],
+  });
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const transcript = f.transcript;
+  const paragraph = transcript.querySelector('.arbor-watch-paragraph');
+  const text = paragraph.querySelector('.arbor-watch-text').firstChild;
+  const range = f.document.createRange();
+  range.setStart(text, 0);
+  range.setEnd(text, 10);
+  f.document.getSelection().addRange(range);
+  f.view.captureSelection();
+  const selectionBefore = f.document.getSelection().toString();
+  const destroyCount = f.calls.filter(([name]) => name === 'destroy').length;
+  const seekCount = f.calls.filter(([name]) => name === 'seek').length;
+  currentSnapshot = currentSnapshot.replace(
+    'kind: article',
+    'kind: article\nvideo_cache_status: cached',
+  );
+  localVideoUrl = 'app://local/video.mp4';
+  lineStart = 5;
+  await f.view.refreshIfChanged({ cacheMetadataOnly: true });
+  assert.equal(f.view.snapshot, currentSnapshot);
+  assert.equal(f.view.doc.segments[0].lineStart, 5, 'adopt latest source line coordinates');
+  assert.equal(f.transcript, transcript);
+  assert.equal(transcript.querySelector('.arbor-watch-paragraph'), paragraph);
+  assert.equal(f.document.getSelection().toString(), selectionBefore);
+  assert.equal(f.calls.filter(([name]) => name === 'destroy').length, destroyCount);
+  assert.equal(f.calls.filter(([name]) => name === 'seek').length, seekCount);
+  localVideoUrl = 'app://local/video-replaced.mp4';
+  await f.view.refreshIfChanged({ cacheMetadataOnly: true });
+  assert.equal(f.view.doc.localVideoUrl, 'app://local/video-replaced.mp4');
+  assert.equal(
+    f.transcript,
+    transcript,
+    'resource-only background adoption also avoids a DOM rebuild',
+  );
+  assert.equal(f.calls.filter(([name]) => name === 'destroy').length, destroyCount);
+  await f.view.onClose();
+});
+
+test('background cache refresh ignores foreign body or frontmatter changes without reloading', async () => {
+  for (const change of [
+    (snapshot) => snapshot.replace('Body', 'Foreign body'),
+    (snapshot) => snapshot.replace('kind: article', 'kind: clipping'),
+  ]) {
+    const f = setup();
+    const baseRead = f.services.read;
+    let currentSnapshot = '---\nkind: article\n---\nBody\n';
+    f.services.read = async (file) => ({ ...(await baseRead(file)), snapshot: currentSnapshot });
+    await f.view.onOpen();
+    await f.view.setState({ file: f.file.path }, {});
+    const originalDoc = f.view.doc;
+    const destroys = f.calls.filter(([name]) => name === 'destroy').length;
+    currentSnapshot = change(
+      currentSnapshot.replace('kind: article', 'kind: article\nvideo_cache_status: failed'),
+    );
+    await f.view.refreshIfChanged({ cacheMetadataOnly: true });
+    assert.equal(f.view.snapshot, originalDoc.snapshot);
+    assert.equal(f.view.doc, originalDoc);
+    assert.equal(f.calls.filter(([name]) => name === 'destroy').length, destroys);
+    await f.view.onClose();
+  }
+});
+
+test('Keep clipping rereads cache-only metadata and recaptures the live text selection against fresh line coordinates', async () => {
+  const f = setup();
+  const baseRead = f.services.read;
+  let currentSnapshot = '---\nkind: article\n---\nBody\n';
+  let lineStart = 2;
+  f.services.read = async (file) => ({
+    ...(await baseRead(file)),
+    snapshot: currentSnapshot,
+    segments: [
+      { text: 'A 😀 words here.', lineStart, lineEnd: lineStart, seconds: 4, sourceIndex: 7 },
+    ],
+  });
+  let clipping;
+  f.services.clip = async (file, snapshot, parts, seconds) => {
+    clipping = { file, snapshot, parts, seconds };
+    currentSnapshot = 'clipped';
+    return { snapshot: currentSnapshot, message: 'Clipped.' };
+  };
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const span = f.transcript.querySelector('.arbor-watch-text');
+  const range = f.document.createRange();
+  range.setStart(span.firstChild, 0);
+  range.setEnd(span.firstChild, 10);
+  f.document.getSelection().addRange(range);
+  f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  currentSnapshot = currentSnapshot.replace(
+    'kind: article',
+    'kind: article\nvideo_cache_status: downloading',
+  );
+  const expectedSnapshot = currentSnapshot;
+  lineStart = 6;
+  f.view.keepClipping();
+  await tick();
+  await tick();
+  assert.equal(clipping.snapshot, expectedSnapshot);
+  assert.equal(clipping.file, f.file);
+  assert.deepEqual(clipping.parts, [{ index: 7, from: 0, to: 10 }]);
+  await f.view.onClose();
+});
+
+test('Keep clipping cancels if a delayed cache-only reread sees identical words selected at another source index', async () => {
+  const f = setup();
+  const originalRead = f.services.read;
+  let snapshot = '---\nkind: article\n---\nBody\n';
+  const segments = [
+    { text: 'Repeat words.', lineStart: 3, lineEnd: 3, seconds: 4, sourceIndex: 10 },
+    { text: 'Repeat words.', lineStart: 5, lineEnd: 5, seconds: 8, sourceIndex: 20 },
+  ];
+  let reads = 0;
+  let releaseRead;
+  let beginRead;
+  const readStarted = new Promise((resolve) => (beginRead = resolve));
+  const holdRead = new Promise((resolve) => (releaseRead = resolve));
+  f.services.read = async (file) => {
+    reads++;
+    if (reads === 2) {
+      beginRead();
+      await holdRead;
+    }
+    return { ...(await originalRead(file)), snapshot, segments };
+  };
+  f.services.canClip = () => true;
+  await f.view.onOpen();
+  await f.view.setState({ file: f.file.path }, {});
+  const paragraphs = f.transcript.querySelectorAll('.arbor-watch-text');
+  const select = (span) => {
+    const range = f.document.createRange();
+    range.setStart(span.firstChild, 0);
+    range.setEnd(span.firstChild, 'Repeat'.length);
+    const selection = f.document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    f.document.dispatchEvent(new f.document.defaultView.Event('selectionchange'));
+  };
+  select(paragraphs[0]);
+  f.view.keepClipping();
+  await readStarted;
+  select(paragraphs[1]);
+  snapshot = snapshot.replace('kind: article', 'kind: article\nvideo_cache_status: cached');
+  releaseRead();
+  await tick();
+  await tick();
+  assert.equal(
+    f.calls.some(([name]) => name === 'clip'),
+    false,
+  );
+  assert.match(
+    f.contentEl.querySelector('[role="alert"]')?.textContent ?? '',
+    /selected passage changed/u,
+  );
+  await f.view.onClose();
+});
+
+test('Watch cache action hides unsupported sources and disables while busy, trashed, or closed', async () => {
+  const f = setup();
+  f.services.cache = async () => {};
+  await f.view.onOpen();
+  const action =
+    f.headerActions?.find?.((item) => item.dataset.watchCacheAction === 'true') ??
+    f.contentEl.ownerDocument.querySelector('[data-watch-cache-action="true"]');
+  assert.ok(action);
+  assert.equal(action.hidden, true, 'before a video document is loaded');
+  await f.view.setState({ file: f.file.path }, {});
+  assert.equal(action.hidden, false);
+  f.services.cache = async () => {
+    throw new Error('Cache request failed.');
+  };
+  action.click();
+  await tick();
+  assert.match(
+    f.contentEl.querySelector('[role="alert"]')?.textContent ?? '',
+    /Cache request failed/u,
+  );
+  f.view.busy = true;
+  f.view.renderInspectionControls();
+  assert.equal(action.disabled, true);
+  f.view.busy = false;
+  f.view.trashGeneration = f.view.generation;
+  f.view.renderInspectionControls();
+  assert.equal(action.disabled, true);
+  f.view.trashGeneration = undefined;
+  f.view.closed = true;
+  f.view.renderInspectionControls();
+  assert.equal(action.disabled, true);
+  await f.view.onClose();
+
+  const unsupported = setup();
+  unsupported.services.cache = async () => {};
+  const read = unsupported.services.read;
+  unsupported.services.read = async (file) => ({
+    ...(await read(file)),
+    destination: { kind: 'playlist', url: 'https://youtube.com/playlist?list=PL123' },
+  });
+  await unsupported.view.onOpen();
+  await unsupported.view.setState({ file: unsupported.file.path }, {});
+  const unsupportedAction = unsupported.document.querySelector('[data-watch-cache-action="true"]');
+  assert.equal(unsupportedAction.hidden, true, 'non-video source');
+  await unsupported.view.onClose();
+});
+
 function trashKey(f, options = {}, target = f.document.body) {
   const event = new f.document.defaultView.KeyboardEvent('keydown', {
     key: 'x',

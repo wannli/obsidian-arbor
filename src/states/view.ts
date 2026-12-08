@@ -2,6 +2,7 @@ import { errorMessage } from '../platform/async.ts';
 import { MAX_BOOKMARK_LENGTH } from '../platform/limits.ts';
 import { articleTimestamp, articleTitle } from '../platform/article-order.ts';
 import { previewInputAllowed } from '../platform/preview-input.ts';
+import { youtubeDestination } from '../platform/youtube.ts';
 import { ItemView, Menu, Scope, setTooltip } from 'obsidian';
 import type { TFile, WorkspaceLeaf } from 'obsidian';
 import { isReadingState, queueLabels } from './states.ts';
@@ -19,6 +20,7 @@ export interface WatchPort {
   activePath(): string | undefined;
   title?(entry: WatchEntry): Promise<string | undefined>;
   cached?(entry: WatchEntry): boolean;
+  cache?(path: string): Promise<void>;
 }
 
 function sourceName(value: unknown): string {
@@ -347,6 +349,20 @@ export class QueueView extends ItemView {
             );
           }
           if (this.watchPort?.cached?.(video)) meta.push('Cached');
+          else {
+            const cacheLabel = {
+              queued: 'Cache queued',
+              downloading: 'Downloading',
+              encoding: 'Encoding',
+              failed: 'Cache failed',
+              cached: 'Awaiting video sync',
+            };
+            if (
+              typeof video.cacheStatus === 'string' &&
+              Object.prototype.hasOwnProperty.call(cacheLabel, video.cacheStatus)
+            )
+              meta.push(cacheLabel[video.cacheStatus as keyof typeof cacheLabel]);
+          }
           if (video.state === 'done') meta.push('Done');
         }
         const feed = !watching && 'feed' in entry ? sourceName(entry.feed) : '';
@@ -368,7 +384,12 @@ export class QueueView extends ItemView {
         if ('extraction' in entry && entry.extraction === 'failed') meta.push('Extraction failed');
         else if ('extraction' in entry && entry.extraction === 'pending')
           meta.push('Pending extraction');
-        if (meta.length) title.createDiv({ text: meta.join(' · '), cls: 'arbor-queue-meta' });
+        if (meta.length) {
+          const metadata = title.createDiv({ text: meta.join(' · '), cls: 'arbor-queue-meta' });
+          const video = entry as WatchEntry;
+          if (watching && video.cacheStatus === 'failed' && typeof video.cacheError === 'string')
+            metadata.setAttribute('title', video.cacheError.slice(0, 512));
+        }
         const actions = heading.createDiv({ cls: 'arbor-queue-actions' });
         const action = (
           label: string,
@@ -408,6 +429,18 @@ export class QueueView extends ItemView {
           setTooltip(trash, `Trash: ${entry.title} (safe deletion unavailable)`);
         action('Article actions', 'ellipsis', (event) => {
           const menu = new Menu();
+          if (
+            watching &&
+            this.watchPort?.cache &&
+            youtubeDestination((entry as WatchEntry).url)?.kind === 'video'
+          )
+            menu.addItem((item) =>
+              item
+                .setTitle('Cache video')
+                .setIcon('download')
+                .setDisabled(this.moving)
+                .onClick(() => this.watchPort?.cache?.(entry.path)),
+            );
           for (const target of queueOrder)
             menu.addItem((item) =>
               item

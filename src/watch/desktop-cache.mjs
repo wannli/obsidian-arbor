@@ -253,6 +253,7 @@ async function cacheCore(
   signal,
   toolPath,
   current = async () => true,
+  phase,
 ) {
   if (signal?.aborted) throw signal.reason ?? new Error('Cache operation cancelled.');
   if (!Number.isInteger(maxMb) || maxMb < 1 || maxMb * 1_000_000 > DEFAULT_BUDGET)
@@ -285,7 +286,23 @@ async function cacheCore(
   }
   const temporary = await mkdtemp(join(parent, '.download-'));
   const temporaryOwner = await lstat(temporary);
+  const notifyPhase = async (status) => {
+    if (!phase) return;
+    if (signal?.aborted) throw signal.reason ?? new Error('Cache operation cancelled.');
+    if (!(await current())) throw new Error('Cache request is no longer current.');
+    if (signal?.aborted) throw signal.reason ?? new Error('Cache operation cancelled.');
+    await phase(status);
+    if (signal?.aborted) throw signal.reason ?? new Error('Cache operation cancelled.');
+    if (!(await current())) throw new Error('Cache request is no longer current.');
+    if (
+      !(await ancestryIsPinned(root, attachments, parent, pinned)) ||
+      !sameDirectory(temporaryOwner, await lstat(temporary))
+    )
+      throw new Error('Cache staging ancestry changed; no tool was started.');
+    if (signal?.aborted) throw signal.reason ?? new Error('Cache operation cancelled.');
+  };
   try {
+    await notifyPhase('downloading');
     await execute(
       'yt-dlp',
       [
@@ -316,6 +333,7 @@ async function cacheCore(
     );
     if (inputs.length !== 1) throw new Error('No single complete downloaded video was produced.');
     const output = join(temporary, 'ready.mp4');
+    await notifyPhase('encoding');
     await execute(
       'ffmpeg',
       [
@@ -449,7 +467,7 @@ export function createDesktopVideoCache(vaultRoot, options = {}) {
       throw error;
     }
   }
-  async function ensure(id, current, signal) {
+  async function ensure(id, current, signal, phase) {
     if (signal?.aborted) throw signal.reason ?? new Error('Cache operation cancelled.');
     if (!(await current())) return;
     const result = await cacheCore(
@@ -458,6 +476,7 @@ export function createDesktopVideoCache(vaultRoot, options = {}) {
       signal,
       toolPath,
       current,
+      phase,
     );
     if (signal?.aborted) throw signal.reason ?? new Error('Cache operation cancelled.');
     if (!(await current())) return;
@@ -556,6 +575,12 @@ export function createDesktopVideoCache(vaultRoot, options = {}) {
         return;
       }
       if (!(await safe()) || signal?.aborted) return;
+      const beforeRemove = await exists(quarantine);
+      if (!sameFingerprintStat(moved, beforeRemove)) {
+        if (beforeRemove?.isFile() && !beforeRemove.isSymbolicLink())
+          await restoreQuarantine(quarantine, target, safe);
+        return;
+      }
       await rm(quarantine);
       verified.delete(id);
       if (!(await safe())) return;

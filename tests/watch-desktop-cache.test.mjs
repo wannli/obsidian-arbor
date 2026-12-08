@@ -79,6 +79,96 @@ test('ensure downloads, verifies, publishes atomically, and records only its suc
   );
 });
 
+test('ensure awaits downloading/encoding phase notifications before the matching tool and adoption emits neither', async (t) => {
+  const f = await fixture(t);
+  const order = join(f.root, 'phase-order');
+  for (const tool of ['yt-dlp', 'ffmpeg']) {
+    const path = join(f.root, 'tools', tool);
+    const script = await readFile(path, 'utf8');
+    await writeFile(
+      path,
+      script.replace('#!/bin/sh\n', `#!/bin/sh\nprintf '${tool}\\n' >> '${order}'\n`),
+    );
+  }
+  const phase = async (status) => {
+    await writeFile(order, `${status}\n`, { flag: 'a' });
+  };
+  await f.cache.ensure(id, async () => true, new AbortController().signal, phase);
+  assert.equal(await readFile(order, 'utf8'), 'downloading\nyt-dlp\nencoding\nffmpeg\n');
+  assert.equal(await f.cache.present(id), true);
+  await f.cache.ensure(id, async () => true, new AbortController().signal, phase);
+  assert.equal(await readFile(order, 'utf8'), 'downloading\nyt-dlp\nencoding\nffmpeg\n');
+});
+
+for (const phase of ['downloading', 'encoding']) {
+  for (const loss of ['current', 'abort']) {
+    test(`ensure rechecks ${loss} after awaiting ${phase} and cleans only its owned staging`, async (t) => {
+      const f = await fixture(t);
+      const controller = new AbortController();
+      let wanted = true;
+      const phases = [];
+      const forbiddenTool = phase === 'downloading' ? 'yt-dlp' : 'ffmpeg';
+      const marker = join(f.root, 'unexpected-tool');
+      const tool = join(f.root, 'tools', forbiddenTool);
+      const script = await readFile(tool, 'utf8');
+      await writeFile(tool, script.replace('#!/bin/sh\n', `#!/bin/sh\nprintf ran > '${marker}'\n`));
+      await assert.rejects(
+        f.cache.ensure(
+          id,
+          async () => wanted,
+          controller.signal,
+          async (status) => {
+            phases.push(status);
+            if (status === phase) {
+              await new Promise((resolve) => setImmediate(resolve));
+              if (loss === 'current') wanted = false;
+              else controller.abort(Error('plugin unloaded'));
+            }
+          },
+        ),
+        /no longer current|plugin unloaded/,
+      );
+      assert.deepEqual(
+        phases,
+        phase === 'downloading' ? ['downloading'] : ['downloading', 'encoding'],
+      );
+      assert.equal(
+        await readFile(marker).catch(() => undefined),
+        undefined,
+        'the next tool must not start',
+      );
+      assert.equal(await f.cache.present(id), false);
+      assert.deepEqual(await readdir(join(f.root, 'attachments', 'arbor-videos')), []);
+    });
+  }
+}
+
+test('phase callback ancestry replacement cannot start a tool in a moved staging directory', async (t) => {
+  const f = await fixture(t);
+  const folder = join(f.root, 'attachments', 'arbor-videos');
+  const moved = join(f.root, 'moved-videos');
+  await assert.rejects(
+    f.cache.ensure(
+      id,
+      async () => true,
+      new AbortController().signal,
+      async () => {
+        await rename(folder, moved);
+        await symlink(moved, folder);
+      },
+    ),
+    /ancestry/,
+  );
+  const entries = await readdir(moved);
+  assert.equal(entries.length, 1);
+  assert.ok(entries[0].startsWith('.download-'));
+  assert.deepEqual(
+    await readdir(join(moved, entries[0])),
+    [],
+    'no tool wrote into the replaced ancestry',
+  );
+});
+
 test('an existing unrecorded attachment edited in place during ffprobe is not adopted', async (t) => {
   const f = await fixture(t);
   await mkdir(join(f.root, 'attachments', 'arbor-videos'), { recursive: true });
@@ -203,6 +293,47 @@ test('remove revalidates pinned ancestry after its last async guard and never mu
   );
   assert.equal(await readFile(join(moved, `${id}.mp4`), 'utf8'), 'fake-mp4-content');
   assert.deepEqual(await readdir(moved), [`${id}.mp4`]);
+});
+
+test('remove preserves quarantine bytes changed during the final post-hash authorization', async (t) => {
+  const f = await fixture(t);
+  const signal = new AbortController().signal;
+  await f.cache.ensure(id, async () => true, signal);
+  assert.equal(await f.cache.present(id), true, 'fixture has current managed ownership');
+  const ledgerPath = join(f.root, 'attachments', '.arbor-watch-cache.json');
+  const ledgerBefore = await readFile(ledgerPath, 'utf8');
+  const expected = JSON.parse(ledgerBefore)[id];
+  const initial = await lstat(f.target);
+  assert.equal(expected.size, initial.size);
+  assert.equal(expected.dev, String(initial.dev));
+  assert.equal(expected.ino, String(initial.ino));
+  assert.match(expected.sha256, /^[a-f0-9]{64}$/);
+  const folder = join(f.root, 'attachments', 'arbor-videos');
+  const changed = 'edited-in-place!';
+  assert.equal(Buffer.byteLength(changed), initial.size, 'mutation keeps size and inode');
+  let checks = 0;
+  let mutated = false;
+  await f.cache.remove(
+    id,
+    async () => {
+      checks++;
+      if (checks === 5) {
+        const name = (await readdir(folder)).find((entry) => entry.startsWith(`.remove-${id}-`));
+        assert.ok(name, 'final authorization happens after the file entered quarantine');
+        const quarantine = join(folder, name);
+        await writeFile(quarantine, changed);
+        await utimes(quarantine, initial.atime, new Date(Date.now() + 5000));
+        mutated = true;
+      }
+      return true;
+    },
+    signal,
+  );
+  assert.equal(mutated, true);
+  assert.equal(await readFile(f.target, 'utf8'), changed, 'changed unknown bytes are restored');
+  assert.equal(await readFile(ledgerPath, 'utf8'), ledgerBefore, 'ownership record is not removed');
+  assert.deepEqual(await readdir(folder), [`${id}.mp4`]);
+  assert.equal(await f.cache.present(id), false, 'changed bytes are not treated as managed');
 });
 
 test('quarantine restoration never replaces a writer that creates the target concurrently', async (t) => {
