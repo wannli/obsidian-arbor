@@ -4,7 +4,7 @@
 
 The user reports YouTube Error 153 on iPhone and approves desktop `yt-dlp` downloads into ordinary vault attachments, transferred by Obsidian Sync Plus, with Watch preferring local playback. This adds an optional path to the existing Watch feature; it does not fix YouTube's iframe identity requirements.
 
-The user subsequently approves automatic desktop caching of every single video in Watch, with no per-video Keep offline control or cache-status UI. Moving a video to Done removes its managed cache only when no unfinished Watch entry still references that video. This supersedes the original command-only/no-deletion first slice. The public desktop command remains available for diagnostics. No server, provider key, cookie extraction, DRM/access-control bypass, personal-vault test, or new release/push is authorized by this request.
+The user subsequently approves automatic desktop caching of every single video in Watch, with no per-video Keep offline control. A later request adds a small, read-only **Cached** label to Watch sidebar metadata, superseding the earlier no-cache-status-UI constraint. Moving a video to Done removes its managed cache only when no unfinished Watch entry still references that video. This supersedes the original command-only/no-deletion first slice. The public desktop command remains available for diagnostics. No server, provider key, cookie extraction, DRM/access-control bypass, personal-vault test, or new release/push is authorized by this request.
 
 ## Automatic lifecycle
 
@@ -14,7 +14,9 @@ The user subsequently approves automatic desktop caching of every single video i
 - Use the configured Fileclass article inventory and the existing Watch classifier: canonical single-video IDs only, `url` with `source` fallback only when blank/absent. Any reference not positively Done keeps the shared ID wanted, including missing/unknown reading states. Channel/playlist entries are not downloads.
 - Before publication and deletion, reread readiness and the current inventory. Complete disappearance/reclassification of an ID is not authorization to delete; the current inventory must contain positive Done references and every remaining reference to that ID must be Done. This is a current canonical-ID policy, not a historical note-reference journal. Abort on plugin unload and do not publish a stale in-flight download.
 - A private, hidden local ownership ledger records size and SHA-256 for validated downloaded or adopted compatible files. Delete only an unchanged managed attachment after fresh authorization. Preserve unknown/replaced files, unsafe paths, unsupported ledgers, and uncertain cleanup; restoration never overwrites a concurrent writer. Media deletion propagates through Sync, while source notes, transcripts, clips and unrelated attachments remain intact.
-- Downloads use no notices, cache badges or per-video controls. Tool/provider failures are logged to the developer console and retried within the bounded policy.
+- Downloads use no progress notices or per-video controls. Tool/provider failures are logged to the developer console and retried within the bounded policy.
+- Watch sidebar rows show **Cached** when a local, nonempty MP4 satisfies the playback size guard. Use the same availability check on desktop and mobile. Refresh the label when attachments arrive, change or disappear. This label does not promise that another device has finished syncing.
+- A visible **Resume at …** replaces the redundant **Opened** label. Retain **Opened** for bookmarked entries without a valid playback time.
 - The subsequently approved desktop command **Arbor: Cache Watch videos now** requests a serialized rescan and immediate retry of failed eligible videos. Palette availability checking is passive; mobile does not register the command, and unload disables its handler. It clears retry backoff only, never readiness, membership, Done or ownership safeguards.
 
 ## Download and attachment contract

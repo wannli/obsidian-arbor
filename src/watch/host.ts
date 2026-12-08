@@ -9,7 +9,7 @@ import { articleTitle } from '../platform/article-order.ts';
 import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontmatter.ts';
 import { guardedNoteStore } from '../platform/note/guarded-store.ts';
 import { httpGet } from '../platform/http.ts';
-import { youtubeFromProperties } from '../platform/youtube.ts';
+import { youtubeDestination, youtubeFromProperties } from '../platform/youtube.ts';
 import { createWatchStore } from './store.ts';
 import { createWatchMetadata } from './metadata.ts';
 import { createCaptionLoader, parsePastedTranscript } from './captions.ts';
@@ -225,6 +225,12 @@ export class WatchHost {
       return this.app.vault.getResourcePath(file);
     return;
   }
+  /** Local availability uses the same attachment guard as playback, including on mobile. */
+  readonly cached = (entry: { url: string }): boolean => {
+    if (this.signal.aborted) return false;
+    const destination = youtubeDestination(entry.url);
+    return destination?.kind === 'video' && !!this.localVideoUrl(destination.videoId);
+  };
   playbackObservation(leaf: WorkspaceLeaf): WatchPlaybackObservation | undefined {
     if (this.signal.aborted) return;
     const view = leaf.view;

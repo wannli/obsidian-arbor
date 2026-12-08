@@ -360,6 +360,38 @@ for (const bytes of [100, 0, 190_000_001]) {
   });
 }
 
+test('sidebar cache availability matches local playback guards and performs no downloads or note writes', () => {
+  globalThis.__watchRequests = [];
+  const f = fixture();
+  const original = f.app.vault.getAbstractFileByPath;
+  let cache = null;
+  f.app.vault.getAbstractFileByPath = (path) =>
+    path === 'attachments/arbor-videos/abcdefghijk.mp4' ? cache : original(path);
+  f.app.vault.getResourcePath = () => 'app://local/video.mp4';
+  const before = f.bytes();
+  assert.equal(f.host.cached({ url }), false);
+  for (const bytes of [0, 100, 190_000_000, 190_000_001]) {
+    cache = new HostTFile('attachments/arbor-videos/abcdefghijk.mp4');
+    cache.extension = 'mp4';
+    cache.stat = { size: bytes };
+    assert.equal(
+      f.host.cached({ url: 'https://youtu.be/abcdefghijk?t=12' }),
+      bytes > 0 && bytes <= 190_000_000,
+    );
+  }
+  cache.stat.size = 100;
+  for (const destination of [
+    'https://www.youtube.com/c/3blue1brown',
+    'https://youtube.com/playlist?list=PLexample',
+    'https://example.com/',
+  ])
+    assert.equal(f.host.cached({ url: destination }), false);
+  assert.equal(f.bytes(), before);
+  assert.equal(globalThis.__watchRequests.length, 0);
+  f.signal.abort();
+  assert.equal(f.host.cached({ url }), false);
+});
+
 function setOnline(value) {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: value } });
 }

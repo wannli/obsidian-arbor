@@ -273,6 +273,68 @@ test('Watch shows unfinished video destinations, excludes completed rows and doe
   await f.view.onClose();
 });
 
+test('Watch shows Cached only for available local videos and omits Opened when resume time is shown', async () => {
+  let cached = true;
+  const f = fixture({
+    activePath: () => undefined,
+    open: async () => {},
+    cached: (entry) => cached && entry.path === 'Video.md',
+  });
+  f.setActivePath('Unrelated.md');
+  f.queues.watchEntries = async () => [
+    {
+      path: 'Video.md',
+      title: 'Video',
+      url: 'https://youtu.be/CUNVluN4aXo',
+      playbackSeconds: 42,
+      bookmark: 'Some saved transcript prose',
+    },
+    {
+      path: 'Uncached.md',
+      title: 'Uncached',
+      url: 'https://youtu.be/abcdefghijk',
+      bookmark: 'Some saved transcript prose',
+    },
+    {
+      path: 'Zero.md',
+      title: 'Zero',
+      url: 'https://youtu.be/abcdefghijl',
+      playbackSeconds: 0,
+      bookmark: 'Some saved transcript prose',
+    },
+    {
+      path: 'Invalid.md',
+      title: 'Invalid',
+      url: 'https://youtu.be/abcdefghijm',
+      playbackSeconds: NaN,
+      bookmark: 'Some saved transcript prose',
+    },
+  ];
+  await f.view.setState({ queue: 'watch', watchPath: 'Video.md' }, {});
+  await f.view.onOpen();
+  await settle();
+  const meta = (path) =>
+    f.contentEl.querySelector(`[data-article-path="${path}"] .arbor-queue-meta`)?.textContent;
+  assert.equal(meta('Video.md'), 'Resume at 0:42 · Cached');
+  assert.equal(meta('Uncached.md'), 'Opened');
+  assert.equal(meta('Zero.md'), 'Resume at 0:00');
+  assert.equal(meta('Invalid.md'), 'Opened');
+  cached = false;
+  f.emit('delete');
+  await new Promise((r) => setTimeout(r, 180));
+  assert.equal(meta('Video.md'), 'Resume at 0:42');
+  for (const event of ['create', 'modify']) {
+    cached = true;
+    f.emit(event);
+    await new Promise((r) => setTimeout(r, 180));
+    assert.equal(meta('Video.md'), 'Resume at 0:42 · Cached');
+    cached = false;
+    await f.view.refresh();
+  }
+  assert.deepEqual(f.opened, []);
+  await f.view.onClose();
+});
+
 test('explicit Done moves the active video from Watch into Archive and restoring it returns it to Watch', async () => {
   let state = 'later';
   const f = fixture({ activePath: () => 'Video.md', open: async () => {} });

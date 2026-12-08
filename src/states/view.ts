@@ -18,6 +18,7 @@ export interface WatchPort {
   open(path: string, newTab?: boolean): Promise<void>;
   activePath(): string | undefined;
   title?(entry: WatchEntry): Promise<string | undefined>;
+  cached?(entry: WatchEntry): boolean;
 }
 
 function sourceName(value: unknown): string {
@@ -136,6 +137,8 @@ export class QueueView extends ItemView {
     this.draw();
     this.registerEvent(this.app.metadataCache.on('changed', () => this.scheduleRefresh()));
     this.registerEvent(this.app.metadataCache.on('resolved', () => this.scheduleRefresh()));
+    this.registerEvent(this.app.vault.on('create', () => this.scheduleRefresh()));
+    this.registerEvent(this.app.vault.on('modify', () => this.scheduleRefresh()));
     this.registerEvent(this.app.vault.on('rename', () => this.scheduleRefresh()));
     this.registerEvent(this.app.vault.on('delete', () => this.scheduleRefresh()));
     this.registerEvent(
@@ -327,6 +330,7 @@ export class QueueView extends ItemView {
           } else void this.openArticle(entry, event.ctrlKey || event.metaKey);
         });
         const meta: string[] = [];
+        let hasResume = false;
         if (watching) {
           const video = entry as WatchEntry;
           if (typeof video.author === 'string' && video.author) meta.push(video.author);
@@ -336,11 +340,13 @@ export class QueueView extends ItemView {
             video.playbackSeconds >= 0 &&
             video.playbackSeconds <= 604800
           ) {
+            hasResume = true;
             const seconds = Math.floor(video.playbackSeconds);
             meta.push(
               `Resume at ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
             );
           }
+          if (this.watchPort?.cached?.(video)) meta.push('Cached');
           if (video.state === 'done') meta.push('Done');
         }
         const feed = !watching && 'feed' in entry ? sourceName(entry.feed) : '';
@@ -358,7 +364,7 @@ export class QueueView extends ItemView {
           'bookmark' in entry && typeof entry.bookmark === 'string'
             ? entry.bookmark.replace(/\s+/gu, ' ').trim()
             : '';
-        if (bookmark && bookmark.length <= MAX_BOOKMARK_LENGTH) meta.push('Opened');
+        if (!hasResume && bookmark && bookmark.length <= MAX_BOOKMARK_LENGTH) meta.push('Opened');
         if ('extraction' in entry && entry.extraction === 'failed') meta.push('Extraction failed');
         else if ('extraction' in entry && entry.extraction === 'pending')
           meta.push('Pending extraction');
