@@ -9,7 +9,7 @@
 | `feeds/`              | Offline subscriptions, explicit RSS/Atom import and retention-safe manual deletion | `host.ts`, `commands.ts`                                   |
 | `reading/`            | Native reading, routing, screenful controls, bookmarks and dog-ear                 | `router.ts`, `position-view.ts`                            |
 | `states/`             | Reading-state transitions, queue sessions and native-preview queue controls        | `host.ts`, `navigation.ts`, `session.ts`, `article-bar.ts` |
-| `watch/`              | YouTube playback, transcripts, independent resume and desktop video caching         | `host.ts`, `view.ts`, `cache-host.ts`, `cache.ts`          |
+| `watch/`              | YouTube playback, transcripts, independent resume and desktop video caching        | `host.ts`, `view.ts`, `cache-host.ts`, `cache.ts`          |
 | `marking/`            | Clipping, typed creation/classification, source references and contextual edits    | `host.ts`, `typed-note-service.ts`, `typed-note-ui.ts`     |
 | `marking/highlights/` | Ephemeral reverse index, derived highlights and note-owned pill presentation       | `host.ts`, `index.ts`, `note-pills.ts`                     |
 | `schemas/`            | Trusted bundled assets and create-only Fileclass schema loading                    | `commands.ts`, `loading.ts`                                |
