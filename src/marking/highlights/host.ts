@@ -219,7 +219,9 @@ export function registerClippingHighlights(
         .ranges(section.context.sourcePath, content, references)
         .filter((range) => range.paragraphFrom >= from && range.paragraphTo <= to);
       const paragraphs = [...section.element.querySelectorAll<HTMLElement>('p')].filter(
-        (paragraph) => !paragraph.closest('blockquote, li, .footnotes, .footnote'),
+        // Quote paragraphs still require exact source-derived ranges below. Lists,
+        // footnotes and unsupported quote structures never gain guessed indicators.
+        (paragraph) => !paragraph.closest('li, .footnotes, .footnote'),
       );
       if (section.element.matches('p')) paragraphs.unshift(section.element);
       // Equal paragraphs within one rendered section cannot establish which occurrence owns a DOM node.

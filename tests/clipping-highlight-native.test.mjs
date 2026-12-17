@@ -341,6 +341,32 @@ function hostFixture(trailing = '', withPills = false) {
   };
 }
 
+test('native Reading view decorates a source-proven quoted paragraph and opens its clipping', async () => {
+  const f = fixture();
+  f.source.content = '> Before **rich words** after.\n\n^arbor-a\n';
+  f.one.content = '---\nkind: clipping\norigin: "[[Source#^arbor-a]]"\n---\n\n> > **rich words**\n';
+  const root = document.createElement('div');
+  root.innerHTML = '<blockquote><p>Before <strong>rich words</strong> after.</p></blockquote>';
+  document.body.append(root);
+  const host = registerClippingHighlights(f.plugin, f.get, () => 'clipping', f.controller.signal);
+  f.postprocessors[0](root, {
+    sourcePath: f.source.path,
+    getSectionInfo: () => ({ text: f.source.content, lineStart: 0, lineEnd: 2 }),
+    addChild: (child) => f.children.push(child),
+  });
+  try {
+    await wait();
+    const mark = root.querySelector('blockquote .arbor-clipped');
+    assert.equal(mark?.textContent, 'rich words');
+    mark.click();
+    await settle();
+    assert.equal(f.opened[0].file, f.one);
+  } finally {
+    host.dispose();
+    root.remove();
+  }
+});
+
 function transcriptHostFixture({ transformSource } = {}) {
   const f = fixture();
   f.source.content =
