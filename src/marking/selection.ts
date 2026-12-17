@@ -40,10 +40,46 @@ export function projectClippingText(source: string): {
   return { text, starts, ends };
 }
 
-/** Locate a parser-proven top-level paragraph, excluding YAML and its optional native block ID. */
-export function clippingParagraphs(
-  snapshot: string,
-): { from: number; to: number; content: string; id?: string }[] {
+export interface ClippingParagraph {
+  from: number;
+  to: number;
+  content: string;
+  id?: string;
+  /** A prose-only native blockquote owns a separate trailing block ID line. */
+  quoted?: boolean;
+}
+
+/** Project explicit quote prefixes without treating them as visible quotation text. */
+export function projectClippingParagraph(paragraph: ClippingParagraph) {
+  if (!paragraph.quoted) return projectInline(paragraph.content);
+  let content = '';
+  const offsets: number[] = [];
+  let at = 0;
+  for (const line of paragraph.content.split(/(?<=\n)/u)) {
+    const prefix = /^ {0,3}>[ \t]?/u.exec(line)?.[0].length ?? 0;
+    for (let unit = prefix; unit < line.length; unit++) {
+      if (line[unit] === '\r' && line[unit + 1] === '\n') continue;
+      content += line[unit];
+      offsets.push(at + unit);
+    }
+    at += line.length;
+  }
+  const projected = projectInline(content);
+  return {
+    text: projected.text,
+    starts: projected.starts.map((offset) => offsets[offset]),
+    ends: projected.ends.map((offset) => offsets[offset - 1] + 1),
+    markdown: (from: number, to: number) =>
+      projected
+        .markdown(from, to)
+        .split(/\r?\n/u)
+        .map((line) => `> ${line}`)
+        .join('\n'),
+  };
+}
+
+/** Locate parser-proven prose paragraphs and prose-only blockquotes, excluding YAML and native IDs. */
+export function clippingParagraphs(snapshot: string): ClippingParagraph[] {
   const frontmatter = splitFrontmatter(snapshot).contentStart;
   const body = snapshot.slice(frontmatter);
   // Marked normalises line endings. Keep its token offsets mapped to the original bytes.
@@ -60,41 +96,88 @@ export function clippingParagraphs(
     offsets.push(frontmatter + at);
   }
   let offset = 0;
-  const paragraphs = [];
-  for (const token of Lexer.lex(normalized)) {
+  const paragraphs: ClippingParagraph[] = [];
+  const tokens = Lexer.lex(normalized);
+  for (const [index, token] of tokens.entries()) {
     const from = offsets[offset];
     if (normalized.slice(offset, offset + token.raw.length) !== token.raw) return [];
     offset += token.raw.length;
-    if (token.type !== 'paragraph') continue;
-    const raw = snapshot.slice(from, offsets[offset]).replace(/\r?\n$/u, '');
-    const block = /(?: |\r?\n)\^([a-zA-Z0-9-]+)$/u.exec(raw);
+    const quoted = token.type === 'blockquote';
+    if (quoted) {
+      // Restrict this seam to a single native prose paragraph; do not silently
+      // flatten lists, callouts, nested blocks or multiple quoted paragraphs.
+      const children =
+        'tokens' in token ? token.tokens?.filter((child) => child.type !== 'space') : [];
+      if (children?.length !== 1 || children[0].type !== 'paragraph' || /^>\s*\[!/u.test(token.raw))
+        continue;
+    } else if (token.type !== 'paragraph') continue;
+    const raw = snapshot.slice(from, offsets[offset]).replace(/(?:\r?\n)+$/u, '');
+    const block = !quoted ? /(?: |\r?\n)\^([a-zA-Z0-9-]+)$/u.exec(raw) : null;
+    // Native blockquote IDs sit outside the quote on their own line.
+    let next = index + 1;
+    while (tokens[next]?.type === 'space') next++;
+    const quoteId =
+      quoted && tokens[next]?.type === 'paragraph'
+        ? /^\^([a-zA-Z0-9-]+)\s*$/u.exec(tokens[next].raw)
+        : null;
+    if (
+      !quoted &&
+      /^\^[a-zA-Z0-9-]+\s*$/u.test(raw) &&
+      paragraphs[paragraphs.length - 1]?.quoted &&
+      raw.trim() === `^${paragraphs[paragraphs.length - 1]?.id}`
+    )
+      continue;
     paragraphs.push({
       from,
       to: from + raw.length,
       content: block ? raw.slice(0, block.index) : raw,
-      id: block?.[1],
+      id: quoteId?.[1] ?? block?.[1],
+      ...(quoted ? { quoted: true } : {}),
     });
   }
   return paragraphs;
 }
 
-/** Join only adjacent ordinary paragraphs. Unsupported intervening blocks are never silently omitted. */
+/** A verified native quote ID is provenance, not an intervening authored block. */
+export function clippingParagraphGap(
+  snapshot: string,
+  previous: ClippingParagraph | undefined,
+  next: ClippingParagraph | undefined,
+): boolean {
+  if (!previous || !next) return false;
+  const gap = snapshot.slice(previous.to, next.from).trim();
+  return !gap || !!(previous.quoted && previous.id && gap === `^${previous.id}`);
+}
+
+/** Join only adjacent prose blocks. Unsupported intervening blocks are never silently omitted. */
 export function joinClippingParagraphs(parts: ClippingSelection[]): ClippingSelection {
   if (!parts.length) throw new Error('Select a passage first.');
   const first = parts[0];
+  const paragraphs = clippingParagraphs(first.snapshot);
   for (let at = 1; at < parts.length; at++) {
     const previous = parts[at - 1],
       next = parts[at];
     if (
       next.snapshot !== first.snapshot ||
       next.paragraphFrom <= previous.paragraphTo ||
-      first.snapshot.slice(previous.paragraphTo, next.paragraphFrom).trim()
+      !clippingParagraphGap(
+        first.snapshot,
+        paragraphs.find((p) => p.from === previous.paragraphFrom),
+        paragraphs.find((p) => p.from === next.paragraphFrom),
+      )
     )
       throw new Error('Select one continuous passage across ordinary prose paragraphs.');
   }
   return {
     ...first,
-    markdown: parts.map((part) => part.markdown).join('\n\n'),
+    // A blockquote can interrupt prose directly. Keep only the separator needed
+    // to leave a quoted block; no extra empty quotation before entering it.
+    markdown: parts
+      .map(
+        (part, at) =>
+          `${at ? (part.markdown.startsWith('> ') && !parts[at - 1].markdown.startsWith('> ') ? '\n' : '\n\n') : ''}${part.markdown}`,
+      )
+      .join(''),
     text: parts.map((part) => part.text).join('\n\n'),
   };
 }
@@ -130,6 +213,20 @@ export function editorClipping(snapshot: string, from: number, to: number): Clip
   const parts = paragraphs.map((paragraph) => {
     const start = Math.max(from, paragraph.from),
       end = Math.min(to, paragraph.from + paragraph.content.length);
+    if (paragraph.quoted) {
+      const projected = projectClippingParagraph(paragraph);
+      const fromText = projected.ends.findIndex((offset) => paragraph.from + offset > start);
+      let toText = projected.starts.findIndex((offset) => paragraph.from + offset >= end);
+      if (toText < 0) toText = projected.text.length;
+      if (fromText < 0 || toText <= fromText) throw new Error('Select a passage first.');
+      return {
+        snapshot,
+        paragraphFrom: paragraph.from,
+        paragraphTo: paragraph.to,
+        markdown: projected.markdown(fromText, toText),
+        text: projected.text.slice(fromText, toText),
+      };
+    }
     const markdown = snapshot.slice(start, end);
     // Compare isolated and enclosing projections. Cutting a delimiter/link must not silently change meaning.
     const projected = projectInline(paragraph.content);
@@ -165,7 +262,7 @@ export function previewClipping(
   const matches = clippingParagraphs(snapshot).filter((p) => p.from >= start && p.to <= end);
   const candidates = matches.flatMap((paragraph) => {
     try {
-      const projected = projectInline(paragraph.content);
+      const projected = projectClippingParagraph(paragraph);
       return projected.text.trimEnd() === rendered.trimEnd() ? [{ paragraph, projected }] : [];
     } catch {
       return [];

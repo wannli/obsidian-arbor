@@ -79,11 +79,12 @@ export async function keepClipping<F extends ClippingFile>(
         (paragraph?.id ? 1 : 0)
     )
       throw new Error('The source paragraph ID is duplicated. Nothing was saved.');
+    const newline = selection.snapshot.includes('\r\n') ? '\r\n' : '\n';
     const anchored =
       !paragraph || paragraph.id
         ? selection.snapshot
         : selection.snapshot.slice(0, paragraph.to) +
-          ` ^${id}` +
+          (paragraph.quoted ? `${newline}${newline}^${id}` : ` ^${id}`) +
           selection.snapshot.slice(paragraph.to);
     store.check();
     writeStarted = true;

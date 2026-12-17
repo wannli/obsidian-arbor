@@ -1,8 +1,15 @@
 import { Lexer } from 'marked';
+import type { Token } from 'marked';
 import { formatTime, transcriptTime, transcriptPresentation } from '../../platform/transcript.ts';
 import { tryFrontmatterProperties } from '../../platform/note/frontmatter.ts';
 import { youtubeFromProperties } from '../../platform/youtube.ts';
-import { clippingParagraphs, normalizeSelectionText, projectClippingText } from '../selection.ts';
+import {
+  clippingParagraphs,
+  clippingParagraphGap,
+  normalizeSelectionText,
+  projectClippingText,
+  projectClippingParagraph,
+} from '../selection.ts';
 
 export interface ClippingReference {
   path: string;
@@ -73,7 +80,15 @@ export function clippingSnapshot(
 ): Pick<ClippingReference, 'quotation' | 'legacyTimeLink'> | undefined {
   const quote = Lexer.lex(body).find((token) => token.type === 'blockquote');
   if (!quote || !('tokens' in quote) || !quote.tokens) return;
-  const tokens = quote.tokens.filter((token) => token.type !== 'space');
+  const flatten = (tokens: Token[]): Token[] =>
+    tokens.flatMap((token) =>
+      token.type === 'space'
+        ? []
+        : token.type === 'blockquote'
+          ? flatten(token.tokens ?? [])
+          : [token],
+    );
+  const tokens = flatten(quote.tokens);
   if (!tokens.length || tokens.some((token) => token.type !== 'paragraph' || !('text' in token)))
     return;
   try {
@@ -132,7 +147,7 @@ export function clippingHighlights(
   const paragraphs = clippingParagraphs(snapshot);
   const sourceVideo = youtubeFromProperties(tryFrontmatterProperties(snapshot) ?? {});
   const result = new Map<string, ClippingHighlight>();
-  const projected = new Map<number, ReturnType<typeof projectClippingText> | null>();
+  const projected = new Map<number, ReturnType<typeof projectClippingParagraph> | null>();
   for (const clipping of clippings) {
     if (!/^[a-zA-Z0-9-]+$/u.test(clipping.blockId)) continue;
     const candidates = paragraphs.filter((paragraph) => paragraph.id === clipping.blockId);
@@ -150,7 +165,7 @@ export function clippingHighlights(
       if (
         passage.length !== quotes.length ||
         passage.some(
-          (paragraph, at) => at > 0 && snapshot.slice(passage[at - 1].to, paragraph.from).trim(),
+          (paragraph, at) => at > 0 && !clippingParagraphGap(snapshot, passage[at - 1], paragraph),
         )
       )
         return [];
@@ -159,7 +174,7 @@ export function clippingHighlights(
       for (const [part, paragraph] of passage.entries()) {
         if (!projected.has(paragraph.from)) {
           try {
-            projected.set(paragraph.from, projectClippingText(paragraph.content));
+            projected.set(paragraph.from, projectClippingParagraph(paragraph));
           } catch {
             projected.set(paragraph.from, null);
           }

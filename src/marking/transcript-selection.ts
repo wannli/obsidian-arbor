@@ -9,6 +9,8 @@ import {
 /** Retain the full parser-proven projection privately for exact visible-to-source mapping. */
 function transcriptProjections(snapshot: string) {
   return clippingParagraphs(snapshot).flatMap((paragraph) => {
+    // Transcript presentation remains ordinary prose; Markdown quote capture is native-view only.
+    if (paragraph.quoted) return [];
     try {
       const rendered = projectClippingText(paragraph.content).text;
       const presentation = transcriptPresentation(rendered);

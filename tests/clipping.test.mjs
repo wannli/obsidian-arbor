@@ -268,14 +268,7 @@ test('multi-paragraph preview maps each native paragraph and ignores only anchor
 });
 
 test('multi-paragraph passages never skip blocks, omit intermediate words or cut native IDs', () => {
-  for (const block of [
-    '# Heading',
-    '- List item',
-    '> A quotation',
-    '---',
-    '```\ncode\n```',
-    '![[embed]]',
-  ]) {
+  for (const block of ['# Heading', '- List item', '---', '```\ncode\n```', '![[embed]]']) {
     const source = 'First paragraph.\n\n' + block + '\n\nLast paragraph.';
     assert.throws(() => editorClipping(source, 0, source.length), /ordinary prose|unsupported/);
   }
