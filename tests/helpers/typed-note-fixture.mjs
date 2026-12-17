@@ -36,7 +36,7 @@ const bundle = await build({
         close(){if(this.didClose)return;this.didClose=true;this.onClose?.();this.contentEl.remove();}
         onClose(){this.contentEl.empty();}
       }
-      export class SuggestModal extends Modal {setPlaceholder(value){this.placeholder=value;} }
+      export class SuggestModal extends Modal {constructor(app){super(app);this.inputEl=app.doc.createElement('input');} setPlaceholder(value){this.placeholder=value;} }
       // Native popover owns arrow/Enter interaction; tests exercise our selection callbacks/lifecycle.
       export class AbstractInputSuggest {
         static instances=[];

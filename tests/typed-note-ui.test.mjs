@@ -255,6 +255,81 @@ test('relationship destination creation uses an explicit type and appends withou
   assert.doesNotMatch(destination.content, /origin:|supports:/);
 });
 
+test('a typed destination title goes straight to type selection, without asking for the name again', async (t) => {
+  const f = setup(t);
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.token.api.setValue(f.clipping.path, 'supports', ['[[Keep]]']);
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  await relationship(f, 'supports');
+  const search = latest();
+  search.inputEl.value = '  My new destination  ';
+  const label = f.app.doc.createElement('div');
+  search.renderSuggestion('create', label);
+  assert.equal(label.textContent, 'Create “My new destination”…');
+  pick('create');
+  const types = latest();
+  assert.ok(types instanceof host.SuggestModal);
+  assert.match(types.placeholder, /My new destination.*choose a type/);
+  assert.equal(row('Name'), undefined);
+  assert.equal(button('Create note'), undefined);
+  assert.deepEqual(types.getSuggestions('PERSON'), ['person']);
+  assert.deepEqual(types.getSuggestions('unknown'), []);
+  pick('person');
+  await settle();
+  const destination = f.files.get('Notes/My new destination.md');
+  assert.ok(destination);
+  assert.deepEqual(f.props(destination), { kind: 'person' });
+  assert.deepEqual(f.props(f.clipping).supports, ['[[Keep]]', '[[Notes/My new destination]]']);
+});
+
+test('cancelling type selection or unloading before selection creates nothing', async (t) => {
+  const f = setup(t);
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  const writes = f.writes.length;
+  await relationship(f, 'supports');
+  latest().inputEl.value = 'Cancelled';
+  pick('create');
+  latest().close();
+  await relationship(f, 'supports');
+  latest().inputEl.value = 'Unloaded';
+  pick('create');
+  const types = latest();
+  f.controller.abort();
+  await types.onChooseSuggestion('person');
+  assert.equal(f.writes.length, writes);
+  assert.equal(f.files.has('Notes/Cancelled.md'), false);
+  assert.equal(f.files.has('Notes/Unloaded.md'), false);
+});
+
+test('type selection never retries an uncertain creation or links its unverified destination', async (t) => {
+  const f = setup(t);
+  await (await f.service()).classify(f.clipping, 'Book');
+  await f.ui.edit(f.clipping.path);
+  await settle();
+  await relationship(f, 'supports');
+  latest().inputEl.value = 'Uncertain';
+  pick('create');
+  const types = latest(),
+    create = f.app.vault.create;
+  let attempts = 0;
+  f.app.vault.create = async (...args) => {
+    attempts++;
+    await create(...args);
+    throw new Error('Write acknowledgement lost');
+  };
+  types.close();
+  await types.onChooseSuggestion('person');
+  await types.onChooseSuggestion('person');
+  await settle();
+  assert.equal(attempts, 1);
+  assert.ok(f.files.has('Notes/Uncertain.md'));
+  assert.equal(f.props(f.clipping).supports, undefined);
+  assert.match(host.Notice.messages.at(-1), /uncertain|inspect/i);
+});
+
 test('inline fields autosave through Fileclass without Save buttons or losing focus', async (t) => {
   const f = setup(t),
     service = await f.service();

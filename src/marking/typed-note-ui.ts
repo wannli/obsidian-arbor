@@ -86,13 +86,16 @@ export class TypedNoteUI {
       ];
     });
     this.show(
-      new NotePicker(this.app, context, rows, choose, () => {
+      new NotePicker(this.app, context, rows, choose, (name) => {
         if (!valid() || this.signal.aborted) return;
+        const finish = (choice: NoteChoice) => {
+          this.changed();
+          choose(choice);
+        };
         this.show(
-          new CreateNoteModal(this.app, this, service, owner, context, (choice) => {
-            this.changed();
-            choose(choice);
-          }),
+          name
+            ? new CreateNoteTypePicker(this.app, this, service, owner, name, finish)
+            : new CreateNoteModal(this.app, this, service, owner, context, finish),
         );
       }),
     );
@@ -105,7 +108,7 @@ class NotePicker extends SuggestModal<NoteChoice | 'create'> {
     context: string,
     private readonly choices: NoteChoice[],
     private readonly choose: (choice: NoteChoice) => void,
-    private readonly create?: () => void,
+    private readonly create?: (name: string) => void,
   ) {
     super(app);
     this.setPlaceholder(`${context}: find destination by name or alias; creation is explicit.`);
@@ -125,7 +128,10 @@ class NotePicker extends SuggestModal<NoteChoice | 'create'> {
   }
   renderSuggestion(choice: NoteChoice | 'create', element: HTMLElement): void {
     if (choice === 'create') {
-      element.createEl('div', { text: 'Create new typed note…' });
+      const name = this.inputEl.value.trim();
+      element.createEl('div', {
+        text: name ? `Create “${name}”…` : 'Create new typed note…',
+      });
       return;
     }
     element.createEl('div', {
@@ -136,8 +142,46 @@ class NotePicker extends SuggestModal<NoteChoice | 'create'> {
     });
   }
   onChooseSuggestion(choice: NoteChoice | 'create'): void {
-    if (choice === 'create') this.create?.();
+    if (choice === 'create') this.create?.(this.inputEl.value.trim());
     else this.choose(choice);
+  }
+}
+
+class CreateNoteTypePicker extends SuggestModal<string> {
+  private busy = false;
+  constructor(
+    app: App,
+    private readonly ui: TypedNoteUI,
+    private readonly service: TypedNoteService,
+    private readonly owner: TFile,
+    private readonly name: string,
+    private readonly finish: (choice: NoteChoice) => void,
+  ) {
+    super(app);
+    this.setPlaceholder(`Create “${name}”: choose a type…`);
+  }
+  getSuggestions(query: string): string[] {
+    return this.service.classes.filter((type) =>
+      type.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+    );
+  }
+  renderSuggestion(type: string, element: HTMLElement): void {
+    element.setText(type);
+  }
+  async onChooseSuggestion(type: string): Promise<void> {
+    if (this.busy || this.ui.signal.aborted) return;
+    // Selection explicitly creates once; never retry an uncertain write in this picker.
+    this.busy = true;
+    try {
+      const result = await this.service.create(this.owner, this.name, type);
+      this.ui.notice(
+        `Note creation ${result.outcome}${result.file ? ` — ${result.file.path}` : ''}. ${result.message ?? 'Closing required fields keeps saved values.'}`,
+      );
+      if (result.outcome !== 'uncertain' && result.file && !this.ui.signal.aborted)
+        this.finish({ file: result.file, types: [type], aliases: [] });
+    } catch (error) {
+      this.ui.notice(`${errorText(error)} Close and inspect files before retrying.`);
+    }
   }
 }
 
