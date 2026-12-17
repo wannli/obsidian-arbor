@@ -89,7 +89,11 @@ export const notePillTheme = {
   },
 };
 const kebab = (name: string) => name.replace(/[A-Z]/gu, (letter) => '-' + letter.toLowerCase());
-export const notePillCss = Object.entries(notePillTheme)
+export const notePillCss = Object.entries({
+  ...notePillTheme,
+  // Preview pills may be nested in source emphasis; editor widgets have separate styling.
+  '.markdown-preview-view .arbor-note-pill': { fontStyle: 'normal' },
+})
   .map(
     ([selector, rules]) =>
       `${selector}{${Object.entries(rules)

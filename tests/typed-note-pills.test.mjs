@@ -53,7 +53,7 @@ const wait = async () => {
 
 async function previewFixture(
   t,
-  { multi = false, hyperlink = false, overlap, detached = false, inspection } = {},
+  { multi = false, hyperlink = false, italic = false, overlap, detached = false, inspection } = {},
 ) {
   const f = noteFixture();
   const service = await f.service();
@@ -66,6 +66,7 @@ async function previewFixture(
       '---\nkind: [Book, clipping]\norigin: "[[Article#^passage]]"\nwritten_by: "[[People/Person]]"\n---\n\n> tail.\n>\n> Second finish.\n';
   } else if (hyperlink)
     f.source.content = 'Before [rich words](https://example.test) after. ^passage\n';
+  if (italic) f.source.content = 'Before *rich words* after. ^passage\n';
   if (overlap)
     f.add(
       'Other clip.md',
@@ -77,7 +78,9 @@ async function previewFixture(
     ? '<p>First tail. </p><p>Second finish.</p>'
     : hyperlink
       ? '<p>Before <a href="https://example.test">rich words</a> after. </p>'
-      : '<p>Before <strong>rich words</strong> after. </p>';
+      : italic
+        ? '<p>Before <em>rich words</em> after. </p>'
+        : '<p>Before <strong>rich words</strong> after. </p>';
   if (!detached) f.app.doc.body.append(root);
   const events = [],
     processors = [],
@@ -213,6 +216,25 @@ test('reading type pill is inline after the highlighted fragment, edits its owne
   );
   assert.equal(f.edits.length, 4);
   assert.equal(f.source.content, before);
+});
+
+test('reader pills stay upright inside an italic quotation without changing the source emphasis', async (t) => {
+  const f = await previewFixture(t, { italic: true });
+  const emphasis = f.root.querySelector('em');
+  const pills = emphasis.querySelectorAll('.arbor-note-pill');
+  assert.equal(pills.length, 2, 'exercise pills inserted inside the source emphasis');
+  const computed = (element) => f.dom.window.getComputedStyle(element);
+  assert.equal(computed(emphasis).fontStyle, 'italic');
+  for (const pill of pills) assert.equal(computed(pill).fontStyle, 'normal');
+  const outsidePreview = f.app.doc.createElement('em');
+  outsidePreview.append(emphasis.querySelector('.arbor-note-pills').cloneNode(true));
+  f.app.doc.body.append(outsidePreview);
+  assert.equal(
+    computed(outsidePreview.querySelector('a.arbor-note-pill')).fontStyle,
+    'italic',
+    'the preview-only override does not change pills outside the reader',
+  );
+  assert.equal(f.source.content, 'Before *rich words* after. ^passage\n');
 });
 
 test('inline pill sizing follows native tag metrics without reserving vertical padding in the line box', () => {
