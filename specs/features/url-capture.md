@@ -1,6 +1,6 @@
 ---
 created: 2026-11-24
-status: manual-save-slice-implemented
+status: manual-and-native-save-slices-implemented
 ---
 
 # URL capture
@@ -66,7 +66,7 @@ Serialize the URL as a YAML string rather than interpolating unescaped input. Us
 
 Recovery uses the shared guarded note store and extraction service. Concurrent edits, dirty editors, changed identity, configuration changes, and unload prevent stale replacements. Restricted pages can remain failed captures; transport failures retain pending status and source links. Native captures are not merged or deduplicated across devices.
 
-Automated tests cover recovery and lifecycle scheduling. Physical iOS shortcut execution and actual Sync transport still require device verification.
+Verification on 2026-12-17: `npm run check` passes all 1,116 tests, formatting, metadata, strict types, and build. `npm run test:capture:host` passes offline source preservation, in-place legacy recovery, folder-independent shortcut saves, restart recovery, Fileclass/Inbox membership, authored-note protection, and verified fixture cleanup. Its three eligible articles each make exactly one retrieval. `npm run test:extraction:host` also passes save/open/manual extraction and offline capture with three total requests. Evidence is stored locally at `.sandbox/evidence/native-reading/native-capture.json`. Replaying all 17 reported legacy captures in memory confirms eligibility without personal-vault writes or requests. Physical iOS shortcut execution and actual Sync transport still require device verification.
 
 ## Proposed verification
 
