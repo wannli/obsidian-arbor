@@ -86,7 +86,7 @@ try {
       }
       for (const path of folders.reverse()) {
         const folder = app.vault.getAbstractFileByPath(path);
-        if (folder?.children?.length === 0) await app.vault.delete(folder);
+        if (folder?.children?.length === 0) await app.vault.delete(folder, true);
       }
     }
   })()`);
