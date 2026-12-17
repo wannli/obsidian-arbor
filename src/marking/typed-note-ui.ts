@@ -1,4 +1,4 @@
-import { Modal, Notice, Setting, SuggestModal } from 'obsidian';
+import { Menu, Modal, Notice, Setting, SuggestModal } from 'obsidian';
 import type { App, TFile } from 'obsidian';
 import { relationshipActions, relationshipLabel } from './typed-notes.ts';
 import { resolveNoteLink, typedNoteService } from './typed-note-service.ts';
@@ -13,6 +13,8 @@ import { nativeNoteLink } from './native-note-links.ts';
 /** Own every modal/picker for plugin-unload cleanup, including in-flight async continuations. */
 export class TypedNoteUI {
   private modals = new Set<Modal>();
+  private activeMenu?: Menu;
+  private menuTurn = 0;
   constructor(
     private readonly app: App,
     private readonly getPlugin: () => unknown,
@@ -23,6 +25,8 @@ export class TypedNoteUI {
     signal.addEventListener(
       'abort',
       () => {
+        this.menuTurn++;
+        this.activeMenu?.hide();
         for (const modal of this.modals) modal.close();
         this.modals.clear();
       },
@@ -55,6 +59,139 @@ export class TypedNoteUI {
       this.show(new CapturedNoteModal(this.app, this, service, file, this.changed));
     } catch (error) {
       this.notice(errorText(error));
+    }
+  }
+  /** Small native action menu; the full editor remains available for less frequent edits. */
+  async menu(path: string, anchor: HTMLElement): Promise<void> {
+    const turn = ++this.menuTurn;
+    this.activeMenu?.hide();
+    try {
+      const file = this.app.vault.getFileByPath(path);
+      if (!file) throw new Error('The captured note was moved or deleted. Refresh the passage.');
+      const service = await this.service();
+      const fields = await service.fields(file),
+        preset = await service.preset(file);
+      if (turn !== this.menuTurn || this.signal.aborted || !anchor.isConnected) return;
+      const check = () => {
+        if (this.signal.aborted) throw new Error('Arbor was unloaded.');
+        if (file.path !== path || this.app.vault.getFileByPath(path) !== file)
+          throw new Error('The captured owner moved or changed. Reopen this action.');
+        service.check();
+      };
+      const run = async (operation: () => Promise<unknown>) => {
+        try {
+          check();
+          await operation();
+        } catch (error) {
+          this.notice(errorText(error));
+        }
+      };
+      check();
+      const menu = new Menu();
+      this.activeMenu = menu;
+      menu.onHide(() => {
+        if (this.activeMenu === menu) this.activeMenu = undefined;
+      });
+      menu.addItem((item) =>
+        item
+          .setTitle('Change type…')
+          .setIcon('tags')
+          .onClick(() =>
+            run(async () => {
+              const primary = await service.primary(file);
+              check();
+              this.show(
+                new CapturedTypePicker(this.app, service.classes, primary, (type) => {
+                  if (type === primary) return;
+                  void run(async () => {
+                    const complete = await service.classify(file, type);
+                    this.changed();
+                    if (!complete)
+                      this.notice('Required fields incomplete; saved type and values retained.');
+                  });
+                }),
+              );
+            }),
+          ),
+      );
+      const actions = relationshipActions(
+        fields.map((field) => field.info),
+        preset,
+      );
+      const addRelationship = (info: NoteField['info']) => {
+        const field = fields.find((field) => field.info === info)!;
+        menu.addItem((item) =>
+          item
+            .setTitle(relationshipLabel(info.name) + '…')
+            .setIcon('link')
+            .onClick(() =>
+              run(async () => {
+                const choices = await service.choices(file, field);
+                check();
+                await this.chooseDestination(
+                  service,
+                  file,
+                  field,
+                  (choice) => {
+                    void run(async () => {
+                      if (
+                        this.app.vault.getFileByPath(choice.file.path) !== choice.file ||
+                        (choice.link &&
+                          resolveNoteLink(this.app, choice.link, file.path) !== choice.file)
+                      )
+                        throw new Error(
+                          'The destination moved or changed. Reopen this action. Any created note was kept.',
+                        );
+                      const link =
+                        choice.link ??
+                        this.app.fileManager.generateMarkdownLink(choice.file, file.path);
+                      const save = () =>
+                        run(async () => {
+                          await service.relationship(
+                            file,
+                            field,
+                            link,
+                            field.info.type === 'File' && !!field.value ? 'replace' : 'add',
+                            choice.file,
+                          );
+                          this.changed();
+                        });
+                      if (field.info.type === 'File' && field.value && field.value !== link)
+                        this.show(
+                          new ConfirmModal(
+                            this.app,
+                            `Replace ${relationshipLabel(info.name)}?`,
+                            `Current: ${String(field.value)}\nNew: ${link}`,
+                            'Replace link',
+                            () => {
+                              void save();
+                            },
+                          ),
+                        );
+                      else await save();
+                    });
+                  },
+                  choices.values,
+                );
+              }),
+            ),
+        );
+      };
+      if (actions.foreground.length || actions.other.length) menu.addSeparator();
+      actions.foreground.forEach(addRelationship);
+      if (actions.foreground.length && actions.other.length) menu.addSeparator();
+      actions.other.forEach(addRelationship);
+      menu.addSeparator();
+      menu.addItem((item) =>
+        item
+          .setTitle('Edit details…')
+          .setIcon('sliders-horizontal')
+          .onClick(() => run(() => this.edit(path))),
+      );
+      const rect = anchor.getBoundingClientRect();
+      menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
+    } catch (error) {
+      if (turn === this.menuTurn) this.notice(errorText(error));
     }
   }
   async chooseDestination(
@@ -96,6 +233,29 @@ export class TypedNoteUI {
         );
       }),
     );
+  }
+}
+
+class CapturedTypePicker extends SuggestModal<string> {
+  constructor(
+    app: App,
+    private readonly types: string[],
+    private readonly primary: string,
+    private readonly choose: (type: string) => void,
+  ) {
+    super(app);
+    this.setPlaceholder('Change captured note type…');
+  }
+  getSuggestions(query: string): string[] {
+    return this.types.filter((type) =>
+      type.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+    );
+  }
+  renderSuggestion(type: string, element: HTMLElement): void {
+    element.setText(type === this.primary ? type + ' (current)' : type);
+  }
+  onChooseSuggestion(type: string): void {
+    this.choose(type);
   }
 }
 

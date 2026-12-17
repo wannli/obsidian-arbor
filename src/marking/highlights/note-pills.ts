@@ -11,7 +11,7 @@ export interface PillNote {
 export interface NotePillProvider {
   note(path: string): PillNote | undefined;
   open(path: string, newTab: boolean): void;
-  edit(path: string): void;
+  edit(path: string, anchor: HTMLElement): void;
 }
 
 export const notePillTheme = {
@@ -157,8 +157,9 @@ export function renderNotePills(
     type.textContent = note.type;
     type.title = `Edit captured ${note.type}: ${note.name} (${path})`;
     type.setAttribute('aria-label', type.title);
+    type.setAttribute('aria-haspopup', 'menu');
     const edit = (event: MouseEvent | KeyboardEvent) =>
-      activate(event, () => provider.edit(path), true);
+      activate(event, () => provider.edit(path, type), true);
     type.addEventListener('click', edit);
     type.addEventListener('keydown', edit);
     group.append(type);

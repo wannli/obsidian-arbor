@@ -102,7 +102,7 @@ export function registerClippingHighlights(
   getFileclass: () => unknown,
   getClass: () => string,
   signal: AbortSignal,
-  edit?: (path: string) => void,
+  edit?: (path: string, anchor: HTMLElement) => void,
   activeSource?: () => TFile | undefined,
 ): {
   refresh(): void;
@@ -158,8 +158,8 @@ export function registerClippingHighlights(
   const pills: NotePillProvider | undefined = edit
     ? {
         note: (path) => index.presentation(path),
-        edit: (path) => {
-          if (valid() && index.has(path)) edit(path);
+        edit: (path, anchor) => {
+          if (valid() && index.has(path)) edit(path, anchor);
           else if (valid()) notifyUser('The captured owner changed. Refresh the passage.');
         },
         open: (path, newTab) => {
@@ -321,8 +321,8 @@ export function registerClippingHighlights(
             },
             pills && {
               note: pills.note,
-              edit: (path) => {
-                if (mounted()) pills.edit(path);
+              edit: (path, anchor) => {
+                if (mounted()) pills.edit(path, anchor);
               },
               open: (path, newTab) => {
                 if (mounted()) pills.open(path, newTab);
