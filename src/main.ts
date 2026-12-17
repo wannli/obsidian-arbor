@@ -2,7 +2,7 @@ import { notify } from './platform/notice.ts';
 import { Platform, Plugin } from 'obsidian';
 import { httpGet } from './platform/http.ts';
 import { errorMessage } from './platform/async.ts';
-import type { TFile, WorkspaceLeaf } from 'obsidian';
+import { TFile, type WorkspaceLeaf } from 'obsidian';
 import { registerClipping } from './marking/host.ts';
 import { TypedNoteUI } from './marking/typed-note-ui.ts';
 import { registerClippingHighlights } from './marking/highlights/host.ts';
@@ -275,6 +275,18 @@ export default class ArborPlugin extends Plugin {
       () => this.clippingClass,
       this.lifetime.signal,
       () => this.clippingHighlights?.refresh(),
+      (source, owner) => this.clippingHighlights?.quotation(source, owner),
+    );
+    this.registerEvent(this.app.metadataCache.on('changed', (file) => notes.index.update(file)));
+    this.registerEvent(
+      this.app.vault.on('rename', (file) => {
+        if (file instanceof TFile) notes.index.update(file);
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on('delete', (file) => {
+        if (file instanceof TFile) notes.index.update(file, true);
+      }),
     );
     this.clippingHighlights = registerClippingHighlights(
       this,

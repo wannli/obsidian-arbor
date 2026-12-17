@@ -494,24 +494,18 @@ test('closing the contextual form during asynchronous candidate loading cannot o
   await settle();
   const parent = latest();
   await relationship(f, 'written_by', true);
-  const original = f.token.api.explain;
   let release;
-  // The API method itself is pinned; delay its existing callable through file access instead.
-  const read = f.app.vault.read;
-  f.app.vault.read = async (file) => read(file);
-  const service2 = await f.service();
-  const notes = service2.notes;
-  service2.notes = () =>
+  const load = () =>
     new Promise((resolve) => {
-      release = async () => resolve(await notes());
+      release = () => resolve([]);
     });
-  const field = (await service2.fields(f.clipping)).find((row) => row.info.name === 'written_by');
+  const field = (await service.fields(f.clipping)).find((row) => row.info.name === 'written_by');
   const choosing = f.ui.chooseDestination(
-    service2,
+    service,
     f.clipping,
     field,
     () => {},
-    [],
+    load,
     () => !parent.didClose,
   );
   await settle();
@@ -520,5 +514,4 @@ test('closing the contextual form during asynchronous candidate loading cannot o
   await release();
   await choosing;
   assert.equal(host.Modal.opened.length, count);
-  assert.equal(f.token.api.explain, original);
 });

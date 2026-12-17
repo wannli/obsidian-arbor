@@ -107,6 +107,7 @@ export function registerClippingHighlights(
   activeSource?: () => TFile | undefined,
 ): {
   refresh(): void;
+  quotation(source: TFile, owner: TFile): string | undefined;
   dispose(): void;
   decorateTranscript(
     file: TFile,
@@ -701,7 +702,13 @@ export function registerClippingHighlights(
   plugin.app.workspace.onLayoutReady(() => {
     if (valid()) request();
   });
-  return { refresh: request, dispose, decorateTranscript };
+  return {
+    refresh: request,
+    dispose,
+    decorateTranscript,
+    quotation: (source, owner) =>
+      index.forSource(source.path).find((ref) => ref.path === owner.path)?.quotation,
+  };
 }
 
 class ClippingPicker extends SuggestModal<TFile> {

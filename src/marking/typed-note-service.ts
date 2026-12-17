@@ -77,8 +77,11 @@ export async function typedNoteService(
   const fields = async (file: TFile): Promise<NoteField[]> => {
     await assertCaptured(file);
     const result: NoteField[] = [];
+    const definitions = new Map<string, Awaited<ReturnType<typeof provider.api.getSchema>>>();
     for (const info of await inspect(file, (path) => provider.api.getFields(path))) {
-      const schema = await provider.read(() => provider.api.getSchema(info.owner));
+      if (!definitions.has(info.owner))
+        definitions.set(info.owner, await provider.read(() => provider.api.getSchema(info.owner)));
+      const schema = definitions.get(info.owner);
       const definition = schema?.fields.find(
         (field) => field.name === info.name && field.path === info.path,
       );
@@ -135,28 +138,6 @@ export async function typedNoteService(
       'Write readback is uncertain. The note and successful writes were kept; inspect before retrying.',
     );
   };
-  const notes = async (): Promise<NoteChoice[]> => {
-    const choices: NoteChoice[] = [];
-    for (const file of app.vault.getMarkdownFiles()) {
-      if (file.path.startsWith(config.folder + '/')) continue;
-      const explanation = await inspect(file, (path) => provider.api.explain(path));
-      const types = fileclassNames(explanation);
-      if (!types.length) continue;
-      const metadata = app.metadataCache.getFileCache(file)?.frontmatter;
-      const raw: unknown = metadata?.aliases ?? metadata?.alias;
-      choices.push({
-        file,
-        types,
-        aliases:
-          typeof raw === 'string'
-            ? [raw]
-            : Array.isArray(raw)
-              ? raw.filter((v): v is string => typeof v === 'string')
-              : [],
-      });
-    }
-    return choices;
-  };
   const preset = async (file: TFile): Promise<string[]> => {
     const explanation = await inspect(file, (path) => provider.api.explain(path));
     const result: string[] = [];
@@ -185,7 +166,9 @@ export async function typedNoteService(
     classes: classes.map((row) => row.name),
     fields,
     save,
-    notes,
+    bindingProperty: config.bindingProperty,
+    types: async (file: TFile) =>
+      fileclassNames(await inspect(file, (path) => provider.api.explain(path))),
     preset,
     primary: (file: TFile) =>
       inspect(file, async (path) => fileclassNames(await provider.api.explain(path))[0] ?? ''),

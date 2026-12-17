@@ -8,10 +8,12 @@ import { errorMessage as errorText } from '../platform/async.ts';
 import { TypeSuggest } from './type-suggest.ts';
 import { renderFieldControls } from './field-controls.ts';
 import { FieldAutosave } from './field-autosave.ts';
+import { RelationshipIndex, type RankedChoice } from './relationship-ranking.ts';
 import { nativeNoteLink } from './native-note-links.ts';
 
 /** Own every modal/picker for plugin-unload cleanup, including in-flight async continuations. */
 export class TypedNoteUI {
+  readonly index: RelationshipIndex;
   private modals = new Set<Modal>();
   private activeMenu?: Menu;
   private menuTurn = 0;
@@ -21,7 +23,9 @@ export class TypedNoteUI {
     private readonly clipping: () => string,
     readonly signal: AbortSignal,
     private readonly changed: () => void,
+    quotation?: (source: TFile, owner: TFile) => string | undefined,
   ) {
+    this.index = new RelationshipIndex(app, quotation);
     signal.addEventListener(
       'abort',
       () => {
@@ -118,64 +122,44 @@ export class TypedNoteUI {
         fields.map((field) => field.info),
         preset,
       );
+      const context = await this.destinations(file, service, fields);
+      if (turn !== this.menuTurn || this.signal.aborted || !anchor.isConnected) return;
+      check();
       const addRelationship = (info: NoteField['info']) => {
         const field = fields.find((field) => field.info === info)!;
+        const options = context(field);
+        const choose = (choice: NoteChoice) =>
+          this.connect(service, file, field, choice, (write) =>
+            run(async () => {
+              await write();
+              this.changed();
+            }),
+          );
         menu.addItem((item) =>
           item
             .setTitle(relationshipLabel(info.name) + '…')
             .setIcon('link')
             .onClick(() =>
-              run(async () => {
-                const choices = await service.choices(file, field);
-                check();
-                await this.chooseDestination(
+              run(() =>
+                this.chooseDestination(
                   service,
                   file,
                   field,
-                  (choice) => {
-                    void run(async () => {
-                      if (
-                        this.app.vault.getFileByPath(choice.file.path) !== choice.file ||
-                        (choice.link &&
-                          resolveNoteLink(this.app, choice.link, file.path) !== choice.file)
-                      )
-                        throw new Error(
-                          'The destination moved or changed. Reopen this action. Any created note was kept.',
-                        );
-                      const link =
-                        choice.link ??
-                        this.app.fileManager.generateMarkdownLink(choice.file, file.path);
-                      const save = () =>
-                        run(async () => {
-                          await service.relationship(
-                            file,
-                            field,
-                            link,
-                            field.info.type === 'File' && !!field.value ? 'replace' : 'add',
-                            choice.file,
-                          );
-                          this.changed();
-                        });
-                      if (field.info.type === 'File' && field.value && field.value !== link)
-                        this.show(
-                          new ConfirmModal(
-                            this.app,
-                            `Replace ${relationshipLabel(info.name)}?`,
-                            `Current: ${String(field.value)}\nNew: ${link}`,
-                            'Replace link',
-                            () => {
-                              void save();
-                            },
-                          ),
-                        );
-                      else await save();
-                    });
-                  },
-                  choices.values,
-                );
-              }),
+                  choose,
+                  options.load,
+                  () => turn === this.menuTurn,
+                ),
+              ),
             ),
         );
+        for (const row of options.quick.slice(0, 2)) {
+          menu.addItem((item) =>
+            item
+              .setTitle(relationshipLabel(info.name) + ': ' + row.file.basename)
+              .setIcon('plus')
+              .onClick(() => choose(row)),
+          );
+        }
       };
       if (actions.foreground.length || actions.other.length) menu.addSeparator();
       actions.foreground.forEach(addRelationship);
@@ -194,36 +178,124 @@ export class TypedNoteUI {
       if (turn === this.menuTurn) this.notice(errorText(error));
     }
   }
+  async destinations(owner: TFile, service: TypedNoteService, fields: NoteField[]) {
+    const supported = fields.filter(
+      ({ info }) => info.isRoot && !info.path && ['File', 'MultiFile'].includes(info.type),
+    );
+    const context = supported.length
+      ? await this.index.context(owner, service).catch(() => undefined)
+      : undefined;
+    const plans = new Map<
+      NoteField,
+      { load: () => Promise<RankedChoice[]>; quick: RankedChoice[] }
+    >();
+    const previews: Promise<void>[] = [];
+    for (const field of supported) {
+      const ranking = context?.(field);
+      let candidates: ReturnType<TypedNoteService['choices']> | undefined;
+      const eligible = () =>
+        (candidates ??= service.choices(owner, field).catch((error) => {
+          candidates = undefined;
+          throw error;
+        }));
+      const load = async () => {
+        const rank = ranking ?? (await this.index.context(owner, service))(field);
+        return rank.rank((await eligible()).values);
+      };
+      const plan = { load, quick: [] as RankedChoice[] };
+      plans.set(field, plan);
+      if (ranking?.hasQuick)
+        previews.push(
+          eligible().then(({ values }) => {
+            const matches = ranking.rank(values, true);
+            const counts = new Map<string, number>();
+            for (const { file } of matches)
+              counts.set(file.basename, (counts.get(file.basename) ?? 0) + 1);
+            // The compact controls only have room for a basename. Leave
+            // indistinguishable destinations in the picker with their paths.
+            plan.quick = matches.filter((row) => counts.get(row.file.basename) === 1).slice(0, 3);
+          }),
+        );
+    }
+    // A slow or broken Base must not block opening the menu. The picker can
+    // still await its in-flight request if the reader explicitly asks for it.
+    if (previews.length) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled(previews),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 80);
+        }),
+      ]);
+      clearTimeout(timer);
+    }
+    return (field: NoteField) => plans.get(field)!;
+  }
+  connect(
+    service: TypedNoteService,
+    owner: TFile,
+    field: NoteField,
+    choice: NoteChoice,
+    run: (write: () => Promise<void>) => Promise<void>,
+  ) {
+    const save = () =>
+      run(async () => {
+        if (choice.link) {
+          const { values } = await service.choices(owner, field);
+          if (!values.some((v) => v.value === choice.link))
+            throw new Error('The destination is no longer eligible. Reopen this action.');
+        }
+        if (
+          this.app.vault.getFileByPath(choice.file.path) !== choice.file ||
+          (choice.link && resolveNoteLink(this.app, choice.link, owner.path) !== choice.file)
+        )
+          throw new Error(
+            'The destination moved or changed. Reopen this action. Any created note was kept.',
+          );
+        const link =
+          choice.link ?? this.app.fileManager.generateMarkdownLink(choice.file, owner.path);
+        await service.relationship(
+          owner,
+          field,
+          link,
+          field.info.type === 'File' && !!field.value ? 'replace' : 'add',
+          choice.file,
+        );
+        this.index.remember(field.info.name, choice.file);
+      });
+    if (this.signal.aborted) return;
+    if (field.info.type === 'File' && field.value && field.value !== choice.link) {
+      this.show(
+        new ConfirmModal(
+          this.app,
+          `Replace ${relationshipLabel(field.info.name)}?`,
+          `Current: ${String(field.value)}\nNew: ${choice.link ?? choice.file.basename}`,
+          'Replace link',
+          () => {
+            void save();
+          },
+        ),
+      );
+      return;
+    }
+    return save();
+  }
   async chooseDestination(
     service: TypedNoteService,
     owner: TFile,
     field: NoteField,
     choose: (choice: NoteChoice) => void,
-    candidates: { label: string; value: string }[],
+    load: () => Promise<RankedChoice[]>,
     valid = () => true,
   ): Promise<void> {
     if (!field.info.isRoot || field.info.path || !['File', 'MultiFile'].includes(field.info.type))
       throw new Error('Choose a supported named relationship on the captured note.');
     await service.assertCaptured(owner);
-    const notes = await service.notes();
+    const rows = await load();
     if (!valid() || this.signal.aborted) return;
     const context = `${owner.basename} → ${relationshipLabel(field.info.name)}`;
-    const rows = candidates.flatMap((candidate) => {
-      const file = resolveNoteLink(this.app, candidate.value, owner.path);
-      if (!file) return [];
-      const known = notes.find((note) => note.file === file);
-      return [
-        {
-          file,
-          types: known?.types ?? [],
-          aliases: known?.aliases ?? [],
-          display: candidate.label,
-          link: candidate.value,
-        },
-      ];
-    });
     this.show(
-      new NotePicker(this.app, context, rows, choose, (name) => {
+      new NotePicker(this.app, context, service, rows, choose, (name) => {
         if (!valid() || this.signal.aborted) return;
         const finish = (choice: NoteChoice) => {
           this.changed();
@@ -263,10 +335,12 @@ class CapturedTypePicker extends SuggestModal<string> {
 }
 
 class NotePicker extends SuggestModal<NoteChoice | 'create'> {
+  private readonly renderedTypes = new Map<TFile, Promise<string[]>>();
   constructor(
     app: App,
     context: string,
-    private readonly choices: NoteChoice[],
+    private readonly service: TypedNoteService,
+    private readonly choices: RankedChoice[],
     private readonly choose: (choice: NoteChoice) => void,
     private readonly create?: (name: string) => void,
   ) {
@@ -274,19 +348,27 @@ class NotePicker extends SuggestModal<NoteChoice | 'create'> {
     this.setPlaceholder(`${context}: find destination by name or alias; creation is explicit.`);
   }
   getSuggestions(query: string): (NoteChoice | 'create')[] {
-    const words = query.toLocaleLowerCase().trim().split(/\s+/u);
+    const needle = query.normalize('NFC').trim().toLowerCase();
+    const words = needle.split(/\s+/u);
+    const exact: NoteChoice[] = [],
+      prefix: NoteChoice[] = [],
+      others: NoteChoice[] = [];
+    if (needle)
+      for (const note of this.choices) {
+        const { names, path } = note;
+        if (names.includes(needle)) exact.push(note);
+        else if (names.some((n) => n.startsWith(needle))) prefix.push(note);
+        else {
+          if (words.every((w) => path.includes(w) || names.some((n) => n.includes(w))))
+            others.push(note);
+        }
+      }
     return [
-      ...this.choices.filter((note) =>
-        words.every((word) =>
-          [note.file.basename, note.file.path, note.display ?? '', ...note.aliases].some((text) =>
-            text.toLocaleLowerCase().includes(word),
-          ),
-        ),
-      ),
+      ...(needle ? exact.concat(prefix, others) : this.choices),
       ...(this.create ? ['create' as const] : []),
     ];
   }
-  renderSuggestion(choice: NoteChoice | 'create', element: HTMLElement): void {
+  renderSuggestion(choice: RankedChoice | 'create', element: HTMLElement): void {
     if (choice === 'create') {
       const name = this.inputEl.value.trim();
       element.createEl('div', {
@@ -294,9 +376,22 @@ class NotePicker extends SuggestModal<NoteChoice | 'create'> {
       });
       return;
     }
-    element.createEl('div', {
-      text: `${choice.display ?? choice.file.basename} · ${choice.types.join(', ') || 'No recognised Fileclass'}`,
-    });
+    const heading = element.createEl('div');
+    const render = (types: string[]) =>
+      heading.setText(
+        [choice.display ?? choice.file.basename, ...types, choice.reason]
+          .filter(Boolean)
+          .join(' · '),
+      );
+    render(choice.types);
+    // Resolve implicit Fileclasses only for rows Obsidian actually renders.
+    let pending = this.renderedTypes.get(choice.file);
+    if (!pending) this.renderedTypes.set(choice.file, (pending = this.service.types(choice.file)));
+    void pending
+      .then((types) => {
+        if (heading.isConnected) render(types.length ? types : ['No recognised Fileclass']);
+      })
+      .catch(() => {});
     element.createEl('small', {
       text: `${choice.file.path}${choice.aliases.length ? ` — ${choice.aliases.join(', ')}` : ''}`,
     });
@@ -517,73 +612,45 @@ class CapturedNoteModal extends Modal {
       );
       if (actions.foreground.length || actions.other.length) {
         const relationships = new Setting(this.contentEl).setName('Relationships');
+        const ownerPath = this.file.path;
+        const destinations = await this.ui.destinations(this.file, this.service, fields);
+        if (this.closed || this.ui.signal.aborted) return;
+        const suggestions = this.contentEl.createEl('div');
+        suggestions.className = 'arbor-saved-relationships';
         for (const info of [...actions.foreground, ...actions.other]) {
-          const name = info.name;
           const field = fields.find((row) => row.info === info)!;
+          const name = info.name;
+          const options = destinations(field);
+          const valid = () => !this.closed && !this.ui.signal.aborted && !this.unsafe && !this.busy;
+          const choose = (choice: NoteChoice) => {
+            if (!valid()) return;
+            return this.ui.connect(this.service, this.file, field, choice, (write) =>
+              run(async () => {
+                if (
+                  this.file.path !== ownerPath ||
+                  this.app.vault.getFileByPath(ownerPath) !== this.file
+                )
+                  throw new Error(
+                    'The relationship owner or destination moved or changed. Reopen this action. Any created note was kept.',
+                  );
+                await write();
+              }, 'relationship:' + name),
+            );
+          };
           relationships.addButton((button) => {
             button.buttonEl.dataset.arborRelationship = name;
             button.buttonEl.dataset.arborFocus = 'relationship:' + name;
             button.setButtonText(relationshipLabel(name)).onClick(async () => {
-              if (
-                this.busy ||
-                this.unsafe ||
-                this.closed ||
-                this.choosing ||
-                this.ui.signal.aborted
-              )
-                return;
+              if (!valid() || this.choosing) return;
               this.choosing = true;
               try {
-                const ownerPath = this.file.path;
-                const choices = await this.service.choices(this.file, field);
-                if (this.closed || this.ui.signal.aborted) return;
                 await this.ui.chooseDestination(
                   this.service,
                   this.file,
                   field,
-                  (choice) => {
-                    if (this.closed || this.ui.signal.aborted) return;
-                    if (
-                      this.file.path !== ownerPath ||
-                      this.app.vault.getFileByPath(choice.file.path) !== choice.file ||
-                      (choice.link &&
-                        resolveNoteLink(this.app, choice.link, this.file.path) !== choice.file)
-                    ) {
-                      status.setText(
-                        'The relationship owner or destination moved or changed. Reopen this action. Any created note was kept.',
-                      );
-                      return;
-                    }
-                    const link =
-                      choice.link ??
-                      this.app.fileManager.generateMarkdownLink(choice.file, this.file.path);
-                    const save = () => {
-                      void run(
-                        () =>
-                          this.service.relationship(
-                            this.file,
-                            field,
-                            link,
-                            field.info.type === 'File' && !!field.value ? 'replace' : 'add',
-                            choice.file,
-                          ),
-                        'relationship:' + name,
-                      );
-                    };
-                    if (field.info.type === 'File' && field.value && field.value !== link)
-                      this.ui.show(
-                        new ConfirmModal(
-                          this.app,
-                          `Replace ${relationshipLabel(name)}?`,
-                          `Current: ${String(field.value)}\nNew: ${link}`,
-                          'Replace link',
-                          save,
-                        ),
-                      );
-                    else save();
-                  },
-                  choices.values,
-                  () => !this.closed,
+                  choose,
+                  options.load,
+                  valid,
                 );
               } catch (error) {
                 if (!this.closed) status.setText(errorText(error));
@@ -592,6 +659,16 @@ class CapturedNoteModal extends Modal {
               }
             });
           });
+          for (const row of options.quick) {
+            const chip = suggestions.createEl('button', {
+              text: '+ ' + relationshipLabel(name) + ': ' + row.file.basename,
+              attr: { type: 'button', title: row.reason ?? '' },
+            });
+            chip.className = 'arbor-relationship-suggestion';
+            chip.addEventListener('click', () => {
+              void choose(row);
+            });
+          }
         }
       }
       const saved = this.contentEl.createEl('div');

@@ -189,6 +189,16 @@
   gap: 0.35em;
   margin-block: 0.5em;
 }
+button.arbor-relationship-suggestion {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--input-height);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: var(--tag-radius, 1em);
+  font-size: var(--font-ui-small);
+  color: var(--text-accent);
+}
 .arbor-relationship-chip {
   display: inline-flex;
   align-items: center;
