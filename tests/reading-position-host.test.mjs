@@ -146,6 +146,71 @@ test('host handoff clears the old pointer only after saving the new one, preserv
   assert.ok(oldBytes.endsWith('Previous body.\n'));
 });
 
+test('dog-ear handoff tolerates temporary Fileclass cache gaps after its own write without replaying writes', async () => {
+  for (const gap of [null, { fileClasses: [] }, {}]) {
+    const f = fixture();
+    const explain = f.api.explain;
+    const process = f.app.vault.process;
+    let missing = 0;
+    let writes = 0;
+    f.app.vault.process = async (...args) => {
+      writes++;
+      await process(...args);
+      missing = 2;
+    };
+    f.api.explain = async (...args) => (missing-- > 0 ? gap : explain(...args));
+    await f.position.enter(f.file);
+    assert.equal(f.values().dog_ear, true);
+    assert.equal(writes, 1);
+  }
+});
+
+test('persistent nonmembership still fails closed without writing', async () => {
+  const f = fixture();
+  const before = f.bytes();
+  f.unclassify();
+  await assert.rejects(f.position.enter(f.file), /no longer recognises/u);
+  assert.equal(f.bytes(), before);
+});
+
+test('dependency, identity and cancellation changes during membership recovery block writes', async () => {
+  for (const change of [
+    (f) => f.disable(),
+    (f) => f.controller.abort(),
+    (f) => {
+      f.file.path = 'Moved.md';
+    },
+    (f) => {
+      f.app.vault.getAbstractFileByPath = () => null;
+    },
+  ]) {
+    const f = fixture();
+    const before = f.bytes();
+    let calls = 0;
+    f.api.explain = async () => {
+      if (++calls === 2) change(f);
+      return null;
+    };
+    await assert.rejects(f.position.save(f.file, 'saved passage'));
+    assert.ok(calls >= 2, 'must exercise recovery before the guard rejects');
+    assert.equal(f.bytes(), before);
+  }
+});
+
+test('recovered membership must use fresh field kinds before saving', async () => {
+  const f = fixture();
+  const before = f.bytes();
+  const explain = f.api.explain;
+  let calls = 0;
+  f.api.explain = async () => {
+    if (++calls === 1) return null;
+    f.changeKind();
+    return explain();
+  };
+  await assert.rejects(f.position.save(f.file, 'saved passage'), /declare bookmark as Input/u);
+  assert.equal(f.bytes(), before);
+});
+
 test('changed snapshots, replaced files, unavailable API, unsupported kinds and reclassification block writes', async () => {
   for (const change of [
     (f) => f.unclassify(),

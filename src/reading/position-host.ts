@@ -9,7 +9,11 @@ import {
 } from '../platform/note/frontmatter.ts';
 import { ReadingPosition } from './position.ts';
 
-import { pinFileclass, fileclassMembership } from '../platform/fileclass.ts';
+import {
+  pinFileclass,
+  fileclassMembership,
+  waitForFileclassMembership,
+} from '../platform/fileclass.ts';
 
 function properties(bytes: string): Record<string, unknown> {
   if (!splitFrontmatter(bytes).exists) throw new Error('Article frontmatter is unavailable.');
@@ -31,7 +35,7 @@ export function createReadingPosition(
     const current = session();
     const name = articleClass().trim();
     const path = file.path;
-    const explanation = await current.read(() => current.api.explain(path));
+    let explanation = await current.read(() => current.api.explain(path));
     const check = () => {
       current.check();
       if (
@@ -42,6 +46,27 @@ export function createReadingPosition(
         throw new Error('Article identity or Fileclass configuration changed.');
     };
     check();
+    if (fileclassMembership(explanation, name) !== 'member') {
+      // Own position writes can temporarily evict Fileclass's cached explanation.
+      // Retry observation only, never the mutation or its saved-byte readback.
+      const deadline = Date.now() + 1000;
+      const membership = await waitForFileclassMembership(current, () => path, name, {
+        milliseconds: 1000,
+        interval: 50,
+        retryNonmember: true,
+        retryNull: true,
+        signal,
+        check,
+      });
+      check();
+      if (membership !== 'member') throw new Error('Fileclass no longer recognises this article.');
+      // Recovery reports membership only; get fresh fields before trusting the schema.
+      explanation = await current.read(
+        () => current.api.explain(path),
+        Math.max(1, deadline - Date.now()),
+      );
+      check();
+    }
     if (fileclassMembership(explanation, name) !== 'member')
       throw new Error('Fileclass no longer recognises this article.');
     if (
