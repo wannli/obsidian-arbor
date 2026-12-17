@@ -26,6 +26,12 @@ Missing or unsupported states stay unqueued until explicitly changed.
 Moves do not change extraction, move files, delete notes, or advance the reading view.
 See the [state-management contract and verification limits](specs/features/state-management.md).
 
+## iOS shortcut captures
+
+Arbor recovers untyped standalone-link notes directly in the old `Reading/Inbox` folder in place. It adds article metadata, then attempts extraction. Additional writing or existing metadata prevents automatic conversion. Filenames and locations stay unchanged; YouTube captures enter Watch.
+
+New shortcut captures can live anywhere. Write an empty-body note with `type: article`, a safely YAML-quoted `url`, `reading: inbox`, and `extraction: pending`. Use your configured Fileclass binding if it differs from `type`. Arbor processes these captures on arrival, startup, and reconnection. There is no need for reading-state folders. See the [exact shortcut format and recovery limits](specs/features/url-capture.md#native-shortcut-recovery).
+
 ## YouTube Watch
 
 **Watch** is a dedicated YouTube list between Inbox and Stream, not a new reading state. Saved article destinations using supported YouTube video, short-link, Shorts, live, embed, and playlist forms appear there instead of prose queues. Legacy `source` is used only when `url` is missing or blank. Notes are not renamed, moved, or merged.

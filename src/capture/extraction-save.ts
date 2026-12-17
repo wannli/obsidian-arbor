@@ -3,6 +3,7 @@ import { frontmatterProperties, splitFrontmatter } from '../platform/note/frontm
 import { normalizeHttpUrl } from '../platform/urls.ts';
 import { errorMessage } from '../platform/async.ts';
 import { extractArticle } from './extraction.ts';
+import { sourceLink } from './source-link.ts';
 import type { ArticleGetter } from './extraction.ts';
 
 /** A store bound to one verified pending article's identity, not a reusable path. */
@@ -65,7 +66,7 @@ export function pendingPlaceholder(
   const feedLink = typeof data.feed === 'string' && /^\[\[([^\[\]\r\n|#]+)\]\]$/u.exec(data.feed);
   const feedArticle =
     feedLink && feedLink[1].trim() && !/^(?:[a-z][\w+.-]*:|\/\/)/iu.test(feedLink[1]);
-  if (frontmatter.body.trim() && !feedArticle)
+  if (frontmatter.body.trim() && !feedArticle && sourceLink(frontmatter.body) !== url)
     throw new Error('The article already contains writing and is not a pending feed article.');
   // Do not re-serialize unrelated metadata or guess at nested/complex status declarations.
   const lines = [

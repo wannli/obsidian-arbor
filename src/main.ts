@@ -7,6 +7,7 @@ import { registerClipping } from './marking/host.ts';
 import { TypedNoteUI } from './marking/typed-note-ui.ts';
 import { registerClippingHighlights } from './marking/highlights/host.ts';
 import { registerArticleCapture } from './capture/commands.ts';
+import { registerNativeArticleCapture } from './capture/native.ts';
 import { confirmReextraction } from './capture/reextract-modal.ts';
 import { PendingArticleExtractor } from './capture/pending.ts';
 import { FeedHost } from './feeds/host.ts';
@@ -248,6 +249,17 @@ export default class ArborPlugin extends Plugin {
       online: () => navigator.onLine !== false,
       get: httpGet,
     });
+    registerNativeArticleCapture(
+      this,
+      {
+        app: this.app,
+        getFileclass: this.getFileclass,
+        articleClass: () => this.articleClass,
+        signal: this.lifetime.signal,
+        extract: (file) => this.extractPending(file, true),
+      },
+      (message) => notify(message, undefined, 'Arbor native capture'),
+    );
     registerArticleCapture(
       this,
       this.getFileclass,

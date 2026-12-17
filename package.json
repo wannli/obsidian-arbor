@@ -26,6 +26,7 @@
     "test:typed-notes:host": "node scripts/check-typed-notes-host.mjs",
     "test:article-ui:host": "node scripts/check-article-ui-host.mjs",
     "test:extraction:host": "node scripts/check-pending-extraction-host.mjs",
+    "test:capture:host": "node scripts/check-native-capture-host.mjs",
     "format": "prettier --write src scripts tests '*.json' styles.css",
     "format:check": "prettier --check src scripts tests '*.json' styles.css",
     "check:metadata": "node scripts/check-release-metadata.mjs",

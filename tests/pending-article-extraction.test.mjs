@@ -125,6 +125,25 @@ test('YouTube saves and explicit re-extraction never invoke prose extraction or 
   }
 });
 
+test('extracts a native source-link placeholder but preserves any additional writing', async () => {
+  const f = fixture();
+  f.file.content = initial + '[Shared article](https://example.org/article)';
+  assert.equal((await f.extractor.run(f.file)).outcome, 'complete');
+  assert.doesNotMatch(f.file.content, /\[Shared article\]/);
+  assert.match(f.file.content, /A useful passage/);
+  for (const body of [
+    '[Shared article](https://example.org/other)',
+    '[Shared article](https://example.org/article)\nMy writing',
+  ]) {
+    const guarded = fixture();
+    guarded.file.content = initial + body;
+    const before = guarded.file.content;
+    assert.equal((await guarded.extractor.run(guarded.file)).outcome, 'conflict');
+    assert.equal(guarded.file.content, before);
+    assert.equal(guarded.state.requests, 0);
+  }
+});
+
 test('ordinary pending extraction never replaces an existing title with the page title', async () => {
   const f = fixture();
   f.file.content = initial.replace('custom: keep', 'custom: keep\ntitle: User title');

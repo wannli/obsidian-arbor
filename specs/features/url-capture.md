@@ -43,7 +43,30 @@ Synthetic tests cover capture, extraction handoff, automatic names, URL identity
 
 ## Later preservation work
 
-Bulk capture and native/QuickAdd recovery remain outside this slice. Their preserved behavior below is not an implementation claim.
+Bulk capture remains outside this slice. Native shortcut recovery is implemented below.
+
+## Native shortcut recovery
+
+On startup, capture arrival, metadata changes, renames, and reconnection, Arbor processes native captures without opening them. Work is debounced and limited to two active jobs. Failed extractions do not retry automatically. Feed-summary backfill is excluded.
+
+A compatibility adapter recognizes **only** untyped standalone Markdown links directly inside `Reading/Inbox`. It adds the configured Fileclass binding, `url`, `reading: inbox`, `extraction: pending`, and the existing filename as `title`. It preserves the filename, location, and original source link until extraction succeeds. Multiline plain share labels are supported. Images, annotations, surrounding writing, existing frontmatter, and existing Fileclass membership prevent legacy conversion. This narrowly scoped adapter does not make folders determine article membership elsewhere.
+
+Future shortcuts can save anywhere. With this vault's `type` binding and `article` class, write an empty-body note:
+
+```markdown
+---
+type: article
+url: "https://example.org/article"
+reading: inbox
+extraction: pending
+---
+```
+
+Serialize the URL as a YAML string rather than interpolating unescaped input. Use the actual configured binding alias and article class in other vaults. Do not copy article text into the body: automatic extraction accepts only an empty body or a single source link matching `url` exactly. YouTube destinations enter Watch and never use prose extraction. No files are moved or renamed; reading states are metadata, not folder destinations.
+
+Recovery uses the shared guarded note store and extraction service. Concurrent edits, dirty editors, changed identity, configuration changes, and unload prevent stale replacements. Restricted pages can remain failed captures; transport failures retain pending status and source links. Native captures are not merged or deduplicated across devices.
+
+Automated tests cover recovery and lifecycle scheduling. Physical iOS shortcut execution and actual Sync transport still require device verification.
 
 ## Proposed verification
 
@@ -55,6 +78,6 @@ Inspect actual saved notes, unchanged existing bodies, and partial outcomes rath
 
 See [typed schemas and persisted state](../../docs/planning/open-seams.md#typed-schemas-and-persisted-state).
 Reader discovers native captures using `type: article`; Arbor requires Fileclass-backed typing.
-Determine compatibility with native entry points and provider validation rather than silently changing their contract.
+The native adapter above defines compatibility for standalone-link Inbox captures and explicit pending Fileclass articles.
 Reconcile richer required fields with offline capture before implementation.
 Obsidian's new-note location and Automatic Note Mover replace Reader-owned folder routing; no migration is implied.
