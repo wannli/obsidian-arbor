@@ -25,8 +25,9 @@ const {
   transcriptPresentation,
   Notice,
   SuggestModal,
+  clippingHighlights,
 } = await bundleTest(
-  `export * from './src/marking/highlights/index.ts'; export * from './src/marking/highlights/editor.ts'; export * from './src/marking/highlights/host.ts'; export {Notice,SuggestModal} from 'obsidian'; export {transcriptParagraphs} from './src/marking/transcript-selection.ts'; export {transcriptPresentation} from './src/platform/transcript.ts';`,
+  `export * from './src/marking/highlights/derive.ts'; export * from './src/marking/highlights/index.ts'; export * from './src/marking/highlights/editor.ts'; export * from './src/marking/highlights/host.ts'; export {Notice,SuggestModal} from 'obsidian'; export {transcriptParagraphs} from './src/marking/transcript-selection.ts'; export {transcriptPresentation} from './src/platform/transcript.ts';`,
   {
     platform: 'browser',
     external: ['file:*'],
@@ -364,6 +365,64 @@ test('native Reading view decorates a source-proven quoted paragraph and opens i
   } finally {
     host.dispose();
     root.remove();
+  }
+});
+
+test('multi-stanza hard-break quotations paint native preview and real CM6 highlights without source edits', async () => {
+  for (const breakHtml of ['<br>', '<br>\n']) {
+    const f = fixture();
+    f.source.content =
+      '> First line  \n> second line\n>\n> Last stanza  \n> final line\n\n^arbor-a\n';
+    f.one.content =
+      '---\nkind: clipping\norigin: "[[Source#^arbor-a]]"\n---\n\n> > First line  \n> > second line\n> >\n> > Last stanza  \n> > final line\n';
+    const root = document.createElement('div');
+    root.innerHTML = `<blockquote><p>First line${breakHtml}second line</p><p>Last stanza${breakHtml}final line</p></blockquote>`;
+    document.body.append(root);
+    const before = root.innerHTML;
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const host = registerClippingHighlights(f.plugin, f.get, () => 'clipping', f.controller.signal);
+    f.postprocessors[0](root, {
+      sourcePath: f.source.path,
+      getSectionInfo: () => ({ text: f.source.content, lineStart: 0, lineEnd: 7 }),
+      addChild: (child) => f.children.push(child),
+    });
+    let view;
+    try {
+      await wait();
+      for (const p of root.querySelectorAll('p')) {
+        assert.equal(
+          [...p.querySelectorAll('.arbor-clipped')].map((mark) => mark.textContent).join(''),
+          p.textContent,
+        );
+        assert.ok(p.querySelector('.arbor-clipped'));
+      }
+      await f.index.refresh();
+      const ranges = clippingHighlights(f.source.content, f.index.forSource(f.source.path));
+      assert.equal(ranges.length, 2);
+      view = new EditorView({
+        parent,
+        state: EditorState.create({
+          doc: f.source.content,
+          extensions: [
+            clippingEditorExtension({
+              path: () => f.source.path,
+              ranges: () => ranges,
+              open() {},
+              subscribe: () => () => {},
+            }),
+          ],
+        }),
+      });
+      assert.equal(parent.querySelectorAll('.arbor-clipped').length, 4);
+      assert.equal(view.state.doc.toString(), f.source.content);
+    } finally {
+      view?.destroy();
+      host.dispose();
+      assert.equal(root.innerHTML, before);
+      root.remove();
+      parent.remove();
+    }
   }
 });
 

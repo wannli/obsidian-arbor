@@ -1,4 +1,5 @@
 import { plainClipping, previewClippingPassage } from './selection.ts';
+import { renderedClippingProse } from './rendered-text.ts';
 import type { ClippingSelection } from './selection.ts';
 
 /** The native section provenance needed to prove DOM offsets against saved Markdown. */
@@ -107,12 +108,6 @@ function collectMappedPreviewClipping(
   )
     throw new Error('The selection has foreign or unavailable source provenance.');
   const docId = owning(paragraphs.values().next().value!.first.node)?.context.docId;
-  const prose = (fragment: DocumentFragment | HTMLElement): string => {
-    fragment
-      .querySelectorAll('.arbor-note-pills, .arbor-queue-footer, .arbor-queue-topbar')
-      .forEach((element) => element.remove());
-    return fragment.textContent ?? '';
-  };
   return previewClippingPassage(
     snapshot,
     [...paragraphs].map(([paragraph, { first, last }]) => {
@@ -138,19 +133,15 @@ function collectMappedPreviewClipping(
         info.lineEnd !== endInfo.lineEnd
       )
         throw new Error('The preview is stale or its source section is unavailable.');
-      const range = root.ownerDocument.createRange();
-      range.setStart(first.node, first.offset);
-      range.setEnd(last.node, last.offset);
-      const before = range.cloneRange();
-      before.selectNodeContents(paragraph);
-      before.setEnd(first.node, first.offset);
-      const from = prose(before.cloneContents()).length;
+      const rendered = renderedClippingProse(paragraph);
+      const firstText = rendered.nodes.find((entry) => entry.node === first.node)!;
+      const lastText = rendered.nodes.find((entry) => entry.node === last.node)!;
       return {
         lineStart: info.lineStart,
         lineEnd: info.lineEnd,
-        rendered: prose(paragraph.cloneNode(true) as HTMLElement),
-        from,
-        to: from + prose(range.cloneContents()).length,
+        rendered: rendered.text,
+        from: firstText.from + first.offset,
+        to: lastText.from + last.offset,
       };
     }),
   );

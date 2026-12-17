@@ -15,6 +15,7 @@ import { HighlightScheduler } from './scheduler.ts';
 import type { MarkdownPostProcessorContext, Plugin, TFile } from 'obsidian';
 import { ClippingHighlightIndex } from './index.ts';
 import { clippingHighlights } from './derive.ts';
+import { renderedClippingProse } from '../rendered-text.ts';
 import { clippingEditorExtension } from './editor.ts';
 import { notePillCss } from './note-pills.ts';
 import type { NotePillProvider } from './note-pills.ts';
@@ -228,12 +229,15 @@ export function registerClippingHighlights(
       for (const paragraph of paragraphs) {
         if (
           paragraphs.filter((candidate) =>
-            sameClippingParagraphText(candidate.textContent, paragraph.textContent ?? ''),
+            sameClippingParagraphText(
+              renderedClippingProse(candidate).text,
+              renderedClippingProse(paragraph).text,
+            ),
           ).length !== 1
         )
           continue;
         const matches = ranges.filter((range) =>
-          sameClippingParagraphText(paragraph.textContent, range.paragraphText),
+          sameClippingParagraphText(renderedClippingProse(paragraph).text, range.paragraphText),
         );
         if (new Set(matches.map((range) => range.paragraphFrom)).size !== 1) continue;
         section.clean.push(decorateClippingParagraph(paragraph, matches, open, pills));

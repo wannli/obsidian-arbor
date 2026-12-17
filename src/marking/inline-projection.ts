@@ -74,6 +74,13 @@ function projectFormattedToken(token: Token, base: number): Piece {
 }
 
 function projectLiteralToken(token: Token, base: number): Piece {
+  if (token.type === 'br')
+    return {
+      text: '\n',
+      starts: [base],
+      ends: [base + token.raw.length],
+      markdown: () => '  \n',
+    };
   if (token.type !== 'text' && token.type !== 'escape' && token.type !== 'codespan')
     throw new Error('This paragraph contains unsupported rendered content.');
   if (token.type === 'text' && /[\[\]]/u.test(token.raw))

@@ -27,8 +27,9 @@ function preview(
   snapshot,
   select = (root, range) => range.selectNodeContents(root),
   contextOverrides = {},
+  render = marked,
 ) {
-  const dom = new JSDOM('<div id="root">' + marked(snapshot) + '</div>');
+  const dom = new JSDOM('<div id="root">' + render(snapshot) + '</div>');
   const root = dom.window.document.getElementById('root');
   // Native Obsidian hides standalone block IDs; marked alone renders them as prose.
   root.querySelectorAll('p').forEach((paragraph) => {
@@ -99,6 +100,109 @@ test('Reading view captures prose across a quoted poem, preserves nesting and av
   );
 });
 
+const poem = [
+  '> But I, too, want to be a poet  ',
+  '> to erase from my days  ',
+  '> confusion & poverty  ',
+  '> fiction & a sharp tongue',
+  '> ',
+  '> To sing again  ',
+  '> with the tones of adolescence  ',
+  '> demanding vengeance  ',
+  '> against my enemies, with words  ',
+  '> clear & austere',
+  '> ',
+  '> To end this tumultuous quest  ',
+  '> for reasonable solutions  ',
+  '> to situations mysterious & sore',
+  '> ',
+  '> To have the height to view  ',
+  '> myself as I view others  ',
+  '> with lenience & love',
+].join('\n');
+
+test('Reading view captures a multi-stanza poem with hard line breaks', async () => {
+  const snapshot = `Before. ^arbor-70027cf827e5\n\n${poem}\n\nAfter.\n`;
+  const selection = preview(snapshot, (root, range) =>
+    range.selectNodeContents(root.querySelector('blockquote')),
+  );
+  assert.equal(selection.articleOnly, undefined);
+  assert.equal(selection.markdown, poem);
+  const { file, clipping } = await save(selection);
+  assert.ok(file.content.includes('> with lenience & love\n\n^arbor-quote\n\nAfter.'));
+  const quotation = clippingQuotation(clipping.content.split('---\n').at(-1));
+  assert.equal(
+    clippingHighlights(file.content, [{ path: clipping.path, blockId: 'arbor-quote', quotation }])
+      .length,
+    4,
+  );
+});
+
+test('partial selections after hard breaks use the same offsets with either native BR serialization', () => {
+  const snapshot = '> First line  \n> **second line** after.\n';
+  for (const breakHtml of ['<br>', '<br>\n']) {
+    const render = (source) => marked(source).replaceAll('<br>', breakHtml);
+    const selection = preview(
+      snapshot,
+      (root, range) => range.selectNodeContents(root.querySelector('strong')),
+      {},
+      render,
+    );
+    assert.equal(selection.markdown, '> **second line**');
+    assert.equal(selection.text, 'second line');
+    assert.equal(preview(snapshot, undefined, {}, render).markdown, snapshot.trimEnd());
+  }
+});
+
+test('editor poem capture preserves nested quote markers, stanza breaks and source-byte highlight offsets', async () => {
+  for (const newline of ['\n', '\r\n']) {
+    const snapshot = (poem + '\n').replaceAll('\n', newline);
+    const selection = editorClipping(snapshot, 0, snapshot.length);
+    assert.equal(selection.articleOnly, undefined);
+    assert.equal(selection.markdown, poem);
+    const { file, clipping } = await save(selection);
+    assert.doesNotMatch(clipping.content, /\\\\>/u);
+    const quotation = clippingQuotation(clipping.content.split('---\n').at(-1));
+    const ranges = clippingHighlights(file.content, [
+      { path: clipping.path, blockId: 'arbor-quote', quotation },
+    ]);
+    assert.equal(ranges.length, 4);
+    assert.ok(
+      file.content.slice(ranges[1].from, ranges[1].to).includes(`To sing again  ${newline}> with`),
+    );
+  }
+});
+
+test('partial later stanzas anchor the whole quote and reuse its native ID on recapture', async () => {
+  const snapshot = `${poem}\n\nAfter.\n`;
+  const selectLast = (root, range) =>
+    range.selectNodeContents(root.querySelector('blockquote p:last-child'));
+  const selection = preview(snapshot, selectLast);
+  assert.equal(selection.markdown, poem.slice(poem.indexOf('> To have')));
+  const { file, clipping } = await save(selection);
+  assert.ok(file.content.includes('> with lenience & love\n\n^arbor-quote\n\nAfter.'));
+  const quotation = clippingQuotation(clipping.content.split('---\n').at(-1));
+  assert.equal(
+    clippingHighlights(file.content, [{ path: clipping.path, blockId: 'arbor-quote', quotation }])
+      .length,
+    1,
+  );
+  const again = await save(preview(file.content, selectLast));
+  assert.equal(again.file.content, file.content);
+});
+
+test('a native quote ID never disambiguates identical stanzas or allows intervening unsupported blocks', () => {
+  const snapshot = '> Same.\n>\n> Same.\n\n^existing\n';
+  assert.throws(() => preview(snapshot), /uniquely/);
+  assert.deepEqual(
+    clippingHighlights(snapshot, [{ path: 'Clip.md', blockId: 'existing', quotation: 'Same.' }]),
+    [],
+  );
+  for (const block of ['> - A list', '> > Nested', '> # Heading', '> ```\n> code\n> ```']) {
+    assert.throws(() => preview(`> First.\n>\n${block}\n>\n> Last.\n`));
+  }
+});
+
 test('editor capture across a blockquote preserves its quotation level', () => {
   assert.equal(editorClipping(source, 0, source.length).markdown, preview(source).markdown);
 });
@@ -139,7 +243,6 @@ test('blockquote support still refuses unsupported blocks and generated, stale o
     '> - A list item',
     '> [!note]\n> A callout.',
     '> > A nested quote.',
-    '> First.\n>\n> Second.',
   ]) {
     assert.throws(() => preview(`Before.\n\n${quote}\n\nAfter.\n`));
   }

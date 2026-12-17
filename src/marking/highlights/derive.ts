@@ -152,13 +152,17 @@ export function clippingHighlights(
     if (!/^[a-zA-Z0-9-]+$/u.test(clipping.blockId)) continue;
     const candidates = paragraphs.filter((paragraph) => paragraph.id === clipping.blockId);
     if (
-      candidates.length !== 1 ||
+      !candidates.length ||
+      new Set(candidates.map((paragraph) => paragraph.quoteFrom ?? paragraph.from)).size !== 1 ||
       Array.from(snapshot.matchAll(new RegExp(`\\^${clipping.blockId}(?=\\s|$)`, 'gu'))).length !==
         1
     )
       continue;
-    const start = paragraphs.indexOf(candidates[0]);
-    const matchPassage = (quotation: string, transcript = false): ClippingHighlight[] => {
+    const matchFrom = (
+      start: number,
+      quotation: string,
+      transcript = false,
+    ): ClippingHighlight[] => {
       const quotes = quotation.split(/\r?\n[ \t]*\r?\n/u).map(normalizeSelectionText);
       if (!quotes.length || quotes.some((quote) => !quote)) return [];
       const passage = paragraphs.slice(start, start + quotes.length);
@@ -219,6 +223,13 @@ export function clippingHighlights(
         });
       }
       return transcript && !hiddenPrefix ? [] : matches;
+    };
+    const matchPassage = (quotation: string, transcript = false): ClippingHighlight[] => {
+      const matches = candidates
+        .map((paragraph) => matchFrom(paragraphs.indexOf(paragraph), quotation, transcript))
+        .filter((match) => match.length);
+      // A quote ID identifies the whole block, not a particular repeated stanza.
+      return matches.length === 1 ? matches[0] : [];
     };
     // Preserve authored quotation/link behavior first; fallback is source-bound, never global.
     let matches = matchPassage(clipping.quotation);

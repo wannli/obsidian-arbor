@@ -1,4 +1,5 @@
 import { clippingSegments } from './derive.ts';
+import { renderedClippingProse } from '../rendered-text.ts';
 import { renderNotePills } from './note-pills.ts';
 import type { NotePillProvider } from './note-pills.ts';
 import type { ClippingHighlight } from './derive.ts';
@@ -26,21 +27,14 @@ export function decorateClippingParagraph(
   if (hasClippingSelection(paragraph)) return () => {};
   if (
     !ranges.length ||
-    !sameClippingParagraphText(paragraph.textContent, ranges[0].paragraphText) ||
+    !sameClippingParagraphText(renderedClippingProse(paragraph).text, ranges[0].paragraphText) ||
     paragraph.closest('.internal-embed, .markdown-embed, .metadata-container') ||
     paragraph.querySelector(
       'img, input, button, .internal-embed, .math, .footnote-ref, [aria-hidden="true"]',
     )
   )
     return () => {};
-  const textNodes: { node: Text; from: number; to: number }[] = [];
-  const walker = paragraph.ownerDocument.createTreeWalker(paragraph, 4);
-  let offset = 0;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node as Text;
-    textNodes.push({ node: text, from: offset, to: offset + text.length });
-    offset += text.length;
-  }
+  const textNodes = renderedClippingProse(paragraph).nodes;
   const segments = clippingSegments(
     ranges.map((range) => ({ from: range.textFrom, to: range.textTo, paths: range.paths })),
   );

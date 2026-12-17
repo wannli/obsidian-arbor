@@ -47,6 +47,9 @@ export interface ClippingParagraph {
   id?: string;
   /** A prose-only native blockquote owns a separate trailing block ID line. */
   quoted?: boolean;
+  /** Stanzas share one native block identity, but retain individual DOM paragraph offsets. */
+  quoteFrom?: number;
+  quoteTo?: number;
 }
 
 /** Project explicit quote prefixes without treating them as visible quotation text. */
@@ -104,11 +107,14 @@ export function clippingParagraphs(snapshot: string): ClippingParagraph[] {
     offset += token.raw.length;
     const quoted = token.type === 'blockquote';
     if (quoted) {
-      // Restrict this seam to a single native prose paragraph; do not silently
-      // flatten lists, callouts, nested blocks or multiple quoted paragraphs.
+      // Only prose paragraphs: never flatten lists, callouts or nested blocks.
       const children =
         'tokens' in token ? token.tokens?.filter((child) => child.type !== 'space') : [];
-      if (children?.length !== 1 || children[0].type !== 'paragraph' || /^>\s*\[!/u.test(token.raw))
+      if (
+        !children?.length ||
+        children.some((child) => child.type !== 'paragraph') ||
+        /^>\s*\[!/u.test(token.raw)
+      )
         continue;
     } else if (token.type !== 'paragraph') continue;
     const raw = snapshot.slice(from, offsets[offset]).replace(/(?:\r?\n)+$/u, '');
@@ -127,6 +133,30 @@ export function clippingParagraphs(snapshot: string): ClippingParagraph[] {
       raw.trim() === `^${paragraphs[paragraphs.length - 1]?.id}`
     )
       continue;
+    if (quoted) {
+      // Parser-approved paragraph boundaries are explicit blank quote lines.
+      // Keep every stanza's original bytes, while anchoring the entire native quote.
+      const separator = /\r?\n(?: {0,3}>[ \t]*\r?\n)+/gu;
+      let at = 0;
+      const add = (end: number) => {
+        if (end > at)
+          paragraphs.push({
+            from: from + at,
+            to: from + end,
+            content: raw.slice(at, end),
+            id: quoteId?.[1],
+            quoted: true,
+            quoteFrom: from,
+            quoteTo: from + raw.length,
+          });
+      };
+      for (const gap of raw.matchAll(separator)) {
+        add(gap.index);
+        at = gap.index + gap[0].length;
+      }
+      add(raw.length);
+      continue;
+    }
     paragraphs.push({
       from,
       to: from + raw.length,
@@ -146,7 +176,13 @@ export function clippingParagraphGap(
 ): boolean {
   if (!previous || !next) return false;
   const gap = snapshot.slice(previous.to, next.from).trim();
-  return !gap || !!(previous.quoted && previous.id && gap === `^${previous.id}`);
+  return (
+    !gap ||
+    !!(previous.quoted && previous.id && gap === `^${previous.id}`) ||
+    (previous.quoteFrom !== undefined &&
+      previous.quoteFrom === next.quoteFrom &&
+      /^(?:>\s*)+$/u.test(gap))
+  );
 }
 
 /** Join only adjacent prose blocks. Unsupported intervening blocks are never silently omitted. */
@@ -173,10 +209,18 @@ export function joinClippingParagraphs(parts: ClippingSelection[]): ClippingSele
     // A blockquote can interrupt prose directly. Keep only the separator needed
     // to leave a quoted block; no extra empty quotation before entering it.
     markdown: parts
-      .map(
-        (part, at) =>
-          `${at ? (part.markdown.startsWith('> ') && !parts[at - 1].markdown.startsWith('> ') ? '\n' : '\n\n') : ''}${part.markdown}`,
-      )
+      .map((part, at) => {
+        if (!at) return part.markdown;
+        const previous = paragraphs.find((p) => p.from === parts[at - 1].paragraphFrom);
+        const next = paragraphs.find((p) => p.from === part.paragraphFrom);
+        const separator =
+          previous?.quoteFrom !== undefined && previous.quoteFrom === next?.quoteFrom
+            ? '\n> \n'
+            : part.markdown.startsWith('> ') && !parts[at - 1].markdown.startsWith('> ')
+              ? '\n'
+              : '\n\n';
+        return separator + part.markdown;
+      })
       .join(''),
     text: parts.map((part) => part.text).join('\n\n'),
   };
