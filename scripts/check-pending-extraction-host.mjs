@@ -39,7 +39,9 @@ try {
     const fixtures = [];
     const before = new Set(app.vault.getMarkdownFiles().map(file => file.path));
     let leaf;
-    const pending = url => '---\\nkind: article\\nurl: ' + url + '\\nreading: later\\nextraction: pending\\n---\\n';
+    const arbor = app.plugins.plugins.arbor;
+    const alias = arbor.configuration().bindingProperty;
+    const pending = url => '---\\n' + alias + ': ' + JSON.stringify(arbor.articleClass) + '\\nurl: ' + url + '\\nreading: later\\nextraction: pending\\n---\\n';
     const saved = async (suffix, offline) => {
       Object.defineProperty(navigator, 'onLine', { configurable: true, value: !offline });
       const url = base + '/' + suffix;
