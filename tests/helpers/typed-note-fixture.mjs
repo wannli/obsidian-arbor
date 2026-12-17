@@ -28,6 +28,15 @@ const bundle = await build({
       export function getFrontMatterInfo(text) {const m=/^---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/.exec(text);return {exists:!!m,frontmatter:m?.[1]??'',contentStart:m?.[0].length??0};}
       export function parseLinktext(text) {const at=text.indexOf('#');return at<0?{path:text,subpath:''}:{path:text.slice(0,at),subpath:text.slice(at)};}
       export class MarkdownView {}
+      export class Menu {
+        static opened=[];
+        items=[];
+        addItem(fn){const item={setTitle:v=>{item.title=v;return item;},setIcon:()=>item,onClick:cb=>{item.click=cb;return item;}};fn(item);this.items.push(item);return this;}
+        addSeparator(){return this;}
+        onHide(fn){this.hidden=fn;}
+        showAtPosition(position,doc){this.position=position;this.doc=doc;Menu.opened.push(this);return this;}
+        hide(){this.didHide=true;this.hidden?.();return this;}
+      }
       export class Notice { static messages=[]; constructor(text) {Notice.messages.push(text);} }
       // Native Modal.open owns selection for focus restoration; subclasses must not reuse it.
       export class Modal {
@@ -81,6 +90,7 @@ export function fixture() {
     return el;
   };
   host.Modal.opened = [];
+  host.Menu.opened = [];
   host.AbstractInputSuggest.instances = [];
   host.Setting.rows = [];
   host.Notice.messages = [];

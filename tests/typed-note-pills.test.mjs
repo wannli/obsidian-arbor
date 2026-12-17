@@ -82,6 +82,7 @@ async function previewFixture(
   const events = [],
     processors = [],
     edits = [],
+    anchors = [],
     cleanups = [];
   const on = (type) => (name, callback) => {
     events.push({ type, name, callback });
@@ -111,7 +112,10 @@ async function previewFixture(
     f.get,
     () => 'clipping',
     f.controller.signal,
-    (path) => edits.push(path),
+    (path, anchor) => {
+      edits.push(path);
+      anchors.push(anchor);
+    },
   );
   processors[0](root, {
     sourcePath: f.source.path,
@@ -131,6 +135,7 @@ async function previewFixture(
     ...f,
     root,
     edits,
+    anchors,
     host,
     events,
     processors,
@@ -178,6 +183,8 @@ test('reading type pill is inline after the highlighted fragment, edits its owne
   assert.equal(f.opened.at(-1).file, f.person);
   pills.querySelector('button').click();
   assert.deepEqual(f.edits, [f.clipping.path]);
+  assert.equal(f.anchors[0], pills.querySelector('button'));
+  assert.equal(f.anchors[0].getAttribute('aria-haspopup'), 'menu');
   pills
     .querySelector('button')
     .dispatchEvent(

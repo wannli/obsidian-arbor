@@ -281,8 +281,8 @@ export default class ArborPlugin extends Plugin {
       this.getFileclass,
       () => this.clippingClass,
       this.lifetime.signal,
-      (path) => {
-        void notes.edit(path);
+      (path, anchor) => {
+        void notes.menu(path, anchor);
       },
       () => this.watch.activeFile(),
     );
