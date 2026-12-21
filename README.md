@@ -7,7 +7,7 @@ Project and repository name: `obsidian-arbor`. Arbor is a fresh design informed 
 ## Project status
 
 The first development plugin slice is implemented: a native shell and explicit supplied-schema loading, verified in desktop Obsidian using a repository-owned synthetic vault.
-The `dev` branch integrates native-reading controls, reading queues, RSS/Atom subscriptions and explicit refresh, offline URL saving, automatic extraction after saving or opening an empty pending article, and explicit extraction commands. These are initial development slices, not a production-ready Reader replacement. Replacing existing article bodies, retrying failed extractions, and automatic feed expiry remain unimplemented. Manual article deletion has a guarded implementation; see the feed spec for its limits. See each feature spec for verification limits.
+The `dev` branch integrates native-reading controls, reading queues, legacy RSS/Atom data (acquisition now belongs to Articles), offline URL saving, automatic extraction after saving or opening an empty pending article, and explicit extraction commands. These are initial development slices, not a production-ready Reader replacement. Replacing existing article bodies, retrying failed extractions, and automatic feed expiry remain unimplemented. Manual article deletion has a guarded implementation; see the feed spec for its limits. See each feature spec for verification limits.
 Text-anchor position persistence and **Return to dog-ear** are integrated into `dev`, with synthetic tests but no native-host behavioral proof yet.
 An initial **Keep clipping** action is also integrated for reading mode and the editor. It supports continuous selections across ordinary prose paragraphs, independent quotation notes, native provenance, and Fileclass required-field completion. Native desktop checks cover partial-boundary multi-paragraph capture and highlights in reading mode, Live Preview, and source mode. Command-palette focus and device behavior remain unverified. See the [clipping implementation and limits](specs/features/marking.md#initial-clipping-implementation).
 Read-only source-passage highlights derived from saved clippings are integrated into `dev`, in reading mode and the editor. Click a reading-mode highlight, or Ctrl/Cmd-click an editor highlight, to open the clipping; overlapping clippings offer a picker. Automated DOM and CodeMirror checks cover this slice. A native desktop check verifies paragraph-ID whitespace, visible highlight colors in reading mode and the editor, click/open/reopen behavior, unchanged article bytes on refresh, and stable highlight nodes during bookmark updates. Broader editor and device behavior still need verification. See [derived clipping highlights](specs/features/marking.md#derived-clipping-highlights).
@@ -163,3 +163,14 @@ The skills are managed in Fleet, not vendored into this repository.
 
 Repository-specific skill setup is unfinished: default triage labels were accepted, but agent-file selection and the setup draft still need review.
 No Wayfinder map, implementation tickets, or ready-for-agent status is claimed yet.
+
+
+### Articles acquisition
+
+New newspaper and RSS imports are owned by the separate Articles plugin and its
+GitHub Actions workflow. Arbor's subscription-add and refresh controls have been
+retired; existing feed notes are retained and duplicate review remains available.
+Migrate feed URLs to the Articles publications.toml explicitly. Arbor derives the
+source from articles_edition (source/issue), reads legacy provenance when present,
+and uses articles_sequence to preserve EPUB order within an edition. Existing
+Fileclass schemas can add articles_sequence as an optional Number field.

@@ -19,18 +19,6 @@ export class FeedCommands {
         void this.reviewDuplicates();
       },
     });
-    plugin.addCommand({
-      id: 'add-feed',
-      name: 'Add feed subscription',
-      callback: () => this.addFeedDialog(),
-    });
-    plugin.addCommand({
-      id: 'refresh-feeds',
-      name: 'Refresh feeds',
-      callback: () => {
-        void this.refreshFeeds();
-      },
-    });
   }
 
   private async reviewDuplicates(): Promise<void> {

@@ -1,4 +1,4 @@
-import { articleTitle, compareArticles } from '../platform/article-order.ts';
+import { articleTitle, compareArticles, orderEditionArticles } from '../platform/article-order.ts';
 import { errorMessage } from '../platform/async.ts';
 import { youtubeFromProperties } from '../platform/youtube.ts';
 export const readingStates = ['stream', 'inbox', 'later', 'done'] as const;
@@ -27,6 +27,28 @@ export interface WatchEntry {
   published?: unknown;
 }
 
+export function articleProvenance(values: Record<string, unknown>) {
+  const editionId = typeof values.articles_edition === 'string' ? values.articles_edition : '';
+  const sourceId = editionId.includes('/')
+    ? editionId.split('/')[0]
+    : typeof values.articles_source === 'string'
+      ? values.articles_source
+      : '';
+  if (!sourceId) return {};
+  return {
+    sourceId,
+    editionId:
+      editionId ||
+      (typeof values.edition === 'string' && !values.edition.startsWith('[[')
+        ? sourceId + '/' + values.edition
+        : ''),
+    ...(typeof values.articles_sequence === 'number' &&
+    Number.isSafeInteger(values.articles_sequence) &&
+    values.articles_sequence > 0
+      ? { sequence: values.articles_sequence }
+      : {}),
+  };
+}
 export interface QueueEntry {
   path: string;
   title: string;
@@ -35,6 +57,7 @@ export interface QueueEntry {
   feed?: unknown;
   sourceId?: string;
   editionId?: string;
+  sequence?: number;
   bookmark?: unknown;
   extraction?: unknown;
   error?: unknown;
@@ -69,34 +92,26 @@ export class ReadingQueues<File> {
 
   async entries(): Promise<QueueEntry[]> {
     const notes = await this.environment.articles();
-    return notes
-      .filter(
-        ({ values }) =>
-          isReadingState(values.reading) &&
-          (values.reading === 'done' || !youtubeFromProperties(values)),
-      )
-      .map(({ path, values }) => ({
-        path,
-        title: articleTitle(path, values.title),
-        state: values.reading as ReadingState,
-        published: values.published,
-        feed: values.feed,
-        ...(typeof values.articles_source === 'string' && values.articles_source
-          ? {
-              sourceId: values.articles_source,
-              editionId:
-                typeof values.articles_edition === 'string'
-                  ? values.articles_edition
-                  : typeof values.edition === 'string' && !values.edition.startsWith('[[')
-                    ? values.articles_source + '/' + values.edition
-                    : '',
-            }
-          : {}),
-        bookmark: values.bookmark,
-        extraction: values.extraction,
-        error: values.error,
-      }))
-      .sort(compareArticles);
+    return orderEditionArticles(
+      notes
+        .filter(
+          ({ values }) =>
+            isReadingState(values.reading) &&
+            (values.reading === 'done' || !youtubeFromProperties(values)),
+        )
+        .map(({ path, values }) => ({
+          path,
+          title: articleTitle(path, values.title),
+          state: values.reading as ReadingState,
+          published: values.published,
+          feed: values.feed,
+          ...articleProvenance(values),
+          bookmark: values.bookmark,
+          extraction: values.extraction,
+          error: values.error,
+        }))
+        .sort(compareArticles),
+    );
   }
 
   /** Complete video inventory, including Done, for classification and shared-cache cleanup. */

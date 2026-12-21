@@ -179,3 +179,36 @@ test('missing Fileclass is a list error, not an empty queue', async () => {
   };
   await assert.rejects(f.queues.list('inbox'), /Enable Fileclass/u);
 });
+
+test('canonical edition supplies source and EPUB sequence without legacy provenance', async () => {
+  const f = fixture();
+  f.environment.articles = async () => [
+    {
+      path: 'Second.md',
+      values: {
+        title: 'A',
+        reading: 'stream',
+        published: '2026-12-21',
+        articles_edition: 'nrc/2026-12-21',
+        articles_sequence: 2,
+      },
+    },
+    {
+      path: 'First.md',
+      values: {
+        title: 'Z',
+        reading: 'stream',
+        published: '2026-12-21',
+        articles_edition: 'nrc/2026-12-21',
+        articles_sequence: 1,
+      },
+    },
+  ];
+  const entries = await f.queues.entries();
+  assert.deepEqual(
+    entries.map((e) => e.path),
+    ['First.md', 'Second.md'],
+  );
+  assert.equal(entries[0].sourceId, 'nrc');
+  assert.equal(entries[0].editionId, 'nrc/2026-12-21');
+});

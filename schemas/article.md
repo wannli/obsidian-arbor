@@ -10,6 +10,11 @@ fields:
     type: Input
     options: {}
     path: ''
+  - name: articles_sequence
+    id: articles-articles-sequence
+    type: Number
+    options: {}
+    path: ''
   - name: publication
     id: articles-publication
     type: Input

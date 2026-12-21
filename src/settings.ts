@@ -103,18 +103,9 @@ export class ArborSettings extends PluginSettingTab {
       );
     new Setting(containerEl).setName('Feeds').setHeading();
     new Setting(containerEl)
-      .setName('Add subscription')
-      .setDesc('Save a feed URL locally. No network request until Refresh feeds.')
-      .addButton((button) =>
-        button.setButtonText('Add feed').onClick(() => this.arbor.addFeedDialog()),
-      );
-    new Setting(containerEl)
-      .setName('Refresh feeds')
-      .setDesc('Explicitly fetch enabled RSS/Atom subscriptions and import recent entries.')
-      .addButton((button) =>
-        button.setButtonText('Refresh').onClick(() => {
-          void this.arbor.refreshFeeds();
-        }),
+      .setName('Article acquisition')
+      .setDesc(
+        'RSS and newspaper acquisition now belongs to Articles. Configure feed URLs in its repository and sync in Articles settings. Existing feed notes remain readable and are not changed.',
       );
     new Setting(containerEl).setName('Supplied schemas').setHeading();
     let description: string;

@@ -37,3 +37,26 @@ export function compareArticles(
     a.path.localeCompare(b.path)
   );
 }
+
+/** Reorder only occupied slots of a single edition, preserving date ordering of other notes. */
+export function orderEditionArticles<T extends { editionId?: string; sequence?: number }>(
+  articles: T[],
+): T[] {
+  const groups = new Map<string, number[]>();
+  articles.forEach((article, index) => {
+    if (!article.editionId || article.sequence === undefined) return;
+    const indexes = groups.get(article.editionId) ?? [];
+    indexes.push(index);
+    groups.set(article.editionId, indexes);
+  });
+  const result = [...articles];
+  for (const indexes of groups.values()) {
+    const ordered = indexes
+      .map((index) => articles[index]!)
+      .sort((a, b) => a.sequence! - b.sequence!);
+    indexes.forEach((index, i) => {
+      result[index] = ordered[i]!;
+    });
+  }
+  return result;
+}

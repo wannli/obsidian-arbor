@@ -27,6 +27,7 @@ export function createReadingQueues(
             'feed',
             'articles_source',
             'articles_edition',
+            'articles_sequence',
             'edition',
             'bookmark',
             'extraction',
