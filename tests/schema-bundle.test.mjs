@@ -16,6 +16,10 @@ async function schema(name) {
 
 const declarations = {
   article: {
+    articles_source: 'Input',
+    articles_edition: 'Input',
+    publication: 'Input',
+    edition: 'Input',
     reading: 'Select',
     extraction: 'Select',
     url: 'Input',
@@ -142,6 +146,6 @@ test('all field identifiers are distinct across the supplied bundle', async () =
   for (const name of Object.keys(declarations)) {
     ids.push(...(await schema(name)).fields.map(({ id }) => id));
   }
-  assert.equal(ids.length, 22);
+  assert.equal(ids.length, 26);
   assert.equal(new Set(ids).size, ids.length);
 });
