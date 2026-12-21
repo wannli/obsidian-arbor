@@ -105,7 +105,7 @@ export class ArborSettings extends PluginSettingTab {
     new Setting(containerEl)
       .setName('Article acquisition')
       .setDesc(
-        'RSS and newspaper acquisition now belongs to Articles. Configure feed URLs in its repository and sync in Articles settings. Existing feed notes remain readable and are not changed.',
+        'RSS and newspaper acquisition now belongs to Folia. Configure feed URLs in its repository and sync in Folia settings. Existing feed notes remain readable and are not changed.',
       );
     new Setting(containerEl).setName('Supplied schemas').setHeading();
     let description: string;
