@@ -1,5 +1,25 @@
 ---
 fields:
+  - name: articles_source
+    id: articles-articles-source
+    type: Input
+    options: {}
+    path: ''
+  - name: articles_edition
+    id: articles-articles-edition
+    type: Input
+    options: {}
+    path: ''
+  - name: publication
+    id: articles-publication
+    type: Input
+    options: {}
+    path: ''
+  - name: edition
+    id: articles-edition
+    type: Input
+    options: {}
+    path: ''
   - name: reading
     id: arbor-article-reading
     type: Select
