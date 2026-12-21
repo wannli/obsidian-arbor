@@ -89,6 +89,7 @@ test('adapter uses Fileclass membership and its validated writer, not a binding 
         'feed',
         'articles_source',
         'articles_edition',
+        'articles_sequence',
         'edition',
         'bookmark',
         'extraction',
