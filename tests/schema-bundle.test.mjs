@@ -18,6 +18,7 @@ const declarations = {
   article: {
     articles_source: 'Input',
     articles_edition: 'Input',
+    articles_sequence: 'Number',
     publication: 'Input',
     edition: 'Input',
     reading: 'Select',
