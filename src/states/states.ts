@@ -27,7 +27,9 @@ export interface WatchEntry {
   published?: unknown;
 }
 
-export function articleProvenance(values: Record<string, unknown>) {
+export function articleProvenance(
+  values: Record<string, unknown>,
+): Pick<QueueEntry, 'sourceId' | 'editionId' | 'sequence'> {
   const editionId = typeof values.articles_edition === 'string' ? values.articles_edition : '';
   const sourceId = editionId.includes('/')
     ? editionId.split('/')[0]
@@ -92,7 +94,7 @@ export class ReadingQueues<File> {
 
   async entries(): Promise<QueueEntry[]> {
     const notes = await this.environment.articles();
-    return orderEditionArticles(
+    return orderEditionArticles<QueueEntry>(
       notes
         .filter(
           ({ values }) =>
