@@ -100,6 +100,7 @@ export class QueueNavigation {
     entries: QueueEntry[],
     path: string,
     newTab = false,
+    filter = '',
   ): Promise<void> {
     if (this.stopped || this.busy) return;
     this.busy = true;
@@ -119,7 +120,7 @@ export class QueueNavigation {
         entry.bar?.dispose();
         entry.bar = undefined;
       }
-      entry.session.start(queue, entries, path);
+      entry.session.start(queue, entries, path, filter);
       entry.file = file;
       this.app.workspace.setActiveLeaf(leaf, { focus: true });
       // On mobile these are native drawers. Desktop sidedocks remain pinned.

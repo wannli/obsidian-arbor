@@ -30,6 +30,36 @@ function sourceName(value: unknown): string {
   return link ? link[1]!.split('|').pop()!.split('/').pop()!.replace(/\.md$/u, '') : text;
 }
 
+function origin(entry: QueueEntry): string {
+  const feed = Array.isArray(entry.feed) ? entry.feed[0] : entry.feed;
+  return entry.sourceId || (typeof feed === 'string' ? feed : '');
+}
+
+function choices(
+  select: HTMLSelectElement,
+  values: Map<string, string>,
+  label: string,
+  selected: string,
+) {
+  const options = [['', label] as const, ...values.entries()];
+  if (
+    options.length !== select.options.length ||
+    options.some(
+      ([value, text], i) =>
+        select.options[i]?.value !== value || select.options[i]?.textContent !== text,
+    )
+  ) {
+    select.replaceChildren();
+    for (const [value, text] of options) {
+      const option = select.ownerDocument.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      select.append(option);
+    }
+  }
+  select.value = selected;
+}
+
 export class QueueView extends ItemView {
   private queue: QueueChoice = 'inbox';
   private generation = 0;
@@ -38,6 +68,11 @@ export class QueueView extends ItemView {
   private moving = false;
   private status?: HTMLElement;
   private rows?: HTMLElement;
+  private filters?: HTMLElement;
+  private sourceSelect?: HTMLSelectElement;
+  private editionSelect?: HTMLSelectElement;
+  private selections = new Map<ReadingState, { source: string; edition: string }>();
+  private scopeKey = '';
   private tabs = new Map<QueueChoice, HTMLButtonElement>();
   private entries: (QueueEntry | WatchEntry)[] = [];
   private cursor = 0;
@@ -195,9 +230,68 @@ export class QueueView extends ItemView {
       tab.addEventListener('click', () => this.choose(state));
       this.tabs.set(state, tab);
     }
+    this.filters = this.contentEl.createDiv({ cls: 'arbor-queue-filters' });
+    const source = (this.sourceSelect = this.filters.createEl('select', {
+      cls: 'dropdown',
+      attr: { 'aria-label': 'Source' },
+    }));
+    const edition = (this.editionSelect = this.filters.createEl('select', {
+      cls: 'dropdown',
+      attr: { 'aria-label': 'Edition or feed batch' },
+    }));
+    const change = (reset: boolean) => {
+      if (this.queue === 'watch') return;
+      this.selections.set(this.queue, {
+        source: source.value,
+        edition: reset ? '' : edition.value,
+      });
+      this.cursor = 0;
+      void this.refresh();
+    };
+    source.addEventListener('change', () => change(true));
+    edition.addEventListener('change', () => change(false));
     this.status = this.contentEl.createDiv({ attr: { role: 'status', 'aria-live': 'polite' } });
     this.rows = this.contentEl.createDiv({ cls: 'arbor-queue-rows' });
     void this.refresh();
+  }
+  private filterRows(state: ReadingState, rows: QueueEntry[]): QueueEntry[] {
+    const sourceSelect = this.sourceSelect;
+    const editionSelect = this.editionSelect;
+    if (!sourceSelect || !editionSelect || !this.filters) return rows;
+    const sources = new Map<string, string>();
+    for (const row of rows) {
+      const key = origin(row);
+      if (key) sources.set(key, row.sourceId || sourceName(row.feed));
+    }
+    const selected = this.selections.get(state);
+    const source = selected?.source ?? '';
+    if (source && !sources.has(source)) sources.set(source, sourceName(source));
+    const subset = source ? rows.filter((row) => origin(row) === source) : rows;
+    const editions = new Map<string, string>();
+    if (source)
+      for (const row of subset) {
+        if (row.editionId)
+          editions.set(
+            row.editionId,
+            row.editionId.startsWith(source + '/')
+              ? row.editionId.slice(source.length + 1)
+              : row.editionId,
+          );
+      }
+    const edition = selected?.edition ?? '';
+    if (edition && !editions.has(edition)) editions.set(edition, edition.slice(source.length + 1));
+    this.selections.set(state, { source, edition });
+    this.scopeKey = source ? JSON.stringify([source, edition]) : '';
+    this.filters.hidden = !sources.size;
+    choices(
+      sourceSelect,
+      new Map([...sources].sort((a, b) => a[1].localeCompare(b[1]))),
+      'All sources',
+      source,
+    );
+    editionSelect.hidden = !editions.size;
+    choices(editionSelect, editions, 'All editions', edition);
+    return edition ? subset.filter((row) => row.editionId === edition) : subset;
   }
   scheduleRefresh(): void {
     if (this.closed) return;
@@ -244,6 +338,7 @@ export class QueueView extends ItemView {
         this.app.workspace.requestSaveLayout();
       }
       const watching = this.queue === 'watch';
+      if (watching && this.filters) this.filters.hidden = true;
       this.contentEl.dataset.queue = this.queue;
       const state: ReadingState = watching ? 'inbox' : (this.queue as ReadingState);
       const scrollTop = this.contentEl.scrollTop;
@@ -256,7 +351,10 @@ export class QueueView extends ItemView {
                 ? (this.watchTitles.get(entry.path) ?? entry.title)
                 : entry.title,
           }))
-        : all.filter((e) => e.state === state);
+        : this.filterRows(
+            state,
+            all.filter((e) => e.state === state),
+          );
       const selectedPath = watching
         ? (this.watchPath ?? (follow ? activeWatch?.path : undefined) ?? activeWatch?.path)
         : this.entries[this.cursor]?.path;
@@ -290,7 +388,10 @@ export class QueueView extends ItemView {
       this.rows.empty();
       if (!entries.length)
         this.rows.createEl('p', {
-          text: `No articles in ${watching ? 'Watch' : queueLabels[state]}.`,
+          text:
+            !watching && this.scopeKey
+              ? 'No matching articles. Choose All sources to reset.'
+              : `No articles in ${watching ? 'Watch' : queueLabels[state]}.`,
         });
       for (const [index, entry] of entries.entries()) {
         const row = this.rows.createDiv({ cls: 'arbor-queue-row' });
@@ -365,7 +466,10 @@ export class QueueView extends ItemView {
           }
           if (video.state === 'done') meta.push('Done');
         }
-        const feed = !watching && 'feed' in entry ? sourceName(entry.feed) : '';
+        const feed =
+          !watching && ('sourceId' in entry || 'feed' in entry)
+            ? entry.sourceId || sourceName(entry.feed)
+            : '';
         if (feed) meta.push(feed);
         const timestamp = articleTimestamp(entry.path, entry.published);
         if (timestamp)
@@ -564,6 +668,7 @@ export class QueueView extends ItemView {
       ),
       entry.path,
       newTab,
+      ...(this.scopeKey ? ([this.scopeKey] as const) : ([] as const)),
     );
   }
   private moveSelected(state: ReadingState): void {

@@ -33,6 +33,8 @@ export interface QueueEntry {
   state: ReadingState;
   published?: unknown;
   feed?: unknown;
+  sourceId?: string;
+  editionId?: string;
   bookmark?: unknown;
   extraction?: unknown;
   error?: unknown;
@@ -79,6 +81,17 @@ export class ReadingQueues<File> {
         state: values.reading as ReadingState,
         published: values.published,
         feed: values.feed,
+        ...(typeof values.articles_source === 'string' && values.articles_source
+          ? {
+              sourceId: values.articles_source,
+              editionId:
+                typeof values.articles_edition === 'string'
+                  ? values.articles_edition
+                  : typeof values.edition === 'string' && !values.edition.startsWith('[[')
+                    ? values.articles_source + '/' + values.edition
+                    : '',
+            }
+          : {}),
         bookmark: values.bookmark,
         extraction: values.extraction,
         error: values.error,

@@ -52,3 +52,13 @@ test('published dates, filename fallback, invalid calendar dates and determinist
     ['new.md', '261130 Fall.md', 'a.md', 'z.md'],
   );
 });
+
+test('opening a filtered edition replaces an overlapping unfiltered snapshot', () => {
+  const session = new QueueSession();
+  const rows = ['a', 'b', 'c'].map((p) => entry(p));
+  session.start('inbox', rows, 'a');
+  session.start('inbox', [rows[0], rows[2]], 'a', 'edition');
+  assert.deepEqual(session.context('a', rows).paths, ['a', 'c']);
+  session.start('inbox', rows, 'a');
+  assert.deepEqual(session.context('a', rows).paths, ['a', 'b', 'c']);
+});

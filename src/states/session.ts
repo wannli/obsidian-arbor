@@ -8,10 +8,19 @@ export interface QueueContext {
 
 /** Per-reading-leaf snapshot; new arrivals never enter an existing traversal. */
 export class QueueSession {
-  private snapshot?: { queue: ReadingState; paths: string[] };
-  start(queue: ReadingState, entries: QueueEntry[], path: string): void {
-    if (this.snapshot?.queue === queue && this.snapshot.paths.includes(path)) return;
-    this.snapshot = { queue, paths: entries.filter((e) => e.state === queue).map((e) => e.path) };
+  private snapshot?: { filter: string; queue: ReadingState; paths: string[] };
+  start(queue: ReadingState, entries: QueueEntry[], path: string, filter = ''): void {
+    if (
+      this.snapshot?.queue === queue &&
+      this.snapshot.filter === filter &&
+      this.snapshot.paths.includes(path)
+    )
+      return;
+    this.snapshot = {
+      filter,
+      queue,
+      paths: entries.filter((e) => e.state === queue).map((e) => e.path),
+    };
   }
   clear(): void {
     this.snapshot = undefined;

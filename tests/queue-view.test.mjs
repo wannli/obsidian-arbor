@@ -734,3 +734,47 @@ test('scoped list keys retain next-row cursor after triage, switch tabs and prot
   assert.equal(f.view.getState().queue, 'later');
   await f.view.onClose();
 });
+
+test('source and edition narrow a queue, support legacy feeds and keep an empty selection scoped', async () => {
+  const f = fixture();
+  f.setActivePath(undefined);
+  let rows = [
+    { path: 'A.md', sourceId: 'nrc', editionId: 'nrc/21' },
+    { path: 'B.md', sourceId: 'nrc', editionId: 'nrc/22' },
+    { path: 'C.md', sourceId: 'other', editionId: 'other/21' },
+    { path: 'D.md', feed: '[[Feeds/Example]]' },
+    { path: 'E.md' },
+  ];
+  f.queues.entries = async () => rows.map((r) => ({ ...r, title: r.path, state: 'inbox' }));
+  await f.view.onOpen();
+  await settle();
+  const [source, edition] = f.contentEl.querySelectorAll('select');
+  const change = async (el, value) => {
+    el.value = value;
+    el.dispatchEvent(new f.document.defaultView.Event('change'));
+    await settle();
+  };
+  const count = () => f.contentEl.querySelectorAll('.arbor-queue-row').length;
+  assert.equal(count(), 5);
+  assert.equal(edition.hidden, true);
+  await change(source, 'nrc');
+  assert.equal(count(), 2);
+  assert.equal(edition.options.length, 3);
+  await change(edition, 'nrc/21');
+  assert.equal(count(), 1);
+  f.key('Enter');
+  await settle();
+  assert.deepEqual(
+    f.opened[0][1].map((r) => r.path),
+    ['A.md'],
+  );
+  rows = rows.slice(1);
+  await f.view.refresh();
+  assert.equal(count(), 0);
+  await change(source, '[[Feeds/Example]]');
+  assert.equal(count(), 1);
+  assert.equal(edition.hidden, true);
+  await change(source, '');
+  assert.equal(count(), 4);
+  await f.view.onClose();
+});
