@@ -87,6 +87,9 @@ test('adapter uses Fileclass membership and its validated writer, not a binding 
         'reading',
         'published',
         'feed',
+        'articles_source',
+        'articles_edition',
+        'edition',
         'bookmark',
         'extraction',
         'error',
@@ -197,4 +200,20 @@ test('schema validation errors and failed verification remain unconfirmed', asyn
   assert.match(rejected.message, /Invalid choice/u);
   f.api.setValue = async () => ({ ok: true }); // Provider says success without saving.
   assert.equal((await f.queues.move('Article.md', 'done')).outcome, 'unconfirmed');
+});
+
+test('queue projection supports both source-qualified editions and legacy issue IDs', async () => {
+  const f = fixture();
+  for (const fields of [{ articles_edition: 'nrc/21' }, { edition: '21' }]) {
+    const values = { reading: 'stream', articles_source: 'nrc', ...fields };
+    f.api.listNotes = async (_name, { columns }) => [
+      {
+        path: 'Article.md',
+        values: Object.fromEntries(columns.filter((k) => k in values).map((k) => [k, values[k]])),
+      },
+    ];
+    const [item] = await f.queues.list('stream');
+    assert.equal(item.sourceId, 'nrc');
+    assert.equal(item.editionId, 'nrc/21');
+  }
 });
